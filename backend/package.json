@@ -1,0 +1,28 @@
+{
+  "name": "sewsmart-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SewSmart REST API (Node.js + Express). Data is kept in memory until the team sets up MongoDB.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "token": "node scripts/dev-token.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.12.1",
+    "multer": "^2.5.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  }
+}

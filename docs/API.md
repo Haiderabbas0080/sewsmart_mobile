@@ -1667,7 +1667,7 @@ Every feature in both apps now has its endpoints named. These parts are still op
 | Open part | Why |
 | --- | --- |
 | Request and response details of the 29 endpoints in 3.1 | Only their methods and paths are fixed. Each needs the same detail as the newer endpoints before its backend work starts. |
-| File uploads | The portfolio and try-on endpoints take multipart form data, and so will the design reference on an order, the rider documents and the delivery proof. Where files are stored and their size limits are not decided. The app has no image picker yet. |
+| File uploads | The portfolio and try-on endpoints take multipart form data, and so will the design reference on an order, the rider documents and the delivery proof. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents, up to 5 MB each. The app has no image picker yet. |
 | Live video | Tailors and viewers have their endpoints (3.16 and 3.24). The video itself needs a streaming service (decision 12). |
 | Delivery address of an order | Customers keep addresses (3.20), but an order and its delivery schedule do not say which one to use. This draft delivers to the default address (decision 15). |
 | Saved try-on results | Results can be saved with `PUT /api/ai/try-on/:id/save`, but no endpoint lists them and no screen shows them. The try-on screen has to call `generateTryOn` first. |

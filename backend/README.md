@@ -1,0 +1,135 @@
+# SewSmart backend
+
+The REST API behind the SewSmart mobile app and admin panel, built with Node.js and Express. Every endpoint follows [docs/API.md](../docs/API.md).
+
+There is no database yet. The data lives in memory and the demo data is loaded again every time the server starts, so anything you add is gone after a restart. The code reads and writes through `src/db/store.js`, and moves to MongoDB later one collection at a time.
+
+## Run it
+
+You need Node.js 20 or newer.
+
+```bash
+cd backend
+npm install
+```
+
+Copy `.env.example` to `.env`:
+
+| Terminal | Command |
+| --- | --- |
+| PowerShell | `Copy-Item .env.example .env` |
+| Command Prompt | `copy .env.example .env` |
+| macOS or Linux | `cp .env.example .env` |
+
+Open `.env` and set `JWT_SECRET`, `SEED_ADMIN_PASSWORD` and `SEED_USER_PASSWORD`. Never commit `.env`. Then start the API:
+
+```bash
+npm run dev
+```
+
+Open http://localhost:5000/api/health. It answers `{"status":"ok",...}`.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the API and restarts it when you save a file |
+| `npm start` | Starts the API |
+| `npm test` | Runs the tests |
+| `npm run token -- C001` | Prints a sign-in token for a demo account |
+
+## Demo data
+
+The demo data is in `src/db/seed`, one file per collection. Its IDs match the mobile app's mock data, so `T001` is Sana's Couture and `R001` is Ali Raza.
+
+| Accounts | IDs | Password |
+| --- | --- | --- |
+| Admin | `AD001`, email from `SEED_ADMIN_EMAIL` | `SEED_ADMIN_PASSWORD` |
+| Customers | `C001` to `C008` (`C004` is suspended) | `SEED_USER_PASSWORD` |
+| Tailors | `T001` to `T008` (`T005`, `T007` and `T008` are not verified, `T006` is suspended) | `SEED_USER_PASSWORD` |
+| Riders | `R001` to `R005` (`R003` and `R005` are not verified, `R004` is suspended) | `SEED_USER_PASSWORD` |
+
+The emails are in `src/db/seed/users.js`. The orders, payments, reviews, disputes and the rest cover the last six months, so the admin charts have something to show.
+
+## Sign-in tokens
+
+Protected routes need the header `Authorization: Bearer <token>`. Until the login endpoints exist, print a token for any demo account and paste it into Postman:
+
+```bash
+npm run token -- T001
+```
+
+## Folder layout
+
+```text
+backend/
+  src/
+    server.js       loads the demo data and starts the API
+    app.js          builds the Express app
+    config.js       settings from .env
+    routes.js       mounts every module under /api
+    common/         errors, IDs, dates, input checks, notifications
+    middleware/     sign-in checks, file uploads, error responses
+    db/store.js     the in-memory store
+    db/seed/        demo data, one file per collection
+    modules/        one folder per feature area
+  tests/            npm test runs every *.test.js file here
+  scripts/          developer tools
+```
+
+## Add your module
+
+Make a folder in `src/modules` with an `index.js` that exports an Express router. It is mounted under `/api` by itself, so you do not edit any shared file. Write each path as it appears in docs/API.md after `/api`.
+
+```js
+'use strict';
+
+const { Router } = require('express');
+
+const store = require('../../db/store');
+const { nextId } = require('../../common/ids');
+const { notFound, forbidden } = require('../../common/errors');
+const { requireRole } = require('../../middleware/auth');
+const validate = require('../../common/validate');
+
+const router = Router();
+const orders = store.collection('orders');
+
+// GET /api/orders/:id
+router.get('/orders/:id', requireRole('customer', 'tailor'), async (req, res) => {
+  const order = await orders.findById(req.params.id);
+  if (!order) throw notFound('Order not found');
+  if (order.customer_id !== req.user.id && order.tailor_id !== req.user.id) {
+    throw forbidden('This is not your order');
+  }
+  res.json(order);
+});
+
+module.exports = router;
+```
+
+| Need | Use |
+| --- | --- |
+| Read or save data | `store.collection('name')` with `find`, `findOne`, `findById`, `count`, `insert`, `updateById`, `deleteById`. Every call needs `await`. |
+| A new ID | `nextId('order')` gives `ORD-1025`. Add a kind of your own with `defineIdKind` in `common/ids.js`. |
+| Only signed-in users | `requireAuth`, `requireRole('tailor')` or `requireAdmin` from `middleware/auth.js`. The account is in `req.user`. |
+| Refuse a request | `throw badRequest('...')`, `notFound`, `forbidden` or `conflict` from `common/errors.js`. The client gets `{ "message": "..." }`. |
+| Check input | `validate.text`, `validate.oneOf`, `validate.integer` and `validate.boolean`. They throw 400 with a clear message. |
+| Tell a user something | `notify(userId, { title, body, type })` from `common/notify.js`. |
+| Take a file | `createUpload`, `checkFiles` and `fileUrl` from `middleware/upload.js`. |
+
+A few rules from docs/API.md that every module follows:
+
+- JSON keys are snake_case, every object has a string `id`, and status values are the ones in section 2.
+- Take the user from `req.user`, never from a query parameter such as `?customerId=` (decision 6).
+- Lists are arrays, newest first.
+- Add tests in `tests/<your-module>.test.js`. `tests/helpers.js` loads fresh demo data and makes tokens.
+
+## File uploads
+
+Uploaded files are saved in `backend/uploads` (git ignores it) and served at `/uploads/...`. Images can be JPG, PNG or WebP, and verification documents can also be PDF. The limit is `MAX_UPLOAD_MB` per file, 5 MB unless you change it. Anyone with a file's link can open it, and the random file names keep the links hard to guess. The files move to Amazon S3 later.
+
+## Still to come
+
+- MongoDB. Each collection moves to a Mongoose model in its module. The store's methods are already async, so the calls in the routes keep their shape.
+- Amazon S3 for uploads.
+- The Python AI service, called at `AI_SERVICE_URL` for the try-on and design endpoints.
+- Socket.IO for live chat and notifications.
