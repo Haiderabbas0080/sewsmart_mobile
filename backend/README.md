@@ -57,6 +57,20 @@ Protected routes need the header `Authorization: Bearer <token>`. Until the logi
 npm run token -- T001
 ```
 
+## Admin panel API
+
+All 41 endpoints of docs/API.md section 4 are built (issue #24), together with the mobile endpoints for sending verification documents, reporting a problem with an order and reporting content (3.22 and 3.23). The code is in `src/modules/admin`, `src/modules/verifications`, `src/modules/disputes` and `src/modules/content-reports`.
+
+Sign in with the admin email and password from your `.env`, then send the token with every admin call. In PowerShell:
+
+```powershell
+$body = @{ email = 'admin@sewsmart.com'; password = 'your SEED_ADMIN_PASSWORD' } | ConvertTo-Json
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:5000/api/admin/auth/login -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Uri http://localhost:5000/api/admin/stats -Headers @{ Authorization = "Bearer $($login.token)" }
+```
+
+In Postman, call `POST /api/admin/auth/login` with that JSON body, copy `token`, and add it under Authorization as a Bearer Token.
+
 ## Folder layout
 
 ```text

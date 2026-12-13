@@ -54,9 +54,9 @@ The API always sends and accepts the values in the middle column. The admin pane
 | Message `type` | `text`, `image`, `document` | Not shown in the admin panel |
 | Stream `status` | `live`, `ended` | Not shown in the admin panel |
 | Measurement `unit` | `cm`, `in` | Not shown in the admin panel |
-| Notification `type` | `order`, `payment`, `chat`, `delivery`, `new_order`, `message`, `verified`, `pickup_assigned`, `delivery_confirmed`, `issue_resolved` | Not shown in the admin panel |
+| Notification `type` | `order`, `payment`, `chat`, `delivery`, `new_order`, `message`, `verified`, `pickup_assigned`, `delivery_confirmed`, `issue_resolved`, `account` | Not shown in the admin panel |
 
-Notification types are the one exception to the camelCase rule. The three notification screens already compare these exact strings to pick an icon, and an unknown type gets a default icon. The customer screen expects `chat` for a new message and the tailor screen expects `message`.
+Notification types are the one exception to the camelCase rule. The three notification screens already compare these exact strings to pick an icon, and an unknown type gets a default icon. The customer screen expects `chat` for a new message and the tailor screen expects `message`. `account` is for news about the account itself: a rejected verification, a request for more documents and a warning after a content report. The screens have no icon for it yet and show the default one.
 
 The admin Orders screen has four tabs for the nine order statuses. The grouping follows how the customer app already splits active and finished orders.
 
@@ -1257,7 +1257,7 @@ Response `200`:
 ]
 ```
 
-`completion_rate` is a percentage: completed orders out of the tailor's finished orders, where finished means completed, cancelled or rejected.
+`completion_rate` is a percentage: done orders out of the tailor's finished orders. Done means `delivered` or `completed`, the two statuses of the Completed tab, and finished means done, `cancelled` or `rejected`. Tailors without orders are left out of the list.
 
 The Recent Orders card uses `GET /api/admin/orders?limit=5`, described in 4.6.
 
@@ -1368,7 +1368,7 @@ A request is created by the mobile flows: when a tailor or rider registers, when
 ]
 ```
 
-`documents_submitted` is `true` when the role's extra document is on file: business proof for a tailor, driving licence for a rider.
+`documents_submitted` is `true` when the role's extra document is on file: business proof for a tailor, driving licence for a rider. Each row also carries `user_id`, `cnic_number`, `documents` (`{ "type", "url" }`, as in 3.22), `rejection_reason` and `admin_message`. Approve and reject return the updated row. All three actions answer `409` when the request is no longer `pending`.
 
 **`PUT /api/admin/verifications/:id/approve`**
 
@@ -1516,11 +1516,11 @@ Sets the dispute to `resolved` and stores both values. `409` when it is already 
 | `range` | The range that was applied |
 | `stats` | The object from `GET /api/admin/stats` |
 | `monthly_revenue` | The array from `GET /api/admin/revenue/monthly`, always the last six months |
-| `revenue_by_category` | Array of `{ "category": "Bridal", "amount": 742000 }`. The app picks the chart colours. |
+| `revenue_by_category` | Array of `{ "category": "Bridal", "amount": 742000 }`, largest first, grouped by the tailor's main category. The app picks the chart colours. |
 | `top_tailors` | The array from `GET /api/admin/tailors/top` |
-| `order_status_distribution` | Order count per status, for example `{ "pending": 287, "inProgress": 142, "completed": 2841, "cancelled": 604 }` |
+| `order_status_distribution` | Order count for each of the nine statuses, zeros included, for example `{ "pending": 287, "accepted": 12, "rejected": 31, "inProgress": 142, "qualityCheck": 18, "readyForDelivery": 9, "delivered": 40, "completed": 2801, "cancelled": 573 }`. The app groups them into its four tabs as in section 2. |
 
-The range applies to `total_orders` and `total_revenue` inside `stats`, and to `revenue_by_category`, `top_tailors` and `order_status_distribution`. Every other number is a current total.
+The range applies to `total_orders` and `total_revenue` inside `stats`, and to `revenue_by_category`, `top_tailors` and `order_status_distribution`. Every other number is a current total. The response also has `from` and `to`, the start of the range and the end that is not included, as ISO dates. Today, this week (from Monday) and this month cover the whole day, week or month in Pakistan time. `range` defaults to `thisMonth`.
 
 ### 4.10 Content moderation
 
@@ -1598,7 +1598,9 @@ Request:
 }
 ```
 
-Sets the report to `resolved`. `remove` deletes the reported design or review, `warn` notifies its owner, and `dismiss` closes the report with no other effect.
+Sets the report to `resolved` and returns it. `remove` deletes the reported design or review and resolves the other reports on it, `warn` notifies its owner, and `dismiss` closes the report with no other effect. `remove` on a profile answers `400` (decision 7). `409` when the report is already resolved.
+
+A design or review that gets a report is marked `flagged`. After `warn` or `dismiss` it goes back to `active` or `published` once no other report on it is pending. Deleting a design or review with the two delete endpoints above also resolves its reports.
 
 ### 4.11 Settings
 
@@ -1651,7 +1653,6 @@ URL-encode the name. Returns `204`. Tailors that already use the category keep i
 
 These parts of the admin panel are outside this draft, because the screen or the data behind them is not ready.
 
-- Document files on a verification request. The cards show CNIC front, CNIC back and business proof or driving licence, but nothing is uploaded yet. Add a `documents` array of `{ "type", "url" }` once file upload exists.
 - An `image_url` on designs. The cards show a coloured placeholder.
 - Status dates for the order timeline. The dialog works them out from the current status and repeats the order date.
 - The change badges on the stat cards, such as +12%. They are fixed text.
