@@ -8,8 +8,8 @@ SewSmart is an AI-powered tailoring marketplace that connects customers, tailors
 | --- | --- | --- |
 | `lib/` | Flutter mobile app for customers, tailors and riders | UI built, running on mock data |
 | `sewsmart_admin/` | Flutter web admin panel | UI built, running on mock data |
-| `backend/` | Node.js + Express REST API | Planned |
-| `tryon-service/` | Flask service for the virtual try-on | Planned |
+| `backend/` | Node.js + Express REST API | Foundation in place, data kept in memory for now |
+| `tryon-service/` | Python service for the AI models (virtual try-on and designs) | Planned |
 | `docs/API.md` | API contract between the apps and the backend | Admin panel and new mobile endpoints designed |
 
 ## Run the mobile app
@@ -26,6 +26,18 @@ cd sewsmart_admin
 flutter pub get
 flutter run -d chrome
 ```
+
+## Run the backend
+
+Copy `backend/.env.example` to `backend/.env` and fill it in, then:
+
+```bash
+cd backend
+npm install
+npm run dev
+```
+
+[backend/README.md](backend/README.md) explains the demo data, sign-in tokens and how to add a module.
 
 ## Working on this project
 
