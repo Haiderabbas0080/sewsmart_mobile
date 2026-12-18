@@ -130,8 +130,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           destination = const MainNavigationCustomer();
         case UserRole.tailor:
           destination = const MainNavigationTailor();
-        case UserRole.rider:
-          destination = const MainNavigationRider();
       }
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => destination),
@@ -233,8 +231,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
             RoleChip(label: 'Customer', icon: Icons.person_rounded, selected: _role == UserRole.customer, onTap: () => setState(() => _role = UserRole.customer), color: AppColors.customerColor),
             const SizedBox(width: 10),
             RoleChip(label: 'Tailor', icon: Icons.cut_rounded, selected: _role == UserRole.tailor, onTap: () => setState(() => _role = UserRole.tailor), color: AppColors.tailorColor),
-            const SizedBox(width: 10),
-            RoleChip(label: 'Rider', icon: Icons.delivery_dining_rounded, selected: _role == UserRole.rider, onTap: () => setState(() => _role = UserRole.rider), color: AppColors.riderColor),
           ],
         ),
         const SizedBox(height: 22),

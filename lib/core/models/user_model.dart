@@ -1,7 +1,7 @@
 // ─── User Model ───────────────────────────────────────────────────────────────
 // API-ready: matches expected JSON response from backend
 
-enum UserRole { customer, tailor, rider }
+enum UserRole { customer, tailor }
 
 class UserModel {
   final String id;

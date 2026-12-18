@@ -24,7 +24,7 @@ class DarkColors {
   // Role colours
   static const customerColor = Color(0xFF7C3AED);
   static const tailorColor   = Color(0xFF0D9488);
-  static const riderColor    = Color(0xFFEA580C);
+  static const orange    = Color(0xFFEA580C);
   // Status
   static const success = Color(0xFF22C55E);
   static const warning = Color(0xFFF59E0B);
@@ -63,7 +63,7 @@ class LightColors {
   // Role colours
   static const customerColor = Color(0xFF7C3AED);
   static const tailorColor   = Color(0xFF0F766E);
-  static const riderColor    = Color(0xFFEA580C);
+  static const orange    = Color(0xFFEA580C);
   // Status
   static const success = Color(0xFF15803D);
   static const warning = Color(0xFFB45309);
@@ -111,7 +111,7 @@ class AppColors {
   // Role colours
   static Color get customerColor => _light ? LightColors.customerColor : DarkColors.customerColor;
   static Color get tailorColor   => _light ? LightColors.tailorColor : DarkColors.tailorColor;
-  static Color get riderColor    => _light ? LightColors.riderColor : DarkColors.riderColor;
+  static Color get orange    => _light ? LightColors.orange : DarkColors.orange;
   // Status
   static Color get success => _light ? LightColors.success : DarkColors.success;
   static Color get warning => _light ? LightColors.warning : DarkColors.warning;

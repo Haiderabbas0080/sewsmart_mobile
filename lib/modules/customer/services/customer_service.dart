@@ -336,30 +336,6 @@ class CustomerService {
     return MockData.designs.where((d) => d.category == category).take(limit).toList();
   }
 
-  // ── AI design studio ────────────────────────────────────────────────────────
-  // TODO: POST /api/ai/designs
-  Future<List<DesignConcept>> generateDesigns({
-    required String prompt, required String category,
-    required String color, required String fabric,
-  }) async {
-    await Future.delayed(const Duration(seconds: 2));
-    final stamp = DateTime.now().millisecondsSinceEpoch;
-    const titles = ['Classic Elegance', 'Modern Twist', 'Royal Style', 'Minimalist'];
-    return [
-      for (var i = 0; i < titles.length; i++)
-        DesignConcept(
-          id: 'AID$stamp$i', title: titles[i],
-          category: category, color: color, fabric: fabric,
-        ),
-    ];
-  }
-
-  // TODO: POST /api/ai/designs/:id/send
-  Future<bool> sendDesignToTailor(String designId, String tailorId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    return true;
-  }
-
   // ── Virtual try-on ──────────────────────────────────────────────────────────
   // TODO: POST /api/ai/try-on
   // Sent as multipart form data. photoPath is the local file picked by the user.

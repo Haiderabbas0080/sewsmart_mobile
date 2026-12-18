@@ -1,5 +1,5 @@
 // ─── Verification Service ─────────────────────────────────────────────────────
-// Tailors and riders send their documents here, and the admin approves or
+// Tailors send their documents here, and the admin approves or
 // rejects them on the Verifications screen. Uses mock data for now.
 // The real API reads the user from the token, so no user id is passed.
 
@@ -13,7 +13,7 @@ class VerificationService {
   VerificationService._();
 
   // TODO: GET /api/verifications/me
-  // The latest request of the signed-in tailor or rider, or null when they have
+  // The latest request of the signed-in tailor, or null when they have
   // not sent one yet (the API answers 404).
   Future<VerificationRequest?> getMyVerification() async {
     await Future.delayed(const Duration(milliseconds: 400));

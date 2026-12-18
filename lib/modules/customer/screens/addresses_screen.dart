@@ -7,8 +7,8 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/validators.dart';
 import '../services/customer_service.dart';
 
-// The customer's delivery addresses. One of them is the default, and riders
-// deliver there. Addresses can be added, edited, made default and removed.
+// The customer's delivery addresses. One of them is the default, and orders
+// are delivered there. Addresses can be added, edited, made default and removed.
 class AddressesScreen extends StatefulWidget {
   const AddressesScreen({super.key});
 
@@ -143,7 +143,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
                               child: EmptyState(
                                 icon: Icons.location_off_outlined,
                                 title: 'No addresses yet',
-                                subtitle: 'Add the address where riders should deliver your orders',
+                                subtitle: 'Add the address where your orders should be delivered',
                               ),
                             ),
                           ..._addresses.map((address) => _AddressCard(
@@ -161,7 +161,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  'Riders deliver your orders to the default address.',
+                                  'Your orders are delivered to the default address.',
                                   style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
                                 ),
                               ),
@@ -432,7 +432,7 @@ class _AddressFormState extends State<_AddressForm> {
             const SizedBox(height: 12),
             AppTextField(
               ctrl: _phoneCtrl,
-              hint: 'Phone number for the rider',
+              hint: 'Phone number for the delivery',
               label: 'Phone',
               icon: Icons.phone_outlined,
               keyboard: TextInputType.phone,
@@ -440,7 +440,7 @@ class _AddressFormState extends State<_AddressForm> {
             const SizedBox(height: 12),
             AppTextField(
               ctrl: _landmarkCtrl,
-              hint: 'A place the rider can find easily',
+              hint: 'A place that is easy to find',
               label: 'Landmark (optional)',
               icon: Icons.place_outlined,
             ),

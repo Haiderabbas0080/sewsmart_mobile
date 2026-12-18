@@ -1,5 +1,5 @@
 // ─── Payout Service ───────────────────────────────────────────────────────────
-// Payout accounts and withdrawals for tailors and riders. Uses mock data for now.
+// Payout accounts and withdrawals for tailors. Uses mock data for now.
 // The real API reads the user from the token, so no user id is passed.
 
 import '../models/app_models.dart';

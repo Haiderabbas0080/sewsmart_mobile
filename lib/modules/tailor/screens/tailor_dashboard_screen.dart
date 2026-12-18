@@ -11,7 +11,6 @@ import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
 import 'incoming_orders_screen.dart';
 import 'order_detail_screen.dart';
-import 'my_riders_screen.dart';
 import 'tailor_notifications_screen.dart';
 import 'tailor_profile_manage_screen.dart';
 import 'tailor_live_screen.dart';
@@ -344,12 +343,6 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
 
   Widget _buildQuickActions(BuildContext context) {
     final actions = [
-      {
-        'icon': Icons.directions_bike_rounded,
-        'label': 'Riders',
-        'gradient': [AppColors.riderColor, const Color(0xFFF97316)],
-        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyRidersScreen())),
-      },
       {
         'icon': Icons.photo_library_rounded,
         'label': 'Samples',

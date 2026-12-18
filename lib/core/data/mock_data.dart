@@ -10,7 +10,6 @@ class MockData {
     UserModel(id: 'C002', name: 'Sara Ahmed', email: 'sara@email.com', phone: '0301-2345678', role: UserRole.customer, isVerified: true, city: 'Karachi', createdAt: DateTime(2025, 2, 10)),
     UserModel(id: 'T001', name: 'Sana Fatima', email: 'sana@couture.com', phone: '0302-3456789', role: UserRole.tailor, isVerified: true, city: 'Lahore', createdAt: DateTime(2024, 11, 5)),
     UserModel(id: 'T002', name: 'Mehak Boutique', email: 'mehak@boutique.com', phone: '0303-4567890', role: UserRole.tailor, isVerified: true, city: 'Karachi', createdAt: DateTime(2024, 12, 1)),
-    UserModel(id: 'R001', name: 'Ali Raza', email: 'ali@rider.com', phone: '0304-5678901', role: UserRole.rider, isVerified: true, city: 'Lahore', createdAt: DateTime(2025, 3, 1)),
   ];
 
   // ── Tailors ────────────────────────────────────────────────────────────────
@@ -132,15 +131,8 @@ class MockData {
   static final List<DisputeModel> disputes = [];
   static final List<Map<String, String>> contentReports = [];
 
-  // ── Riders (added by tailors) ──────────────────────────────────────────────
-  static final List<RiderProfile> riders = [
-    const RiderProfile(id: 'R001', name: 'Ali Raza', phone: '0304-5678901', city: 'Lahore', isVerified: true, isAvailable: true, totalDeliveries: 156, monthDeliveries: 28, rating: 4.8, assignedTailorId: 'T001', assignedTailorName: "Sana's Couture"),
-    const RiderProfile(id: 'R002', name: 'Bilal Ahmed', phone: '0305-1122334', city: 'Lahore', isVerified: true, isAvailable: false, totalDeliveries: 89, monthDeliveries: 12, rating: 4.6, assignedTailorId: 'T001', assignedTailorName: "Sana's Couture"),
-    const RiderProfile(id: 'R003', name: 'Usman Tariq', phone: '0306-9988776', city: 'Lahore', isVerified: false, isAvailable: true, totalDeliveries: 0, monthDeliveries: 0, rating: 0, assignedTailorId: 'T001', assignedTailorName: "Sana's Couture"),
-  ];
-
   // ── Verification Requests (by user id) ─────────────────────────────────────
-  // Every verified tailor and rider has an approved request. A tailor who
+  // Every verified tailor has an approved request. A tailor who
   // registers in the app has none until they send their documents.
   static final Map<String, VerificationRequest> verifications = {
     'T001': VerificationRequest(
@@ -153,21 +145,12 @@ class MockData {
       ],
     ),
     'T002': VerificationRequest(
-      id: 'VR003', status: 'approved', cnicNumber: '42101-2345678-2',
+      id: 'VR002', status: 'approved', cnicNumber: '42101-2345678-2',
       submittedAt: DateTime(2024, 12, 2),
       documents: const [
         VerificationDocument(type: 'cnicFront'),
         VerificationDocument(type: 'cnicBack'),
         VerificationDocument(type: 'businessProof'),
-      ],
-    ),
-    'R001': VerificationRequest(
-      id: 'VR002', status: 'approved', cnicNumber: '35202-7654321-3',
-      submittedAt: DateTime(2025, 3, 2),
-      documents: const [
-        VerificationDocument(type: 'cnicFront'),
-        VerificationDocument(type: 'cnicBack'),
-        VerificationDocument(type: 'drivingLicence'),
       ],
     ),
   };
