@@ -156,7 +156,7 @@ class _ContentScreenState extends State<ContentScreen>
   final _designAccents = [
     AdminColors.primary,
     AdminColors.tailorColor,
-    AdminColors.riderColor,
+    AdminColors.orange,
     AdminColors.customerColor,
     AdminColors.info,
     AdminColors.warning,

@@ -147,38 +147,6 @@ class AdminService {
     return AdminMockData.tailors.length < before;
   }
 
-  // ── Riders ────────────────────────────────────────────────
-  // TODO: GET /api/admin/riders?status=
-  Future<List<AdminRider>> getRiders({String? status}) async {
-    await _delay();
-    var riders = List<AdminRider>.from(AdminMockData.riders);
-    if (status != null && status != 'All') {
-      riders = riders.where((r) => r.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return riders;
-  }
-
-  // TODO: PUT /api/admin/riders/:id/status
-  // The mock flips Active and Suspended. The real call sends the new status.
-  Future<bool> suspendRider(String id) async {
-    await _delay();
-    final idx = AdminMockData.riders.indexWhere((r) => r.id == id);
-    if (idx != -1) {
-      AdminMockData.riders[idx].status =
-          AdminMockData.riders[idx].status == 'Active' ? 'Suspended' : 'Active';
-      return true;
-    }
-    return false;
-  }
-
-  // TODO: DELETE /api/admin/riders/:id
-  Future<bool> removeRider(String id) async {
-    await _delay();
-    final before = AdminMockData.riders.length;
-    AdminMockData.riders.removeWhere((r) => r.id == id);
-    return AdminMockData.riders.length < before;
-  }
-
   // ── Verifications ─────────────────────────────────────────
   // TODO: GET /api/admin/verifications?status=pending
   Future<List<PendingVerification>> getPendingVerifications() async {

@@ -9,7 +9,6 @@ class AdminMockData {
     activeOrders: 142,
     pendingVerifications: 7,
     registeredTailors: 312,
-    activeRiders: 89,
     openDisputes: 4,
     thisMonthRevenue: 184200,
     lastMonthRevenue: 162500,
@@ -208,62 +207,6 @@ class AdminMockData {
     ),
   ];
 
-  // ── Riders ────────────────────────────────────────────────
-  static final riders = [
-    AdminRider(
-      id: 'ri001',
-      name: 'Ali Hassan',
-      phone: '+92-302-1234567',
-      city: 'Lahore',
-      assignedTailorId: 'ta001',
-      assignedTailorName: 'Noor Stitching Studio',
-      status: 'Active',
-      isVerified: true,
-      joinDate: '2024-01-20',
-      totalDeliveries: 234,
-      rating: 4.7,
-    ),
-    AdminRider(
-      id: 'ri002',
-      name: 'Usman Farooq',
-      phone: '+92-315-9876543',
-      city: 'Karachi',
-      assignedTailorId: 'ta002',
-      assignedTailorName: 'Karachi Fashion House',
-      status: 'Active',
-      isVerified: true,
-      joinDate: '2024-01-25',
-      totalDeliveries: 178,
-      rating: 4.5,
-    ),
-    AdminRider(
-      id: 'ri003',
-      name: 'Bilal Ahmed',
-      phone: '+92-320-3334445',
-      city: 'Islamabad',
-      assignedTailorId: 'ta003',
-      assignedTailorName: 'Islamabad Couture',
-      status: 'Active',
-      isVerified: true,
-      joinDate: '2024-02-10',
-      totalDeliveries: 142,
-      rating: 4.6,
-    ),
-    AdminRider(
-      id: 'ri004',
-      name: 'Kamran Iqbal',
-      phone: '+92-300-7778889',
-      city: 'Lahore',
-      assignedTailorId: 'ta001',
-      assignedTailorName: 'Noor Stitching Studio',
-      status: 'Suspended',
-      isVerified: true,
-      joinDate: '2023-12-15',
-      totalDeliveries: 89,
-      rating: 3.8,
-    ),
-  ];
-
   // ── Pending Verifications ─────────────────────────────────
   static final pendingVerifications = [
     PendingVerification(
@@ -277,16 +220,6 @@ class AdminMockData {
       documentsSubmitted: true,
     ),
     PendingVerification(
-      id: 'pv002',
-      name: 'Zubair Khan',
-      phone: '+92-322-5556667',
-      city: 'Lahore',
-      role: 'rider',
-      submittedDate: '2024-06-02',
-      status: 'Pending',
-      documentsSubmitted: true,
-    ),
-    PendingVerification(
       id: 'pv003',
       name: 'Elite Couture House',
       phone: '+92-312-8889990',
@@ -295,16 +228,6 @@ class AdminMockData {
       submittedDate: '2024-06-03',
       status: 'Pending',
       documentsSubmitted: true,
-    ),
-    PendingVerification(
-      id: 'pv004',
-      name: 'Imran Delivery Services',
-      phone: '+92-332-1113335',
-      city: 'Rawalpindi',
-      role: 'rider',
-      submittedDate: '2024-06-04',
-      status: 'Pending',
-      documentsSubmitted: false,
     ),
     PendingVerification(
       id: 'pv005',

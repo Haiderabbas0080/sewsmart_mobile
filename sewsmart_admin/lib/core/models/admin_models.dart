@@ -5,7 +5,6 @@ class PlatformStats {
   final int activeOrders;
   final int pendingVerifications;
   final int registeredTailors;
-  final int activeRiders;
   final int openDisputes;
   final double thisMonthRevenue;
   final double lastMonthRevenue;
@@ -18,7 +17,6 @@ class PlatformStats {
     required this.activeOrders,
     required this.pendingVerifications,
     required this.registeredTailors,
-    required this.activeRiders,
     required this.openDisputes,
     required this.thisMonthRevenue,
     required this.lastMonthRevenue,
@@ -98,34 +96,6 @@ class AdminTailor {
     required this.totalOrders,
     required this.rating,
     required this.revenue,
-  });
-}
-
-class AdminRider {
-  final String id;
-  final String name;
-  final String phone;
-  final String city;
-  final String assignedTailorId;
-  final String assignedTailorName;
-  String status;
-  final bool isVerified;
-  final String joinDate;
-  final int totalDeliveries;
-  final double rating;
-
-  AdminRider({
-    required this.id,
-    required this.name,
-    required this.phone,
-    required this.city,
-    required this.assignedTailorId,
-    required this.assignedTailorName,
-    required this.status,
-    required this.isVerified,
-    required this.joinDate,
-    required this.totalDeliveries,
-    required this.rating,
   });
 }
 

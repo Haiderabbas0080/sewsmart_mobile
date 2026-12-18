@@ -12,9 +12,7 @@ class VerificationsScreen extends StatefulWidget {
   State<VerificationsScreen> createState() => _VerificationsScreenState();
 }
 
-class _VerificationsScreenState extends State<VerificationsScreen>
-    with SingleTickerProviderStateMixin {
-  late TabController _roleTabController;
+class _VerificationsScreenState extends State<VerificationsScreen> {
   final _service = AdminService();
   List<PendingVerification> _all = [];
   bool _loading = true;
@@ -23,14 +21,7 @@ class _VerificationsScreenState extends State<VerificationsScreen>
   @override
   void initState() {
     super.initState();
-    _roleTabController = TabController(length: 2, vsync: this);
     _load();
-  }
-
-  @override
-  void dispose() {
-    _roleTabController.dispose();
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -141,7 +132,7 @@ class _VerificationsScreenState extends State<VerificationsScreen>
         children: [
           PageHeader(
             title: 'Verifications',
-            subtitle: 'Review and approve tailor and rider applications',
+            subtitle: 'Review and approve tailor applications',
             badge: pendingCount > 0
                 ? AdminBadge(label: '$pendingCount pending', color: AdminColors.warning)
                 : null,
@@ -179,60 +170,14 @@ class _VerificationsScreenState extends State<VerificationsScreen>
           ),
           const SizedBox(height: 16),
 
-          // Role tabs
-          TabBar(
-            controller: _roleTabController,
-            isScrollable: true,
-            labelColor: AdminColors.primary,
-            unselectedLabelColor: AdminColors.textSecondary,
-            indicatorColor: AdminColors.primary,
-            labelStyle: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w600),
-            unselectedLabelStyle: GoogleFonts.poppins(fontSize: 13),
-            tabs: [
-              Tab(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.design_services_rounded, size: 16),
-                    const SizedBox(width: 6),
-                    Text('Tailors (${_getItems('tailor').length})'),
-                  ],
-                ),
-              ),
-              Tab(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.delivery_dining_rounded, size: 16),
-                    const SizedBox(width: 6),
-                    Text('Riders (${_getItems('rider').length})'),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
           SizedBox(
             height: MediaQuery.sizeOf(context).height - 320,
-            child: TabBarView(
-              controller: _roleTabController,
-              children: [
-                _VerificationList(
-                  items: _getItems('tailor'),
-                  loading: _loading,
-                  onApprove: (id) => _approve(id, 'tailor'),
-                  onReject: _showRejectDialog,
-                  onRequestDocs: _requestMoreDocs,
-                ),
-                _VerificationList(
-                  items: _getItems('rider'),
-                  loading: _loading,
-                  onApprove: (id) => _approve(id, 'rider'),
-                  onReject: _showRejectDialog,
-                  onRequestDocs: _requestMoreDocs,
-                ),
-              ],
+            child: _VerificationList(
+              items: _getItems('tailor'),
+              loading: _loading,
+              onApprove: (id) => _approve(id, 'tailor'),
+              onReject: _showRejectDialog,
+              onRequestDocs: _requestMoreDocs,
             ),
           ),
         ],
@@ -302,7 +247,7 @@ class _VerificationCard extends StatelessWidget {
     final v = verification;
     final isPending = v.status == 'Pending';
     final isApproved = v.status == 'Approved';
-    final color = v.role == 'tailor' ? AdminColors.tailorColor : AdminColors.riderColor;
+    const color = AdminColors.tailorColor;
 
     return AdminCard(
       child: Column(
