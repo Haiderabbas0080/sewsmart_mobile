@@ -50,7 +50,7 @@ The emails are in `src/db/seed/users.js`. The orders, payments, reviews, dispute
 
 ## Sign-in tokens
 
-Protected routes need the header `Authorization: Bearer <token>`. Until the login endpoints exist, print a token for any demo account and paste it into Postman:
+Protected routes need the header `Authorization: Bearer <token>`. Once the auth module is in (`POST /api/auth/login`, docs/API.md 3.3), sign in with a demo email and `SEED_USER_PASSWORD`. Until then, or to skip the sign-in, print a token for any demo account and paste it into Postman:
 
 ```bash
 npm run token -- T001
@@ -69,6 +69,26 @@ Invoke-RestMethod -Uri http://localhost:5000/api/admin/stats -Headers @{ Authori
 ```
 
 In Postman, call `POST /api/admin/auth/login` with that JSON body, copy `token`, and add it under Authorization as a Bearer Token.
+
+## Modules
+
+Each feature area is one folder in `src/modules` with its own tests, and arrives in its own pull request. The modules after the admin panel follow docs/API.md draft 5.
+
+| Folder | Issue | Owner | What it does |
+| --- | --- | --- | --- |
+| `admin`, `verifications`, `disputes`, `content-reports` | #24 | Haider | Admin panel API, verification documents, disputes and content reports |
+| `auth` | #15 | Memouna | OTP, register, login, logout, password reset, own profile |
+| `tailors` | #16 | Aleeza | Tailor search, profiles, portfolio, price lists, categories |
+| `orders` | #17 | Noman | Orders, coupons, saved measurements, addresses |
+| `delivery` | #18 | Noman | Delivery request and delivery schedule. The tailor delivers. |
+| `payments` | #19 | Memouna | Order payment, saved payment methods, earnings, payout accounts, withdrawals |
+| `notifications`, `chat`, `reviews` | #20 | Memouna | Notifications, order chat, reviews |
+| `ai` | #21 | Aleeza | Searches, trending searches, recommendations, wishlist |
+| `streams` | #23 | Aleeza | Live streams, live chat, likes and gifts |
+
+The virtual try-on (#22) is a separate Python service, built later.
+
+Some modules read data that another module creates, so they go in this order. `auth`, `tailors`, `ai` and `notifications`, `chat` and `reviews` can go in any time. `orders` needs `tailors`, because an order is priced from the tailor's price list. `delivery` and `payments` need `orders`. `streams` needs `tailors` for pinned items and `payments` for gifts.
 
 ## Folder layout
 
@@ -145,5 +165,5 @@ Uploaded files are saved in `backend/uploads` (git ignores it) and served at `/u
 
 - MongoDB. Each collection moves to a Mongoose model in its module. The store's methods are already async, so the calls in the routes keep their shape.
 - Amazon S3 for uploads.
-- The Python AI service, called at `AI_SERVICE_URL` for the try-on and design endpoints.
+- The Python AI service, called at `AI_SERVICE_URL` for the try-on endpoints.
 - Socket.IO for live chat and notifications.

@@ -1,6 +1,6 @@
 # SewSmart API contract
 
-Draft 4, 19 December 2026. The team removed the rider role and the AI design studio, so their 17 endpoints are gone and sections 3.10, 3.15 and 3.21 only say so. The 33 admin panel endpoints and the 62 mobile endpoints added since 7 October 2026 are designed in full. The 21 mobile endpoints that the app already named are listed, and the request and response details of most of them still have to be written. Draft 3, of 11 October 2026, added the endpoints behind the screens built that day (3.18 to 3.24).
+Draft 5, 19 December 2026. Every endpoint now has its request and response details. The 21 mobile endpoints that the app named first are described in 3.3, 3.4 and 3.25 to 3.28, and one endpoint was added, `GET /api/orders/:id`. Draft 4, earlier the same day, removed the rider role and the AI design studio, so their 17 endpoints are gone and sections 3.10, 3.15 and 3.21 only say so. Draft 3, of 11 October 2026, added the endpoints behind the screens built that day (3.18 to 3.24).
 
 This file is the agreement between the Flutter apps and the backend. Every endpoint below has a matching `// TODO: METHOD /path` comment above the service method that will call it. To change an endpoint, change this file and that comment in the same pull request.
 
@@ -54,6 +54,7 @@ The API always sends and accepts the values in the middle column. The admin pane
 | Message `type` | `text`, `image`, `document` | Not shown in the admin panel |
 | Stream `status` | `live`, `ended` | Not shown in the admin panel |
 | Measurement `unit` | `cm`, `in` | Not shown in the admin panel |
+| Delivery schedule `status` | `pending_reply`, `confirmed`, `rescheduled` | Not shown in the admin panel |
 | Notification `type` | `order`, `payment`, `chat`, `delivery`, `new_order`, `message`, `verified`, `issue_resolved`, `account` | Not shown in the admin panel |
 
 Notification types are the one exception to the camelCase rule. The two notification screens already compare these exact strings to pick an icon, and an unknown type gets a default icon. The customer screen expects `chat` for a new message and the tailor screen expects `message`. `account` is for news about the account itself: a rejected verification, a request for more documents and a warning after a content report. The screens have no icon for it yet and show the default one.
@@ -69,13 +70,13 @@ The admin Orders screen has four tabs for the nine order statuses. The grouping 
 
 ## 3. Mobile app endpoints
 
-The mobile app needs 83 endpoints. The service files already named 21 of them as TODO comments. 46 more were added on 7 October 2026 for the features that had no endpoint at all, and 16 on 11 October 2026 for the screens that were missing. Each added one is a mock-backed method with its endpoint as a TODO comment. The screens built on 11 October 2026 call their methods. Most older screens still read mock data directly, and connecting them is part of the backend work.
+The mobile app needs 84 endpoints. The service files already named 21 of them as TODO comments. 46 more were added on 7 October 2026 for the features that had no endpoint at all, 16 on 11 October 2026 for the screens that were missing, and `GET /api/orders/:id` on 19 December 2026. Each added one is a mock-backed method with its endpoint as a TODO comment. The screens built on 11 October 2026 call their methods. Most older screens still read mock data directly, and connecting them is part of the backend work.
 
 A user keeps one ID across the app. The tailor `T001` in `/api/tailors/T001` is the user `T001`.
 
 ### 3.1 Endpoints the app already named
 
-Their methods and paths are fixed by the app. Response fields are fixed only where a model has `fromJson`. Their request and response details still have to be written here.
+Their methods and paths are fixed by the app. Their details are in 3.3 (auth), 3.4 (tailors and the price list), 3.14 (notifications), 3.19 (reviews), 3.25 (orders), 3.26 (delivery), 3.27 (payment) and 3.28 (earnings).
 
 #### Auth
 
@@ -174,6 +175,90 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 
 ### 3.3 Account
 
+Sign-up, sign-in and the user's own profile. Send-otp, verify-otp, register, login, forgot password and reset password need no token.
+
+Phone numbers are accepted as `03001234567`, `0300-1234567`, `+92 300 1234567` or `923001234567`, and are always returned as `0300-1234567`.
+
+**`POST /api/auth/send-otp`**
+
+```json
+{
+  "phone": "0300-1234567"
+}
+```
+
+Sends a 4-digit code to the phone of a customer who is signing up. Returns `204`. The code expires after 10 minutes, and sending again replaces it. Until an SMS service is set up, the server writes the code to its log.
+
+**`POST /api/auth/verify-otp`**
+
+```json
+{
+  "phone": "0300-1234567",
+  "otp": "4821"
+}
+```
+
+Returns `204` when the code is right, and `400` "The code is wrong or has expired" otherwise. After 5 wrong tries the code stops working. A confirmed phone stays confirmed for 30 minutes, enough to finish the register screen.
+
+**`POST /api/auth/register`**
+
+```json
+{
+  "role": "tailor",
+  "name": "Sana Fatima",
+  "email": "sana@couture.com",
+  "phone": "0302-3456789",
+  "password": "secret1",
+  "city": "Lahore",
+  "experience_years": 8,
+  "specialties": ["Bridal", "Heavy Embroidery"]
+}
+```
+
+`role` is `customer` or `tailor`, and `city` is optional. `experience_years` and `specialties` are for tailors and optional. `specialties` takes up to 10 names. A customer has to confirm the phone with the code first, or gets `400`. A tailor registers straight away and sends the verification documents afterwards (3.22). Returns `201` with the same body as login. `409` when the email or the phone number already has an account.
+
+**`POST /api/auth/login`**
+
+```json
+{
+  "email": "ayesha@email.com",
+  "password": "secret1"
+}
+```
+
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": "C001",
+    "name": "Ayesha Khan",
+    "email": "ayesha@email.com",
+    "phone": "0300-1234567",
+    "role": "customer",
+    "is_verified": true,
+    "avatar": null,
+    "city": "Lahore",
+    "created_at": "2026-01-22T00:00:00.000Z"
+  }
+}
+```
+
+`401` "Wrong email or password" for an unknown email and for a wrong password alike. `403` for a suspended account. The app opens the home screen of `user.role`.
+
+**`POST /api/auth/logout`**
+
+No body. Returns `204`, and the token stops working.
+
+**`POST /api/auth/forgot-password`**
+
+```json
+{
+  "email": "ayesha@email.com"
+}
+```
+
+Always returns `204`, so the screen does not show which emails have an account. When the email has one, a reset code of 8 letters and digits is sent. It works once and expires after 15 minutes. Until an email service is set up, the server writes the code to its log. The code is the `token` of reset password below, and capitals do not matter.
+
 **`GET /api/users/me`**
 
 Returns the signed-in user, the same object that login returns.
@@ -217,6 +302,52 @@ Returns `204`. `400` when the token is wrong or older than 15 minutes, or the pa
 ### 3.4 Tailor profile, portfolio and price list
 
 Only the tailor who owns the profile may change it. Any other token gets `403`.
+
+**`GET /api/tailors?category=&city=&rating=&price=&q=`**
+
+The tailors customers can see: active and not deleted. Highest rated first, then the most finished orders. Every filter is optional. `category` is one of the categories in 3.17, and `All` means no filter. `city` matches the whole city name, without regard to capitals. `rating` is the lowest rating wanted and `price` the highest starting price wanted. `q` looks for the text in the name, city, category and specialties.
+
+```json
+[
+  {
+    "id": "T001",
+    "name": "Sana's Couture",
+    "category": "Bridal",
+    "city": "Lahore",
+    "bio": "Expert in bridal and formal wear with 8+ years of experience.",
+    "avatar": "",
+    "rating": 4.7,
+    "review_count": 3,
+    "price_from": 1700,
+    "total_orders": 3,
+    "specialties": ["Bridal", "Formal", "Heavy Embroidery"],
+    "is_verified": true,
+    "portfolio": [],
+    "experience_years": 8
+  }
+]
+```
+
+`name` is the business name. `price_from` is the lowest price in the tailor's price list, and 0 when the list is empty. `total_orders` counts delivered and completed orders.
+
+**`GET /api/tailors/:id`**
+
+One tailor, the same object. `404` for a tailor that customers cannot see.
+
+**`GET /api/garments/pricing`**
+
+The lowest price of each garment among the tailors customers can see, sorted by name. The `id` is made from the garment name. Each tailor's own list, `GET /api/tailors/:id/garments`, is the real one (decision 9).
+
+```json
+[
+  {
+    "id": "bridal-lehenga",
+    "garment": "Bridal Lehenga",
+    "price": 18500,
+    "estimated_time": "10-14 days"
+  }
+]
+```
 
 **`PUT /api/tailors/:id`**
 
@@ -336,9 +467,9 @@ Response `200`:
 }
 ```
 
-An unknown or expired code also returns `200`, with `valid` false, both discounts 0 and a message to show.
+For customers. `tailor_id` is optional. `code` is not case-sensitive and comes back in capitals. A coupon can be limited to one tailor, need a smallest order amount and expire. A code that does not apply also returns `200`, with `valid` false, both discounts 0 and one of these messages: Invalid coupon code, This coupon has expired, This coupon is for another tailor, This coupon is for one tailor only, This coupon needs an order of at least Rs 2000.
 
-When the order is placed, send the code as `coupon_code` in `POST /api/orders`. `placeOrder` has an optional `couponCode` parameter for it. The server works out the discount again and never trusts the amount the app sends. Nothing in the admin panel creates coupons, so they start as seed data.
+When the order is placed, send the code as `coupon_code` in `POST /api/orders`. `placeOrder` has an optional `couponCode` parameter for it. The server works out the discount again and never trusts the amount the app sends. Nothing in the admin panel creates coupons, so they start as seed data: `EID20` (20%, orders from Rs 2000), `WELCOME10` (10%), `SANA15` (15%, Sana's Couture only) and `SUMMER25`, which has expired.
 
 ### 3.6 Saved measurements
 
@@ -367,7 +498,7 @@ One set per customer.
 
 **`PUT /api/measurements`**
 
-Send the same fields without `updated_at`. Creates the set the first time and replaces it afterwards. Returns the saved set.
+Send the same fields without `updated_at`. Every field is required, and each value is a number from 1 to 300. Creates the set the first time and replaces it afterwards. Returns the saved set.
 
 These measurements are separate from an order. The place order screen still sends its own five values, in inches, as one string.
 
@@ -387,7 +518,7 @@ These measurements are separate from an order. The place order screen still send
 ]
 ```
 
-`detail` is the text the list shows: the wallet or bank account number, the last four digits of a card, and an empty string for cash on delivery.
+`detail` is the text the list shows: the wallet or bank account number, `•••• 1234` for a card, and an empty string for cash on delivery. For customers only.
 
 **`POST /api/payment-methods`**
 
@@ -399,7 +530,7 @@ These measurements are separate from an order. The place order screen still send
 }
 ```
 
-Returns `201` with the new item. The first method a customer saves becomes the default. Never store a full card number. Keep the last four digits only.
+Returns `201` with the new item. The first method a customer saves becomes the default. `account_number` is the mobile number for `jazzCash` and `easyPaisa`, 8 to 24 digits for `bank` and 13 to 19 digits for `card`. Cash on delivery needs neither field. `409` when the same method is already saved. Never store a full card number. Keep the last four digits only.
 
 **`PUT /api/payment-methods/:id/default`**
 
@@ -407,7 +538,7 @@ No body. Returns the updated item. The previous default loses the flag.
 
 **`DELETE /api/payment-methods/:id`**
 
-Returns `204`. `409` when it is the default method.
+Returns `204`. `409` when it is the default method and the customer has other methods.
 
 ### 3.8 Wishlist
 
@@ -425,11 +556,11 @@ An array of design objects, as in 3.9.
 }
 ```
 
-Returns `204`. Saving a design twice is not an error.
+Returns `204`. Saving a design twice is not an error. `404` for a design that is not in the catalogue.
 
 **`DELETE /api/wishlist/:designId`**
 
-Returns `204`.
+Returns `204`, also when the design was not saved.
 
 ### 3.9 Searches and AI recommendations
 
@@ -443,7 +574,7 @@ The app sends every search of three characters or more, from the recommendations
 }
 ```
 
-Returns `201`. The server works out the category.
+Returns `201`. `query` is 3 to 100 characters. The same search sent again by the same customer within 10 minutes is not counted twice. The server works out the category: the one with the most matching words, such as lehenga for Bridal or lawn for Casual, and General when no word matches.
 
 ```json
 {
@@ -459,7 +590,7 @@ The signed-in customer's own searches, newest first, as an array of the object a
 
 **`GET /api/searches/trending?limit=10`**
 
-The most frequent searches of all customers in the last seven days, highest count first. `limit` defaults to 10.
+The most frequent searches of all customers in the last seven days, highest count first. Searches are counted together without regard to capitals, and each shows the spelling used most. `limit` is 1 to 50 and defaults to 10.
 
 ```json
 [
@@ -469,7 +600,9 @@ The most frequent searches of all customers in the last seven days, highest coun
 
 **`GET /api/ai/recommendations?query=&limit=`**
 
-With `query`, the designs most similar to it. Without `query`, designs picked from the customer's own recent searches. `limit` defaults to 6.
+With `query`, the designs most similar to it, followed by the rest of its category. Without `query`, designs picked from the customer's ten latest searches, the newer ones counting more. A customer with no searches gets the designs saved most often. `limit` is 1 to 24 and defaults to 6. The catalogue holds the 24 designs of the mobile mock (decision 10).
+
+Similarity is worked out on the server without an outside AI service. The search is split into words. A design scores 3 for the same category, 2 for each word it shares with the search and 1 for each word that starts the same, such as embroid and embroidered.
 
 ```json
 [
@@ -547,7 +680,7 @@ For tailors.
 }
 ```
 
-Returns `201` with the new account. `bank_name` is required for `bank` and `iban` is optional. For `jazzCash` and `easyPaisa`, `account_number` is the mobile number. The first account becomes the default.
+Returns `201` with the new account. `bank_name` is required for `bank` and `iban` is optional. An IBAN is a Pakistani one such as PK36HABB0000123456789012, and spaces are allowed. For `jazzCash` and `easyPaisa`, `account_number` is the mobile number. For `bank` it is 8 to 24 digits. The first account becomes the default. `409` when the same account is already saved.
 
 **`PUT /api/payout-accounts/:id/default`**
 
@@ -555,7 +688,7 @@ No body. Returns the updated account.
 
 **`DELETE /api/payout-accounts/:id`**
 
-Returns `204`. `409` when it is the default account.
+Returns `204`. `409` when it is the default account and the tailor has other accounts.
 
 **`GET /api/withdrawals`**
 
@@ -567,11 +700,22 @@ The user's withdrawals, newest first. The payout history on the tailor payment s
     "id": "WD004",
     "amount": 12400,
     "status": "paid",
-    "requested_at": "2026-05-25T09:00:00.000Z",
-    "paid_at": "2026-05-26T11:30:00.000Z"
+    "requested_at": "2026-05-20T09:00:00.000Z",
+    "paid_at": "2026-05-25T06:00:00.000Z",
+    "account": {
+      "id": "PA001",
+      "type": "bank",
+      "account_number": "0123-4567890",
+      "account_name": "Sana Fatima",
+      "bank_name": "HBL",
+      "iban": "PK36HABB0000123456789012",
+      "is_default": true
+    }
   }
 ]
 ```
+
+`account` is the payout account the withdrawal is paid to, as it was when the tailor asked.
 
 **`POST /api/withdrawals`**
 
@@ -581,9 +725,9 @@ The user's withdrawals, newest first. The payout history on the tailor payment s
 }
 ```
 
-`amount` is optional. The Withdraw button sends none, which means the whole available balance. Returns `201` with the withdrawal as `pending`. `400` when the amount is below Rs 500 or above the available balance. `409` when the user has no payout account.
+`amount` is optional. The Withdraw button sends none, which means the whole available balance, `available` in 3.28. It is paid to the default payout account. Returns `201` with the withdrawal as `pending`. `400` when the amount is below Rs 500 or above the available balance. `409` when the user has no payout account.
 
-The app says payouts are processed every Monday, so a `pending` withdrawal becomes `paid` then. Nothing in the admin panel lists or pays withdrawals yet.
+The app says payouts are processed every Monday. Nothing in the admin panel lists or pays withdrawals yet, so a `pending` withdrawal becomes `paid` at 11:00 on the first Monday after it was asked for (decision 21).
 
 ### 3.13 Chat
 
@@ -607,7 +751,7 @@ One entry per order of the signed-in user, most recent activity first.
 ]
 ```
 
-An order with no messages has an empty `last_message` and a null `last_message_at`.
+An order with no messages has an empty `last_message` and a null `last_message_at`, and is sorted by its order date. `other_user_name` is the tailor's business name or the customer's name.
 
 **`GET /api/orders/:id/messages`**
 
@@ -617,10 +761,12 @@ Oldest first.
 [
   {
     "id": "MSG001",
+    "order_id": "ORD-1001",
     "sender_id": "C001",
     "receiver_id": "T001",
-    "text": "Hello! I wanted to check on my order ORD001.",
+    "text": "Hello! I wanted to check on my order ORD-1001.",
     "type": "text",
+    "file_url": null,
     "is_read": true,
     "created_at": "2026-10-07T02:20:00.000Z"
   }
@@ -636,7 +782,11 @@ Oldest first.
 }
 ```
 
-Returns `201` with the new message. `403` when the user is neither the order's customer nor its tailor.
+Returns `201` with the new message. `403` when the user is neither the order's customer nor its tailor, here and in the other two chat calls. `404` for an unknown order.
+
+To send a picture or a PDF, use multipart form data with the file as `file` and an optional `text`. `type` then becomes `image` or `document`, and `file_url` is the file's link. It is null for text. `type` `image` or `document` without a file gets `400`.
+
+The other side gets a notification: `chat` for a customer and `message` for a tailor (section 2).
 
 **`PUT /api/orders/:id/messages/read`**
 
@@ -644,7 +794,9 @@ No body. Marks every message addressed to the signed-in user as read. Returns `2
 
 ### 3.14 Notifications
 
-`NotificationService.getNotifications` calls the existing `GET /api/notifications` without `userId`. The tailor notification screen needs it too, because it builds its list locally today.
+**`GET /api/notifications?userId=`**
+
+The signed-in user's notifications, newest first. `NotificationService.getNotifications` calls it without `userId`. Any `userId` other than the user's own gets `403`. The tailor notification screen needs it too, because it builds its list locally today.
 
 ```json
 [
@@ -661,7 +813,7 @@ No body. Marks every message addressed to the signed-in user as read. Returns `2
 
 **`PUT /api/notifications/:id/read`**
 
-No body. Returns `204`.
+No body. Returns `204`. `404` for another user's notification.
 
 **`PUT /api/notifications/read-all`**
 
@@ -685,7 +837,7 @@ These endpoints cover the tailor's side. The customer's side is in 3.24. Every s
 }
 ```
 
-Returns `201` with the stream.
+`gifts_enabled` is optional and true when left out. Returns `201` with the stream. `409` when the tailor is already live.
 
 ```json
 {
@@ -701,16 +853,20 @@ Returns `201` with the stream.
   "earnings": 0,
   "duration_seconds": 0,
   "pinned_garment_id": null,
+  "pinned_garment": null,
   "started_at": "2026-10-07T18:00:00.000Z",
+  "ended_at": null,
   "gifts": []
 }
 ```
+
+`tailor_name` is the business name. `gifts` lists the gifts received so far, one entry per gift type.
 
 `category` is the text the tailor picks: Bridal Work, Stitching Tutorial, Design Showcase or Q&A Session.
 
 **`GET /api/streams/:id`**
 
-The same object with the current numbers. The app asks again every few seconds while the stream is live.
+The same object with the current numbers, for anyone signed in. The app asks again every few seconds while the stream is live.
 
 **`GET /api/streams/:id/messages`**
 
@@ -735,11 +891,11 @@ The latest 40 chat lines, oldest first.
 }
 ```
 
-Pins an item from the tailor's price list so viewers can order it. Returns the updated stream.
+Pins an item from the tailor's price list so viewers can order it. `null` unpins. Returns the updated stream, whose `pinned_garment` carries the item's `id`, `garment` and `price`, so the viewer's Order button needs no other call. `404` when the item is not in the tailor's list.
 
 **`PUT /api/streams/:id/end`**
 
-No body. Returns the stream with `status` `ended`, the final numbers, and one `gifts` entry per gift type received.
+No body. Returns the stream with `status` `ended`, `ended_at`, the final numbers, and one `gifts` entry per gift type received. The viewers leave with it. `409` when it has already ended. Pin and end are for the stream's own tailor, and another tailor gets `403`.
 
 ```json
 {
@@ -763,7 +919,7 @@ No body. Returns the stream with `status` `ended`, the final numbers, and one `g
 }
 ```
 
-`earnings` is the total of the gifts and is added to the tailor's available balance. The gift types are fixed in the app: Star Rs 10, Rose Rs 50, Diamond Rs 100 and Crown Rs 500.
+`earnings` is the total of the gifts and is added to the tailor's earnings (3.28). The gift types are fixed in the app: Star Rs 10, Rose Rs 50, Diamond Rs 100 and Crown Rs 500.
 
 ### 3.17 Garment categories
 
@@ -813,7 +969,7 @@ One older endpoint changed: `POST /api/reviews` now takes the order (3.19). The 
 }
 ```
 
-`rating` is a whole number from 1 to 5. `comment` may be empty, and the tags the customer picked arrive as its last line. The customer comes from the token. The service also passes `customerId` and `customerName` for the mock, and the backend ignores both. Returns `201` with the review. `403` when the order is not the customer's. `409` when the order is not `delivered` or `completed`, or already has a review. Recalculate the tailor's `rating` afterwards.
+`rating` is a whole number from 1 to 5. `comment` may be empty, and the tags the customer picked arrive as its last line. The customer comes from the token. The service also passes `customerId` and `customerName` for the mock, and the backend ignores both. Returns `201` with the review, and the tailor gets a notification. `403` when the order is not the customer's. `400` when `tailor_id` is sent and is not the order's tailor. `409` when the order is not `delivered` or `completed`, or already has a review. Recalculate the tailor's `rating` afterwards.
 
 The review object, as `GET /api/tailors/:id/reviews` returns it, now carries `order_id`:
 
@@ -830,7 +986,7 @@ The review object, as `GET /api/tailors/:id/reviews` returns it, now carries `or
 }
 ```
 
-`customer_name` is the first name and an initial. The order tracking screen finds the customer's own review of an order in that list by `order_id`, and shows Rate until there is one.
+`customer_name` is the first name and an initial. `GET /api/tailors/:id/reviews` shows `published` reviews only, so a review the admin flagged is hidden. The order tracking screen finds the customer's own review of an order in that list by `order_id`, and shows Rate until there is one.
 
 ### 3.20 Addresses
 
@@ -839,7 +995,7 @@ The review object, as `GET /api/tailors/:id/reviews` returns it, now carries `or
 ```json
 [
   {
-    "id": "AD001",
+    "id": "ADR001",
     "label": "home",
     "street": "House 12, Street 5",
     "area": "Gulberg III",
@@ -851,7 +1007,7 @@ The review object, as `GET /api/tailors/:id/reviews` returns it, now carries `or
 ]
 ```
 
-`label` is `home`, `work` or `other`. `landmark` may be `null`.
+`label` is `home`, `work` or `other`. `landmark` may be `null`. The default comes first. Address IDs start with `ADR`, because `AD` is the admin's prefix.
 
 **`POST /api/addresses`**
 
@@ -955,11 +1111,11 @@ The customer's side of 3.16. The video still needs a streaming service (decision
 
 **`GET /api/streams?status=live`**
 
-The streams that are live now, most viewers first, as an array of the stream object in 3.16.
+The streams that are live now, most viewers first, as an array of the stream object in 3.16. `status` may also be `ended`, and is `live` when left out.
 
 **`POST /api/streams/:id/join`**
 
-No body. Counts the viewer and returns the stream. A stream that has ended comes back with `status` `ended`, and the screen says so.
+No body. Counts the viewer and returns the stream. A viewer is counted once, however often they join, and `peak_viewers` keeps the highest count. A stream that has ended comes back with `status` `ended`, and the screen says so.
 
 **`POST /api/streams/:id/leave`**
 
@@ -973,11 +1129,11 @@ No body. Returns `204`. Sent when the viewer closes the screen.
 }
 ```
 
-Returns `201` with the new chat line, in the shape of `GET /api/streams/:id/messages`. `viewer_name` comes from the token. `409` when the stream has ended.
+Returns `201` with the new chat line, in the shape of `GET /api/streams/:id/messages`. `viewer_name` comes from the token: the first name and an initial, such as Ayesha K. The stream's tailor may chat too, under the business name, and other tailors get `403`. `409` when the stream has ended.
 
 **`POST /api/streams/:id/like`**
 
-No body. Returns `204`. A viewer can like many times.
+No body. Returns `204`. A viewer can like many times. `409` when the stream has ended.
 
 **`POST /api/streams/:id/gifts`**
 
@@ -987,9 +1143,203 @@ No body. Returns `204`. A viewer can like many times.
 }
 ```
 
-`gift` is Star, Rose, Diamond or Crown. The backend charges the viewer's default payment method (3.7) and adds the amount to the stream's `earnings`. Returns `204`. `409` when gifts are off, the stream has ended, or the customer has no payment method.
+`gift` is Star, Rose, Diamond or Crown. The backend charges the viewer's default payment method (3.7) and adds the amount to the stream's `earnings`. Returns `204`. `409` when gifts are off, the stream has ended, or the customer's default method is missing or is cash on delivery.
 
 The pinned item's Order button opens the place order screen with that garment selected.
+
+### 3.25 Orders
+
+The order endpoints of 3.1, and `GET /api/orders/:id`. An order moves through these statuses:
+
+`pending` → `accepted` → `inProgress` → `qualityCheck` → `readyForDelivery` → `delivered` → `completed`
+
+The tailor can also reject a `pending` order, and the admin can cancel an open one (4.6). Who makes each step:
+
+| Step | Who | Endpoint |
+| --- | --- | --- |
+| `pending` to `accepted` or `rejected` | Tailor | `PUT /api/orders/:id/accept`, `PUT /api/orders/:id/reject` |
+| To `inProgress` or `qualityCheck` | Tailor | `PUT /api/orders/:id/status`. A step forward may skip `inProgress`. |
+| To `readyForDelivery` | Tailor | `POST /api/orders/:id/delivery-request` (3.26) |
+| `readyForDelivery` to `delivered` | Tailor | `PUT /api/orders/:id/status` |
+| `delivered` to `completed` | Customer | `PUT /api/orders/:id/status`, which confirms receiving the order (decision 20) |
+
+The order object:
+
+```json
+{
+  "id": "ORD-1025",
+  "customer_id": "C001",
+  "tailor_id": "T001",
+  "customer_name": "Ayesha Khan",
+  "tailor_name": "Sana's Couture",
+  "garment_type": "Shalwar Kameez",
+  "status": "pending",
+  "amount": 1530,
+  "subtotal": 1800,
+  "discount": 270,
+  "coupon_code": "SANA15",
+  "measurements": "C:36 W:30 H:38 L:42 S:15",
+  "notes": "Short sleeves",
+  "has_design_ref": false,
+  "design_ref_url": null,
+  "delivery_schedule": null,
+  "created_at": "2026-12-19T09:30:00.000Z",
+  "updated_at": "2026-12-19T09:30:00.000Z"
+}
+```
+
+`amount` is what the customer pays: `subtotal`, the tailor's price for the garment, less the `discount` of `coupon_code`. `design_ref_url` is the design picture, or null. `delivery_schedule` is null until the tailor sends a delivery request (3.26). `tailor_name` is the business name. `OrderModel.fromJson` reads the fields it knows and ignores the rest.
+
+**`GET /api/orders?customerId=&tailorId=&status=`**
+
+The signed-in user's orders, newest first: a customer gets their orders and a tailor theirs. The app sends the user's own ID, which is allowed, and any other ID in that place gets `403` (decision 6). The other ID narrows the list, for example a customer's orders with one tailor. `status` is one order status.
+
+**`GET /api/orders/:id`**
+
+One order, for its customer and its tailor. Anyone else gets `404`. Added on 19 December 2026 so a screen can load one order again, for example after a notification. No service method calls it yet.
+
+**`POST /api/orders`**
+
+```json
+{
+  "tailor_id": "T001",
+  "garment_type": "Shalwar Kameez",
+  "measurements": "C:36 W:30 H:38 L:42 S:15",
+  "notes": "Short sleeves",
+  "has_design_ref": false,
+  "coupon_code": "SANA15"
+}
+```
+
+For customers. Returns `201` with the order as `pending`, and the tailor gets a `new_order` notification. `garment_type` must be in the tailor's own price list, without regard to capitals, and the price comes from that list (decision 9). `notes`, `has_design_ref` and `coupon_code` are optional. The coupon is checked again as in 3.5, and a code that does not apply gets `400` with its message. An `amount` sent by the app is ignored. `400` for a garment the tailor does not make. `404` when the tailor is suspended, deleted or not a tailor.
+
+To send a design picture, use multipart form data with the same fields and the picture as `designRef`, a JPG, PNG or WebP image. `has_design_ref` is then true.
+
+**`PUT /api/orders/:id/accept`**
+
+No body. For the order's tailor. Returns the order as `accepted`, and the customer gets an `order` notification. `409` when the order is not `pending`.
+
+**`PUT /api/orders/:id/reject`**
+
+```json
+{
+  "reason": "Fully booked this month."
+}
+```
+
+For the order's tailor. `reason` is optional and is shown to the customer. Returns the order as `rejected`. A completed payment for the order is refunded in full (decision 19). `409` when the order is not `pending`.
+
+**`PUT /api/orders/:id/status`**
+
+```json
+{
+  "status": "inProgress"
+}
+```
+
+Makes one of the steps in the table above. Returns the updated order, and the other side gets a notification: `order`, or `delivery` for `delivered`. Sending the status the order already has changes nothing. `400` for `accepted`, `rejected`, `readyForDelivery`, `pending` and `cancelled`, which have their own action. `403` when the step belongs to the other side. `409` when the order cannot move there from its current status, for example back to an earlier step.
+
+### 3.26 Delivery scheduling
+
+The tailor delivers the order to the customer (decision 15). The schedule is kept on the order as `delivery_schedule`:
+
+```json
+{
+  "status": "confirmed",
+  "requested_at": "2026-12-18T09:30:00.000Z",
+  "pickup_date": "2026-12-20",
+  "delivery_date": "2026-12-21",
+  "pickup_slot": "9:00 AM - 11:00 AM",
+  "delivery_slot": "2:00 PM - 4:00 PM",
+  "address": {
+    "id": "ADR003",
+    "label": "home",
+    "street": "Flat 7, Block B",
+    "area": "Clifton",
+    "city": "Karachi",
+    "phone": "0301-2345678",
+    "landmark": "Opposite Dolmen Mall"
+  },
+  "updated_at": "2026-12-19T09:30:00.000Z"
+}
+```
+
+`status` is `pending_reply` after the tailor's request, `confirmed` once the customer chooses, and `rescheduled` when the customer changes the choice. The dates, slots and address are null until the customer chooses. `DeliveryScheduleModel` uses the same status values.
+
+**`POST /api/orders/:id/delivery-request`**
+
+No body. For the order's tailor. Moves an `accepted`, `inProgress` or `qualityCheck` order to `readyForDelivery`, starts a `pending_reply` schedule and sends the customer a `delivery` notification. Returns the order. `409` from any other status.
+
+**`PUT /api/orders/:id/delivery-schedule`**
+
+```json
+{
+  "pickup_date": "2026-12-20",
+  "delivery_date": "2026-12-21",
+  "pickup_slot": "9:00 AM - 11:00 AM",
+  "delivery_slot": "2:00 PM - 4:00 PM",
+  "address_id": "ADR003"
+}
+```
+
+For the order's customer while the order is `readyForDelivery`, so the time can change until the tailor marks the order delivered. Dates are calendar days in Pakistan time, from today up to 30 days ahead, and the delivery date cannot be before the pickup date. The slots are the five the order tracking screen offers: `9:00 AM - 11:00 AM`, `11:00 AM - 1:00 PM`, `2:00 PM - 4:00 PM`, `4:00 PM - 6:00 PM` and `6:00 PM - 8:00 PM`. `address_id` is optional and picks one of the customer's addresses (3.20). Without it the default address is used. Returns the order, and the tailor gets a `delivery` notification. `409` when the order is in another status or the customer has no address. `404` for an address that is not the customer's.
+
+### 3.27 Order payment
+
+**`POST /api/payments`**
+
+```json
+{
+  "order_id": "ORD-1025",
+  "method": "jazzCash"
+}
+```
+
+For the order's customer, right after placing it. `method` is `jazzCash`, `easyPaisa`, `bank` or `card` (decision 8). There is no payment gateway yet, so the payment succeeds at once. The amount is the order's `amount`, and an `amount`, `customer_id` or `tailor_id` from the app is ignored. Returns `201`:
+
+```json
+{
+  "id": "PAY-1025",
+  "transaction_id": "TXN-8025",
+  "order_id": "ORD-1025",
+  "customer_id": "C001",
+  "tailor_id": "T001",
+  "amount": 1530,
+  "method": "jazzCash",
+  "status": "completed",
+  "created_at": "2026-12-19T09:31:00.000Z"
+}
+```
+
+`PaymentModel.fromJson` reads it. A payment left `pending` for the order is completed instead of adding a second one. Both sides get a `payment` notification. `409` when the order is already paid, `rejected` or `cancelled`. `404` for another customer's order.
+
+### 3.28 Tailor earnings
+
+**`GET /api/tailors/:id/earnings`**
+
+The signed-in tailor's own figures (decision 6). Any other ID gets `403`.
+
+```json
+{
+  "total": 33124,
+  "this_month": 0,
+  "pending": 25895,
+  "withdrawn": 22200,
+  "requested": 0,
+  "available": 10924,
+  "commission_rate": 8.5,
+  "monthly": [
+    { "month": "2026-07", "label": "Jul", "amount": 0, "orders": 0 },
+    { "month": "2026-08", "label": "Aug", "amount": 0, "orders": 0 },
+    { "month": "2026-09", "label": "Sep", "amount": 0, "orders": 0 },
+    { "month": "2026-10", "label": "Oct", "amount": 1556, "orders": 1 },
+    { "month": "2026-11", "label": "Nov", "amount": 31568, "orders": 2 },
+    { "month": "2026-12", "label": "Dec", "amount": 0, "orders": 0 }
+  ]
+}
+```
+
+A tailor earns an order's payment less the platform commission (decision 2) once the order is `completed` (decision 20). Each payment keeps the commission rate of the day it was made. Live stream gifts count in full when they are sent (decision 22). `total` and `monthly` add up the earnings. `pending` is the tailor's share of paid orders that are still open. `withdrawn` is the total of paid withdrawals, `requested` the total still waiting for Monday, and `available` is `total` less both. `monthly` covers the last six months, oldest first, and `label` is the month name the chart shows. The mock map in `TailorService.getEarnings` uses `thisMonth`, so the service has to read `this_month`, and convert the amounts with `toDouble()` because whole numbers arrive as integers.
 
 ## 4. Admin panel endpoints
 
@@ -1528,16 +1878,15 @@ These parts of the admin panel are outside this draft, because the screen or the
 
 ## 5. Not designed yet
 
-Every feature in both apps now has its endpoints named. These parts are still open.
+Every feature in both apps now has its endpoints, with their details. These parts are still open.
 
 | Open part | Why |
 | --- | --- |
-| Request and response details of the 21 endpoints in 3.1 | Only their methods and paths are fixed. Each needs the same detail as the newer endpoints before its backend work starts. |
-| File uploads | The portfolio and try-on endpoints take multipart form data, and so will the design reference on an order. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents, up to 5 MB each. The app has no image picker yet. |
+| File uploads | The portfolio, verification, try-on and chat endpoints take multipart form data, and so does an order with a design picture. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents, up to 5 MB each. The app has no image picker yet. |
 | Live video | Tailors and viewers have their endpoints (3.16 and 3.24). The video itself needs a streaming service (decision 12). |
-| Delivery address of an order | Customers keep addresses (3.20), but an order and its delivery schedule do not say which one to use. This draft delivers to the default address (decision 15). |
+| Completing an order | The customer completes a delivered order with `PUT /api/orders/:id/status` (3.25), but the order tracking screen has no button for it yet. |
 | Saved try-on results | Results can be saved with `PUT /api/ai/try-on/:id/save`, but no endpoint lists them and no screen shows them. The try-on screen has to call `generateTryOn` first. |
-| Paying withdrawals | The mobile app can request a withdrawal, but no admin screen lists or pays them. |
+| Paying withdrawals | The mobile app can request a withdrawal, but no admin screen lists or pays them. Until one does, the server marks them paid on Monday (decision 21). |
 | Coupons | The app can validate a code, but no admin screen creates one. |
 | Live updates | Chat, notifications and stream numbers are read by asking again. Socket.IO can deliver them live later without changing these endpoints. |
 | Push notifications | Nothing registers a device for push yet. |
@@ -1557,12 +1906,16 @@ Each item states what this draft assumes. Change the draft if the team decides o
 7. **Reports against a profile.** `remove` is defined for designs and reviews only. What it does to a reported profile is open.
 8. **Cash on delivery.** The payment methods screen lets a customer save Cash on Delivery, but the payment screen and the `PaymentMethod` enum do not offer it. This draft allows `cashOnDelivery` as a saved method only, so an order cannot be paid that way yet.
 9. **Price lists.** `GET /api/garments/pricing` is one shared list, while each tailor edits their own list. This draft treats the tailor's own list as the real one, so the place order and tailor profile screens should load `GET /api/tailors/:id/garments`.
-10. **Recommended designs.** The recommendations come from a catalogue of designs with a name, a category and a price range. Whether that catalogue is seeded by the team or built from the tailors' portfolio samples is open.
+10. **Recommended designs.** The recommendations come from a catalogue of designs with a name, a category and a price range. This draft seeds the catalogue with the 24 designs of the mobile mock. Building it from the tailors' portfolio samples instead is still open.
 11. **Try-on result.** The screen shows a 3D viewer with rotate buttons. This draft returns one image, in one request that waits for the result.
 12. **Live video.** The stream endpoints carry the title, the numbers and the chat. The video needs a streaming service, and the response to `POST /api/streams` will have to carry that service's channel and token once one is chosen.
 13. **Password length.** The register screen accepts 4 characters, and this draft asks for 8 on the admin password. One rule for both would be simpler.
 14. **One review per order.** A customer reviews each delivered or completed order once, and cannot edit it afterwards.
-15. **Delivery address.** The tailor delivers to the customer's default address. The delivery schedule call does not choose an address yet.
+15. **Delivery address.** The tailor delivers the order. The customer picks one of their addresses when choosing the delivery time (3.26), and the default address is used when they pick none.
 16. **Rider assignment.** Dropped on 19 December 2026 with the rider role.
 17. **Gifts.** A gift is charged to the viewer's default payment method when it is sent and is not refunded.
 18. **Reset code.** The reset email shows the token as a code as well as a link, because the app does not open links yet.
+19. **Rejected orders.** When a tailor rejects an order, its completed payment is refunded in full at once. An order cancelled by the admin is still not refunded by itself (decision 4).
+20. **Completing an order.** The customer completes a delivered order, which confirms receiving it. The tailor's earnings count an order only once it is completed.
+21. **Monday payouts.** Until an admin screen pays withdrawals, a pending withdrawal becomes paid at 11:00 on the first Monday after it was asked for.
+22. **Gift earnings.** Live stream gifts go to the tailor in full. No commission is taken from them.
