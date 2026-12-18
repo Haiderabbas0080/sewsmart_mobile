@@ -18,7 +18,7 @@ const config = require('../config');
 const store = require('../db/store');
 const { unauthorized, forbidden } = require('../common/errors');
 
-const ROLES = ['customer', 'tailor', 'rider', 'admin'];
+const ROLES = ['customer', 'tailor', 'admin'];
 
 // `account` is a user (with its role) or an admin. Admins are kept in their own
 // collection, so their tokens say role "admin".

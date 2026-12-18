@@ -39,11 +39,6 @@ router.get('/admin/tailors', requireAdmin, accounts.listTailors);
 router.put('/admin/tailors/:id/status', requireAdmin, accounts.setTailorStatus);
 router.delete('/admin/tailors/:id', requireAdmin, accounts.deleteTailor);
 
-// M5 Riders
-router.get('/admin/riders', requireAdmin, accounts.listRiders);
-router.put('/admin/riders/:id/status', requireAdmin, accounts.setRiderStatus);
-router.delete('/admin/riders/:id', requireAdmin, accounts.deleteRider);
-
 // M7 Orders
 router.get('/admin/orders', requireAdmin, orders.listOrders);
 router.put('/admin/orders/:id/cancel', requireAdmin, orders.cancelOrder);

@@ -38,14 +38,13 @@ Open http://localhost:5000/api/health. It answers `{"status":"ok",...}`.
 
 ## Demo data
 
-The demo data is in `src/db/seed`, one file per collection. Its IDs match the mobile app's mock data, so `T001` is Sana's Couture and `R001` is Ali Raza.
+The demo data is in `src/db/seed`, one file per collection. Its IDs match the mobile app's mock data, so `C001` is Ayesha Khan and `T001` is Sana's Couture.
 
 | Accounts | IDs | Password |
 | --- | --- | --- |
 | Admin | `AD001`, email from `SEED_ADMIN_EMAIL` | `SEED_ADMIN_PASSWORD` |
 | Customers | `C001` to `C008` (`C004` is suspended) | `SEED_USER_PASSWORD` |
 | Tailors | `T001` to `T008` (`T005`, `T007` and `T008` are not verified, `T006` is suspended) | `SEED_USER_PASSWORD` |
-| Riders | `R001` to `R005` (`R003` and `R005` are not verified, `R004` is suspended) | `SEED_USER_PASSWORD` |
 
 The emails are in `src/db/seed/users.js`. The orders, payments, reviews, disputes and the rest cover the last six months, so the admin charts have something to show.
 

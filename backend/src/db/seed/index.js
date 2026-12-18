@@ -56,7 +56,6 @@ async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10
   const orderDocs = orders.map(({ days_ago: days, ...order }) => ({
     notes: null,
     has_design_ref: false,
-    rider_id: null,
     ...order,
     created_at: at(days),
     updated_at: at(order.status === 'pending' ? days : days / 2),

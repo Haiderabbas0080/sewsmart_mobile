@@ -79,7 +79,7 @@ docs(api): document the payments endpoints
 
 | Path | What it is |
 | --- | --- |
-| `lib/` | Flutter mobile app (customer, tailor, rider) |
+| `lib/` | Flutter mobile app (customer, tailor) |
 | `sewsmart_admin/` | Flutter web admin panel |
 | `backend/` | Node.js + Express API |
 | `tryon-service/` | Python service for the AI models (to be added) |

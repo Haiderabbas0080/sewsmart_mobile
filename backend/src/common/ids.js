@@ -20,7 +20,6 @@ function defineIdKind(kind, { collection, prefix, digits = 3, start = 1, field =
 
 defineIdKind('customer', { collection: 'users', prefix: 'C' });
 defineIdKind('tailor', { collection: 'users', prefix: 'T' });
-defineIdKind('rider', { collection: 'users', prefix: 'R' });
 defineIdKind('admin', { collection: 'admins', prefix: 'AD' });
 defineIdKind('order', { collection: 'orders', prefix: 'ORD-', digits: 4, start: 1001 });
 defineIdKind('payment', { collection: 'payments', prefix: 'PAY-', digits: 4, start: 1001 });

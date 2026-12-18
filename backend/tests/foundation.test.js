@@ -133,10 +133,11 @@ describe('demo data', () => {
   it('loads every collection', async () => {
     assert.equal(await store.collection('admins').count(), 1);
     assert.equal(await store.collection('users').count({ role: 'customer' }), 8);
-    assert.equal(await store.collection('users').count({ role: 'rider' }), 5);
+    assert.equal(await store.collection('users').count({ role: 'tailor' }), 8);
+    assert.equal(await store.collection('users').count({ role: 'rider' }), 0);
     assert.equal(await store.collection('orders').count(), 24);
     assert.equal(await store.collection('payments').count(), 24);
-    assert.equal(await store.collection('verifications').count({ status: 'pending' }), 4);
+    assert.equal(await store.collection('verifications').count({ status: 'pending' }), 2);
     assert.equal(await store.collection('disputes').count({ status: 'open' }), 3);
     assert.equal((await store.collection('settings').findById('platform')).commission_rate, 8.5);
   });
@@ -169,10 +170,9 @@ describe('ids', () => {
     assert.equal(nextId('order'), 'ORD-1026');
     assert.equal(nextId('customer'), 'C009');
     assert.equal(nextId('tailor'), 'T009');
-    assert.equal(nextId('rider'), 'R006');
     assert.equal(nextId('transaction'), 'TXN-8025');
     assert.equal(nextId('dispute'), 'DIS-1006');
-    assert.equal(nextId('verification'), 'VR014');
+    assert.equal(nextId('verification'), 'VR009');
   });
 
   it('never hands out the same id twice', () => {
@@ -182,6 +182,7 @@ describe('ids', () => {
 
   it('refuses an unknown kind', () => {
     assert.throws(() => nextId('planet'), /Unknown id kind/);
+    assert.throws(() => nextId('rider'), /Unknown id kind/);
   });
 });
 

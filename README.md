@@ -1,12 +1,12 @@
 # SewSmart
 
-SewSmart is an AI-powered tailoring marketplace that connects customers, tailors and delivery riders. Customers browse tailors, place and track orders, get AI design recommendations and preview garments with a virtual try-on. It is a university Final Year Project.
+SewSmart is an AI-powered tailoring marketplace that connects customers and tailors. Customers browse tailors, place and track orders, get AI design recommendations and preview garments with a virtual try-on. It is a university Final Year Project.
 
 ## Repository layout
 
 | Path | What it is | Status |
 | --- | --- | --- |
-| `lib/` | Flutter mobile app for customers, tailors and riders | UI built, running on mock data |
+| `lib/` | Flutter mobile app for customers and tailors | UI built, running on mock data |
 | `sewsmart_admin/` | Flutter web admin panel | UI built, running on mock data |
 | `backend/` | Node.js + Express REST API | Foundation in place, data kept in memory for now |
 | `tryon-service/` | Python service for the AI models (virtual try-on and designs) | Planned |
