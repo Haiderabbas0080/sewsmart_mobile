@@ -364,6 +364,20 @@ describe('validation helpers', () => {
     assert.equal(validate.integer(undefined, 'limit', { fallback: 6 }), 6);
     assert.throws(() => validate.integer('5.5', 'limit'), /whole number/);
     assert.throws(() => validate.integer(['1', '2'], 'limit'), /whole number/);
+    assert.equal(validate.number('2500', 'price', { min: 1 }), 2500);
+    assert.equal(validate.number(99.5, 'price'), 99.5);
+    assert.equal(validate.number(undefined, 'price', { required: false, fallback: null }), null);
+    assert.throws(() => validate.number(0, 'price', { min: 1 }), /price must be a number from 1/);
+    assert.throws(() => validate.number('ten', 'price'), /must be a number/);
+  });
+
+  it('checks emails and Pakistani mobile numbers', () => {
+    assert.equal(validate.email(' Sana@Couture.COM '), 'sana@couture.com');
+    assert.throws(() => validate.email('sana@couture'), /email must be a valid email address/);
+    for (const form of ['03001234567', '0300-1234567', '+92 300 1234567', '923001234567']) {
+      assert.equal(validate.phone(form), '0300-1234567');
+    }
+    assert.throws(() => validate.phone('042-35761234'), /phone must be a mobile number/);
   });
 });
 

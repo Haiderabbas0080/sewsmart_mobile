@@ -126,7 +126,7 @@ module.exports = router;
 | Demo data | `src/modules/<name>/seed.js` exports `async ({ store, at, usersById, ordersById }) => {}`. It runs after the shared demo data in `src/db/seed`, on every start and before every test. `at(5)` is the date five days ago. Write the IDs out. |
 | Only signed-in users | `requireAuth`, `requireRole('tailor')` or `requireAdmin` from `middleware/auth.js`. The account is in `req.user`. |
 | Refuse a request | `throw badRequest('...')`, `notFound`, `forbidden` or `conflict` from `common/errors.js`. The client gets `{ "message": "..." }`. |
-| Check input | `validate.text`, `validate.oneOf`, `validate.integer` and `validate.boolean`. They throw 400 with a clear message. |
+| Check input | `validate.text`, `validate.oneOf`, `validate.integer`, `validate.number`, `validate.boolean`, `validate.email` and `validate.phone`. They throw 400 with a clear message, and `validate.phone` returns a mobile number as `0300-1234567`. |
 | Tell a user something | `notify(userId, { title, body, type })` from `common/notify.js`. |
 | Take a file | `createUpload`, `checkFiles` and `fileUrl` from `middleware/upload.js`. |
 

@@ -58,4 +58,37 @@ function integer(value, field, { min = 1, max = 1000, fallback } = {}) {
   return number;
 }
 
-module.exports = { body, text, oneOf, boolean, integer };
+// A number from a JSON body, such as a price. Numeric text is accepted too.
+function number(value, field, { min = 0, max = 10_000_000, required = true, fallback } = {}) {
+  if (value === undefined || value === null || value === '') {
+    if (required) throw badRequest(`${field} is required`);
+    return fallback;
+  }
+  const parsed = typeof value === 'string' ? Number(value.trim()) : value;
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed) || parsed < min || parsed > max) {
+    throw badRequest(`${field} must be a number from ${min} to ${max}`);
+  }
+  return parsed;
+}
+
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+// An email address, trimmed and in lower case.
+function email(value, field = 'email') {
+  const clean = text(value, field, { max: 120 }).toLowerCase();
+  if (!EMAIL_PATTERN.test(clean)) throw badRequest(`${field} must be a valid email address`);
+  return clean;
+}
+
+// A Pakistani mobile number, as 03001234567, 0300-1234567 or +92 300 1234567,
+// the same rule as the app's Validators.isMobile. Returned as 0300-1234567.
+function phone(value, field = 'phone') {
+  const digits = text(value, field, { max: 20 }).replace(/\D/g, '');
+  const local = digits.length === 12 && digits.startsWith('923') ? `0${digits.slice(2)}` : digits;
+  if (local.length !== 11 || !local.startsWith('03')) {
+    throw badRequest(`${field} must be a mobile number such as 0300-1234567`);
+  }
+  return `${local.slice(0, 4)}-${local.slice(4)}`;
+}
+
+module.exports = { body, text, oneOf, boolean, integer, number, email, phone };
