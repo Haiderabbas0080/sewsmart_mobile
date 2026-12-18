@@ -18,6 +18,7 @@ const { createUpload, checkFiles, fileUrl } = require('../src/middleware/upload'
 const { badRequest } = require('../src/common/errors');
 const validate = require('../src/common/validate');
 const time = require('../src/common/time');
+const { displayName, shortName } = require('../src/common/people');
 
 // Routes that exist only in these tests, to try the shared middleware.
 const testRouter = Router();
@@ -378,6 +379,17 @@ describe('validation helpers', () => {
       assert.equal(validate.phone(form), '0300-1234567');
     }
     assert.throws(() => validate.phone('042-35761234'), /phone must be a mobile number/);
+  });
+});
+
+describe('names', () => {
+  it('shows the shop name of a tailor and a short name for reviews and live chat', () => {
+    assert.equal(displayName({ name: 'Sana Fatima', business_name: "Sana's Couture" }), "Sana's Couture");
+    assert.equal(displayName(undefined), 'Deleted account');
+    assert.equal(shortName({ name: 'Ayesha Khan' }), 'Ayesha K.');
+    assert.equal(shortName({ name: '  Rabia  bano Siddiqui ' }), 'Rabia S.');
+    assert.equal(shortName({ name: 'Hina' }), 'Hina');
+    assert.equal(shortName(null), 'Deleted account');
   });
 });
 
