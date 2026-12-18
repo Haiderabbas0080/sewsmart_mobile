@@ -3,10 +3,16 @@
 // Fills the in-memory store with the demo data in this folder. The server runs
 // it on every start, because the store is empty after a restart.
 //
-// Each file holds one collection. When you build a module, change its file
-// here so the whole team works with the same data. Dates are given as
-// `days_ago` and turned into ISO dates when the seed runs, so the data always
-// looks recent and the admin charts show the last six months.
+// Each file here holds one collection that several modules share. Dates are
+// given as `days_ago` and turned into ISO dates when the seed runs, so the data
+// always looks recent and the admin charts show the last six months.
+//
+// A module with collections of its own keeps their demo data in
+// src/modules/<name>/seed.js, which runs after the files here (seedModules
+// below). Its pull request then touches only its own folder.
+
+const fs = require('node:fs');
+const path = require('node:path');
 
 const bcrypt = require('bcryptjs');
 
@@ -164,6 +170,8 @@ async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10
   await store.collection('notifications').insertMany(notificationDocs);
   await store.collection('settings').insert({ ...settings, categories: [...settings.categories] });
 
+  await seedModules({ at, now, usersById, ordersById });
+
   return {
     admins: 1,
     users: userDocs.length,
@@ -173,4 +181,26 @@ async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10
   };
 }
 
-module.exports = { seed };
+// Runs src/modules/<name>/seed.js for every module that has one, in name order.
+// Each one exports `async ({ store, at, now, usersById, ordersById }) => {}` and
+// inserts its own demo data. `at(days)` turns days ago into an ISO date. Write
+// the IDs out, as the files in this folder do.
+async function seedModules(context, modulesDir = path.join(__dirname, '..', '..', 'modules')) {
+  const names = fs
+    .readdirSync(modulesDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  for (const name of names) {
+    const file = path.join(modulesDir, name, 'seed.js');
+    if (!fs.existsSync(file)) continue;
+    const seedModule = require(file);
+    if (typeof seedModule !== 'function') {
+      throw new Error(`src/modules/${name}/seed.js must export a function`);
+    }
+    await seedModule({ store, ...context });
+  }
+}
+
+module.exports = { seed, seedModules };

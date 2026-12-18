@@ -3,6 +3,7 @@
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const jwt = require('jsonwebtoken');
 const { Router } = require('express');
@@ -11,6 +12,7 @@ const {
   request, config, store, createApp, freshData, tokenFor, bearer, FILES,
 } = require('./helpers');
 const { nextId } = require('../src/common/ids');
+const { seedModules } = require('../src/db/seed');
 const { requireAuth, requireRole, requireAdmin, revokeToken } = require('../src/middleware/auth');
 const { createUpload, checkFiles, fileUrl } = require('../src/middleware/upload');
 const { badRequest } = require('../src/common/errors');
@@ -161,6 +163,50 @@ describe('demo data', () => {
     const user = await store.collection('users').findById('C001');
     assert.match(user.password_hash, /^\$2[aby]\$/);
     assert.equal(user.password, undefined);
+  });
+
+  it('runs the seed file of each module, in name order', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-modules-'));
+    const addModule = (name, seedCode) => {
+      fs.mkdirSync(path.join(dir, name));
+      if (seedCode) fs.writeFileSync(path.join(dir, name, 'seed.js'), seedCode);
+    };
+    addModule('b-second', `module.exports = async ({ store }) => {
+      const rows = store.collection('module_seed_test');
+      await rows.insert({ id: 'S2', position: (await rows.count()) + 1 });
+    };`);
+    addModule('a-first', `module.exports = async ({ store, at, usersById, ordersById }) => {
+      await store.collection('module_seed_test').insert({
+        id: 'S1', customer: usersById.get('C001').name, amount: ordersById.get('ORD-1001').amount, created_at: at(1),
+      });
+    };`);
+    addModule('c-without-seed');
+    try {
+      const [users, orders] = await Promise.all([store.collection('users').find(), store.collection('orders').find()]);
+      await seedModules({
+        at: (days) => time.daysAgo(days),
+        now: new Date(),
+        usersById: new Map(users.map((user) => [user.id, user])),
+        ordersById: new Map(orders.map((order) => [order.id, order])),
+      }, dir);
+      const first = await store.collection('module_seed_test').findById('S1');
+      assert.equal(first.customer, 'Ayesha Khan');
+      assert.equal(first.amount, (await store.collection('orders').findById('ORD-1001')).amount);
+      assert.equal((await store.collection('module_seed_test').findById('S2')).position, 2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a module seed file that exports no function', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-modules-'));
+    fs.mkdirSync(path.join(dir, 'broken'));
+    fs.writeFileSync(path.join(dir, 'broken', 'seed.js'), 'module.exports = { rows: [] };');
+    try {
+      await assert.rejects(seedModules({}, dir), /src\/modules\/broken\/seed\.js must export a function/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

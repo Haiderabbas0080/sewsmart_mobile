@@ -4,7 +4,8 @@
 // T001 for a tailor, ORD-1001 for an order, and so on. Each kind continues
 // from the highest number already in its collection.
 //
-// Add your own kind with defineIdKind before you use it, for example
+// A module adds a kind of its own at the top of its index.js, so nobody edits
+// this file for it, for example
 //   defineIdKind('address', { collection: 'addresses', prefix: 'ADR', digits: 3 });
 // When the data moves to MongoDB, nextId needs a counters collection instead.
 

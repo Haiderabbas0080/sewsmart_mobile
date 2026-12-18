@@ -38,7 +38,7 @@ Open http://localhost:5000/api/health. It answers `{"status":"ok",...}`.
 
 ## Demo data
 
-The demo data is in `src/db/seed`, one file per collection. Its IDs match the mobile app's mock data, so `C001` is Ayesha Khan and `T001` is Sana's Couture.
+The shared demo data is in `src/db/seed`, one file per collection, and a module adds its own in `src/modules/<name>/seed.js`. Its IDs match the mobile app's mock data, so `C001` is Ayesha Khan and `T001` is Sana's Couture.
 
 | Accounts | IDs | Password |
 | --- | --- | --- |
@@ -83,14 +83,14 @@ backend/
     middleware/     sign-in checks, file uploads, error responses
     db/store.js     the in-memory store
     db/seed/        demo data, one file per collection
-    modules/        one folder per feature area
+    modules/        one folder per feature area: index.js with the routes, seed.js with demo data
   tests/            npm test runs every *.test.js file here
   scripts/          developer tools
 ```
 
 ## Add your module
 
-Make a folder in `src/modules` with an `index.js` that exports an Express router. It is mounted under `/api` by itself, so you do not edit any shared file. Write each path as it appears in docs/API.md after `/api`.
+Make a folder in `src/modules` with an `index.js` that exports an Express router. It is mounted under `/api` by itself, so you do not edit any shared file. Write each path as it appears in docs/API.md after `/api`. Demo data for the module's own collections goes in `seed.js` in the same folder, so your pull request touches only your folder and your test file.
 
 ```js
 'use strict';
@@ -122,7 +122,8 @@ module.exports = router;
 | Need | Use |
 | --- | --- |
 | Read or save data | `store.collection('name')` with `find`, `findOne`, `findById`, `count`, `insert`, `updateById`, `deleteById`. Every call needs `await`. |
-| A new ID | `nextId('order')` gives `ORD-1025`. Add a kind of your own with `defineIdKind` in `common/ids.js`. |
+| A new ID | `nextId('order')` gives `ORD-1025`. Add a kind of your own with `defineIdKind` at the top of your module's `index.js`. |
+| Demo data | `src/modules/<name>/seed.js` exports `async ({ store, at, usersById, ordersById }) => {}`. It runs after the shared demo data in `src/db/seed`, on every start and before every test. `at(5)` is the date five days ago. Write the IDs out. |
 | Only signed-in users | `requireAuth`, `requireRole('tailor')` or `requireAdmin` from `middleware/auth.js`. The account is in `req.user`. |
 | Refuse a request | `throw badRequest('...')`, `notFound`, `forbidden` or `conflict` from `common/errors.js`. The client gets `{ "message": "..." }`. |
 | Check input | `validate.text`, `validate.oneOf`, `validate.integer` and `validate.boolean`. They throw 400 with a clear message. |
