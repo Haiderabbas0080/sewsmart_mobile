@@ -3,6 +3,7 @@
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const jwt = require('jsonwebtoken');
 const { Router } = require('express');
@@ -11,11 +12,13 @@ const {
   request, config, store, createApp, freshData, tokenFor, bearer, FILES,
 } = require('./helpers');
 const { nextId } = require('../src/common/ids');
+const { seedModules } = require('../src/db/seed');
 const { requireAuth, requireRole, requireAdmin, revokeToken } = require('../src/middleware/auth');
 const { createUpload, checkFiles, fileUrl } = require('../src/middleware/upload');
 const { badRequest } = require('../src/common/errors');
 const validate = require('../src/common/validate');
 const time = require('../src/common/time');
+const { displayName, shortName } = require('../src/common/people');
 
 // Routes that exist only in these tests, to try the shared middleware.
 const testRouter = Router();
@@ -133,10 +136,11 @@ describe('demo data', () => {
   it('loads every collection', async () => {
     assert.equal(await store.collection('admins').count(), 1);
     assert.equal(await store.collection('users').count({ role: 'customer' }), 8);
-    assert.equal(await store.collection('users').count({ role: 'rider' }), 5);
+    assert.equal(await store.collection('users').count({ role: 'tailor' }), 8);
+    assert.equal(await store.collection('users').count({ role: 'rider' }), 0);
     assert.equal(await store.collection('orders').count(), 24);
     assert.equal(await store.collection('payments').count(), 24);
-    assert.equal(await store.collection('verifications').count({ status: 'pending' }), 4);
+    assert.equal(await store.collection('verifications').count({ status: 'pending' }), 2);
     assert.equal(await store.collection('disputes').count({ status: 'open' }), 3);
     assert.equal((await store.collection('settings').findById('platform')).commission_rate, 8.5);
   });
@@ -161,6 +165,50 @@ describe('demo data', () => {
     assert.match(user.password_hash, /^\$2[aby]\$/);
     assert.equal(user.password, undefined);
   });
+
+  it('runs the seed file of each module, in name order', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-modules-'));
+    const addModule = (name, seedCode) => {
+      fs.mkdirSync(path.join(dir, name));
+      if (seedCode) fs.writeFileSync(path.join(dir, name, 'seed.js'), seedCode);
+    };
+    addModule('b-second', `module.exports = async ({ store }) => {
+      const rows = store.collection('module_seed_test');
+      await rows.insert({ id: 'S2', position: (await rows.count()) + 1 });
+    };`);
+    addModule('a-first', `module.exports = async ({ store, at, usersById, ordersById }) => {
+      await store.collection('module_seed_test').insert({
+        id: 'S1', customer: usersById.get('C001').name, amount: ordersById.get('ORD-1001').amount, created_at: at(1),
+      });
+    };`);
+    addModule('c-without-seed');
+    try {
+      const [users, orders] = await Promise.all([store.collection('users').find(), store.collection('orders').find()]);
+      await seedModules({
+        at: (days) => time.daysAgo(days),
+        now: new Date(),
+        usersById: new Map(users.map((user) => [user.id, user])),
+        ordersById: new Map(orders.map((order) => [order.id, order])),
+      }, dir);
+      const first = await store.collection('module_seed_test').findById('S1');
+      assert.equal(first.customer, 'Ayesha Khan');
+      assert.equal(first.amount, (await store.collection('orders').findById('ORD-1001')).amount);
+      assert.equal((await store.collection('module_seed_test').findById('S2')).position, 2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a module seed file that exports no function', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-modules-'));
+    fs.mkdirSync(path.join(dir, 'broken'));
+    fs.writeFileSync(path.join(dir, 'broken', 'seed.js'), 'module.exports = { rows: [] };');
+    try {
+      await assert.rejects(seedModules({}, dir), /src\/modules\/broken\/seed\.js must export a function/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('ids', () => {
@@ -169,10 +217,9 @@ describe('ids', () => {
     assert.equal(nextId('order'), 'ORD-1026');
     assert.equal(nextId('customer'), 'C009');
     assert.equal(nextId('tailor'), 'T009');
-    assert.equal(nextId('rider'), 'R006');
     assert.equal(nextId('transaction'), 'TXN-8025');
     assert.equal(nextId('dispute'), 'DIS-1006');
-    assert.equal(nextId('verification'), 'VR014');
+    assert.equal(nextId('verification'), 'VR009');
   });
 
   it('never hands out the same id twice', () => {
@@ -182,6 +229,7 @@ describe('ids', () => {
 
   it('refuses an unknown kind', () => {
     assert.throws(() => nextId('planet'), /Unknown id kind/);
+    assert.throws(() => nextId('rider'), /Unknown id kind/);
   });
 });
 
@@ -317,6 +365,31 @@ describe('validation helpers', () => {
     assert.equal(validate.integer(undefined, 'limit', { fallback: 6 }), 6);
     assert.throws(() => validate.integer('5.5', 'limit'), /whole number/);
     assert.throws(() => validate.integer(['1', '2'], 'limit'), /whole number/);
+    assert.equal(validate.number('2500', 'price', { min: 1 }), 2500);
+    assert.equal(validate.number(99.5, 'price'), 99.5);
+    assert.equal(validate.number(undefined, 'price', { required: false, fallback: null }), null);
+    assert.throws(() => validate.number(0, 'price', { min: 1 }), /price must be a number from 1/);
+    assert.throws(() => validate.number('ten', 'price'), /must be a number/);
+  });
+
+  it('checks emails and Pakistani mobile numbers', () => {
+    assert.equal(validate.email(' Sana@Couture.COM '), 'sana@couture.com');
+    assert.throws(() => validate.email('sana@couture'), /email must be a valid email address/);
+    for (const form of ['03001234567', '0300-1234567', '+92 300 1234567', '923001234567']) {
+      assert.equal(validate.phone(form), '0300-1234567');
+    }
+    assert.throws(() => validate.phone('042-35761234'), /phone must be a mobile number/);
+  });
+});
+
+describe('names', () => {
+  it('shows the shop name of a tailor and a short name for reviews and live chat', () => {
+    assert.equal(displayName({ name: 'Sana Fatima', business_name: "Sana's Couture" }), "Sana's Couture");
+    assert.equal(displayName(undefined), 'Deleted account');
+    assert.equal(shortName({ name: 'Ayesha Khan' }), 'Ayesha K.');
+    assert.equal(shortName({ name: '  Rabia  bano Siddiqui ' }), 'Rabia S.');
+    assert.equal(shortName({ name: 'Hina' }), 'Hina');
+    assert.equal(shortName(null), 'Deleted account');
   });
 });
 

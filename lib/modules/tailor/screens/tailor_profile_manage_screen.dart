@@ -8,7 +8,6 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/validators.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../auth/screens/verification_screen.dart';
-import 'my_riders_screen.dart';
 
 class TailorProfileManageScreen extends StatefulWidget {
   const TailorProfileManageScreen({super.key});
@@ -41,7 +40,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     AppColors.warning,
     AppColors.info,
     AppColors.success,
-    AppColors.riderColor,
+    AppColors.orange,
     AppColors.gold,
   ];
 
@@ -339,16 +338,6 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
             ),
           ),
           const SizedBox(height: 10),
-          _LinkTile(
-            icon: Icons.directions_bike_rounded,
-            label: 'My Riders',
-            subtitle: 'Add riders and see who can deliver',
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const MyRidersScreen()),
-            ),
-          ),
-          const SizedBox(height: 10),
           // Off switches the whole app to the light theme. The choice is saved.
           _LinkTile(
             icon: AppColors.isLight ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
@@ -519,8 +508,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
   }
 }
 
-// A row that opens another screen, such as Verification or My Riders, or holds
-// a switch.
+// A row that opens another screen, such as Verification, or holds a switch.
 class _LinkTile extends StatelessWidget {
   final IconData icon;
   final String label, subtitle;

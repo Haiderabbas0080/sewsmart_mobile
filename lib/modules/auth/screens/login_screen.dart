@@ -48,8 +48,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           _emailCtrl.text = 'ayesha@email.com';
         case UserRole.tailor:
           _emailCtrl.text = 'sana@couture.com';
-        case UserRole.rider:
-          _emailCtrl.text = 'ali@rider.com';
       }
       _passCtrl.text = '';
     });
@@ -87,8 +85,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           destination = const MainNavigationCustomer();
         case UserRole.tailor:
           destination = const MainNavigationTailor();
-        case UserRole.rider:
-          destination = const MainNavigationRider();
       }
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => destination),
@@ -176,14 +172,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                         selected: _selectedRole == UserRole.tailor,
                         onTap: () => _onRoleChanged(UserRole.tailor),
                         color: AppColors.tailorColor,
-                      ),
-                      const SizedBox(width: 10),
-                      RoleChip(
-                        label: 'Rider',
-                        icon: Icons.delivery_dining_rounded,
-                        selected: _selectedRole == UserRole.rider,
-                        onTap: () => _onRoleChanged(UserRole.rider),
-                        color: AppColors.riderColor,
                       ),
                     ],
                   ),
@@ -284,8 +272,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         email = 'ayesha@email.com';
       case UserRole.tailor:
         email = 'sana@couture.com';
-      case UserRole.rider:
-        email = 'ali@rider.com';
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -315,8 +301,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         return [AppColors.primary, AppColors.primaryLight];
       case UserRole.tailor:
         return [AppColors.teal, AppColors.tealLight];
-      case UserRole.rider:
-        return [AppColors.riderColor, const Color(0xFFF97316)];
     }
   }
 }

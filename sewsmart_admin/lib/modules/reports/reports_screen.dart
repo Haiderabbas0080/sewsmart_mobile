@@ -160,12 +160,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
               const SizedBox(width: 16),
               Expanded(
                 child: StatCard(
-                  icon: Icons.delivery_dining_rounded,
-                  iconColor: AdminColors.riderColor,
-                  value: '${stats.activeRiders}',
-                  label: 'Delivery Riders',
-                  changeText: '+3%',
-                  isPositiveChange: true,
+                  icon: Icons.gavel_rounded,
+                  iconColor: AdminColors.error,
+                  value: '${stats.openDisputes}',
+                  label: 'Open Disputes',
                 ),
               ),
               const SizedBox(width: 16),

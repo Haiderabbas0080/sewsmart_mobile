@@ -79,13 +79,12 @@ describe('M2 dashboard', () => {
     const monthStart = time.startOfMonth(new Date()).getTime();
     const lastMonthStart = time.startOfMonth(new Date(), 1).getTime();
     assert.deepEqual(res.body, {
-      total_users: 21,
+      total_users: 16,
       total_orders: 24,
       total_revenue: 164900,
       active_orders: 4,
-      pending_verifications: 4,
+      pending_verifications: 2,
       registered_tailors: 8,
-      active_riders: 4,
       open_disputes: 3,
       this_month_revenue: sum(payments.filter((p) => Date.parse(p.created_at) >= monthStart)),
       last_month_revenue: sum(payments.filter((p) => {
@@ -119,7 +118,7 @@ describe('M2 dashboard', () => {
   });
 });
 
-describe('M3 to M5 customers, tailors and riders', () => {
+describe('M3 and M4 customers and tailors', () => {
   it('lists customers with their orders and spending', async () => {
     const res = await get('/api/admin/users');
     assert.equal(res.status, 200);
@@ -163,7 +162,7 @@ describe('M3 to M5 customers, tailors and riders', () => {
     assert.equal((await del('/api/admin/users/C002')).status, 404);
     const orders = await get('/api/admin/orders');
     assert.equal(orders.body.find((row) => row.id === 'ORD-1003').customer_name, 'Sara Ahmed');
-    assert.equal((await get('/api/admin/stats')).body.total_users, 20);
+    assert.equal((await get('/api/admin/stats')).body.total_users, 15);
   });
 
   it('lists tailors with shop names, ratings and revenue', async () => {
@@ -182,17 +181,9 @@ describe('M3 to M5 customers, tailors and riders', () => {
     assert.equal((await get('/api/admin/tailors')).body.length, 7);
   });
 
-  it('lists riders with their tailor and deliveries', async () => {
-    const res = await get('/api/admin/riders');
-    assert.equal(res.status, 200);
-    assert.equal(res.body.length, 5);
-    const kamran = res.body.find((row) => row.id === 'R004');
-    assert.equal(kamran.assigned_tailor_name, 'Mehak Boutique');
-    assert.equal(kamran.total_deliveries, 3);
-    assert.equal(kamran.status, 'suspended');
-    assert.equal((await put('/api/admin/riders/R004/status', { status: 'active' })).body.status, 'active');
-    assert.equal((await del('/api/admin/riders/R005')).status, 204);
-    assert.equal((await del('/api/admin/riders/T001')).status, 404);
+  it('has no rider accounts any more', async () => {
+    assert.equal((await get('/api/admin/riders')).status, 404);
+    assert.equal((await get('/api/admin/users?role=rider')).status, 400);
   });
 });
 
@@ -270,7 +261,7 @@ describe('M10 reports', () => {
     assert.equal(res.body.range, 'thisMonth');
     assert.equal(res.body.from, time.startOfMonth(new Date()).toISOString());
     assert.equal(res.body.monthly_revenue.length, 6);
-    assert.equal(res.body.stats.total_users, 21);
+    assert.equal(res.body.stats.total_users, 16);
     const counts = Object.values(res.body.order_status_distribution);
     assert.equal(Object.keys(res.body.order_status_distribution).length, 9);
     assert.equal(counts.reduce((a, b) => a + b, 0), res.body.stats.total_orders);

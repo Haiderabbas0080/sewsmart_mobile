@@ -38,20 +38,19 @@ Open http://localhost:5000/api/health. It answers `{"status":"ok",...}`.
 
 ## Demo data
 
-The demo data is in `src/db/seed`, one file per collection. Its IDs match the mobile app's mock data, so `T001` is Sana's Couture and `R001` is Ali Raza.
+The shared demo data is in `src/db/seed`, one file per collection, and a module adds its own in `src/modules/<name>/seed.js`. Its IDs match the mobile app's mock data, so `C001` is Ayesha Khan and `T001` is Sana's Couture.
 
 | Accounts | IDs | Password |
 | --- | --- | --- |
 | Admin | `AD001`, email from `SEED_ADMIN_EMAIL` | `SEED_ADMIN_PASSWORD` |
 | Customers | `C001` to `C008` (`C004` is suspended) | `SEED_USER_PASSWORD` |
 | Tailors | `T001` to `T008` (`T005`, `T007` and `T008` are not verified, `T006` is suspended) | `SEED_USER_PASSWORD` |
-| Riders | `R001` to `R005` (`R003` and `R005` are not verified, `R004` is suspended) | `SEED_USER_PASSWORD` |
 
 The emails are in `src/db/seed/users.js`. The orders, payments, reviews, disputes and the rest cover the last six months, so the admin charts have something to show.
 
 ## Sign-in tokens
 
-Protected routes need the header `Authorization: Bearer <token>`. Until the login endpoints exist, print a token for any demo account and paste it into Postman:
+Protected routes need the header `Authorization: Bearer <token>`. Once the auth module is in (`POST /api/auth/login`, docs/API.md 3.3), sign in with a demo email and `SEED_USER_PASSWORD`. Until then, or to skip the sign-in, print a token for any demo account and paste it into Postman:
 
 ```bash
 npm run token -- T001
@@ -71,6 +70,26 @@ Invoke-RestMethod -Uri http://localhost:5000/api/admin/stats -Headers @{ Authori
 
 In Postman, call `POST /api/admin/auth/login` with that JSON body, copy `token`, and add it under Authorization as a Bearer Token.
 
+## Modules
+
+Each feature area is one folder in `src/modules` with its own tests, and arrives in its own pull request. The modules after the admin panel follow docs/API.md draft 5.
+
+| Folder | Issue | Owner | What it does |
+| --- | --- | --- | --- |
+| `admin`, `verifications`, `disputes`, `content-reports` | #24 | Haider | Admin panel API, verification documents, disputes and content reports |
+| `auth` | #15 | Memouna | OTP, register, login, logout, password reset, own profile |
+| `tailors` | #16 | Aleeza | Tailor search, profiles, portfolio, price lists, categories |
+| `orders` | #17 | Noman | Orders, coupons, saved measurements, addresses |
+| `delivery` | #18 | Noman | Delivery request and delivery schedule. The tailor delivers. |
+| `payments` | #19 | Memouna | Order payment, saved payment methods, earnings, payout accounts, withdrawals |
+| `notifications`, `chat`, `reviews` | #20 | Memouna | Notifications, order chat, reviews |
+| `ai` | #21 | Aleeza | Searches, trending searches, recommendations, wishlist |
+| `streams` | #23 | Aleeza | Live streams, live chat, likes and gifts |
+
+The virtual try-on (#22) is a separate Python service, built later.
+
+Some modules read data that another module creates, so they go in this order. `auth`, `tailors`, `ai` and `notifications`, `chat` and `reviews` can go in any time. `orders` needs `tailors`, because an order is priced from the tailor's price list. `delivery` and `payments` need `orders`. `streams` needs `tailors` for pinned items and `payments` for gifts.
+
 ## Folder layout
 
 ```text
@@ -84,14 +103,14 @@ backend/
     middleware/     sign-in checks, file uploads, error responses
     db/store.js     the in-memory store
     db/seed/        demo data, one file per collection
-    modules/        one folder per feature area
+    modules/        one folder per feature area: index.js with the routes, seed.js with demo data
   tests/            npm test runs every *.test.js file here
   scripts/          developer tools
 ```
 
 ## Add your module
 
-Make a folder in `src/modules` with an `index.js` that exports an Express router. It is mounted under `/api` by itself, so you do not edit any shared file. Write each path as it appears in docs/API.md after `/api`.
+Make a folder in `src/modules` with an `index.js` that exports an Express router. It is mounted under `/api` by itself, so you do not edit any shared file. Write each path as it appears in docs/API.md after `/api`. Demo data for the module's own collections goes in `seed.js` in the same folder, so your pull request touches only your folder and your test file.
 
 ```js
 'use strict';
@@ -123,10 +142,11 @@ module.exports = router;
 | Need | Use |
 | --- | --- |
 | Read or save data | `store.collection('name')` with `find`, `findOne`, `findById`, `count`, `insert`, `updateById`, `deleteById`. Every call needs `await`. |
-| A new ID | `nextId('order')` gives `ORD-1025`. Add a kind of your own with `defineIdKind` in `common/ids.js`. |
+| A new ID | `nextId('order')` gives `ORD-1025`. Add a kind of your own with `defineIdKind` at the top of your module's `index.js`. |
+| Demo data | `src/modules/<name>/seed.js` exports `async ({ store, at, usersById, ordersById }) => {}`. It runs after the shared demo data in `src/db/seed`, on every start and before every test. `at(5)` is the date five days ago. Write the IDs out. |
 | Only signed-in users | `requireAuth`, `requireRole('tailor')` or `requireAdmin` from `middleware/auth.js`. The account is in `req.user`. |
 | Refuse a request | `throw badRequest('...')`, `notFound`, `forbidden` or `conflict` from `common/errors.js`. The client gets `{ "message": "..." }`. |
-| Check input | `validate.text`, `validate.oneOf`, `validate.integer` and `validate.boolean`. They throw 400 with a clear message. |
+| Check input | `validate.text`, `validate.oneOf`, `validate.integer`, `validate.number`, `validate.boolean`, `validate.email` and `validate.phone`. They throw 400 with a clear message, and `validate.phone` returns a mobile number as `0300-1234567`. |
 | Tell a user something | `notify(userId, { title, body, type })` from `common/notify.js`. |
 | Take a file | `createUpload`, `checkFiles` and `fileUrl` from `middleware/upload.js`. |
 
@@ -145,5 +165,5 @@ Uploaded files are saved in `backend/uploads` (git ignores it) and served at `/u
 
 - MongoDB. Each collection moves to a Mongoose model in its module. The store's methods are already async, so the calls in the routes keep their shape.
 - Amazon S3 for uploads.
-- The Python AI service, called at `AI_SERVICE_URL` for the try-on and design endpoints.
+- The Python AI service, called at `AI_SERVICE_URL` for the try-on endpoints.
 - Socket.IO for live chat and notifications.

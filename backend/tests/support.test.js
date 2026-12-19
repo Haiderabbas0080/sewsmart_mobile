@@ -26,15 +26,16 @@ beforeEach(async () => {
 });
 
 describe('M6 verification documents (mobile)', () => {
-  it('shows the signed-in tailor or rider their latest request', async () => {
+  it('shows the signed-in tailor their latest request', async () => {
     const sana = await request(app).get('/api/verifications/me').set(asUser('T001'));
     assert.equal(sana.status, 200);
     assert.equal(sana.body.id, 'VR001');
     assert.equal(sana.body.status, 'approved');
     assert.deepEqual(sana.body.documents.map((doc) => doc.type), ['cnicFront', 'cnicBack', 'businessProof']);
 
-    const usman = await request(app).get('/api/verifications/me').set(asUser('R003'));
-    assert.equal(usman.body.status, 'pending');
+    const farah = await request(app).get('/api/verifications/me').set(asUser('T005'));
+    assert.equal(farah.body.id, 'VR006');
+    assert.equal(farah.body.status, 'pending');
     assert.equal((await request(app).get('/api/verifications/me').set(asUser('C001'))).status, 403);
   });
 
@@ -57,7 +58,7 @@ describe('M6 verification documents (mobile)', () => {
     assert.equal(res.body.cnic_number, '33100-8901234-9');
     assert.deepEqual(res.body.documents.map((doc) => doc.type), ['cnicFront', 'cnicBack', 'businessProof']);
     assert.ok(res.body.documents.every((doc) => /\/uploads\/documents\/[0-9a-f-]{36}\.(jpg|png|pdf)$/.test(doc.url)));
-    assert.equal(await store.collection('verifications').findById('VR009'), null);
+    assert.equal(await store.collection('verifications').findById('VR006'), null);
 
     const file = await request(app).get(new URL(res.body.documents[2].url).pathname);
     assert.equal(file.status, 200);
@@ -67,19 +68,19 @@ describe('M6 verification documents (mobile)', () => {
     const before = documentsOnDisk();
     const res = await request(app)
       .post('/api/verifications')
-      .set(asUser('R003'))
-      .field('cnic_number', '35202-9012345-1')
+      .set(asUser('T007'))
+      .field('cnic_number', '42101-0123456-2')
       .attach('cnicFront', FILES.jpg, 'front.jpg')
       .attach('cnicBack', FILES.jpg, 'back.jpg');
     assert.equal(res.status, 400);
-    assert.equal(res.body.message, 'Send these documents too: drivingLicence');
+    assert.equal(res.body.message, 'Send these documents too: businessProof');
     assert.equal(documentsOnDisk(), before);
   });
 
   it('checks the CNIC and the document types', async () => {
     const badCnic = await request(app)
       .post('/api/verifications')
-      .set(asUser('R003'))
+      .set(asUser('T007'))
       .field('cnic_number', '12345')
       .attach('cnicFront', FILES.jpg, 'front.jpg');
     assert.equal(badCnic.status, 400);
@@ -87,13 +88,13 @@ describe('M6 verification documents (mobile)', () => {
 
     const wrongDocument = await request(app)
       .post('/api/verifications')
-      .set(asUser('R003'))
-      .field('cnic_number', '3520290123451')
+      .set(asUser('T007'))
+      .field('cnic_number', '4210101234562')
       .attach('cnicFront', FILES.jpg, 'front.jpg')
       .attach('cnicBack', FILES.jpg, 'back.jpg')
-      .attach('businessProof', FILES.jpg, 'proof.jpg');
+      .attach('drivingLicence', FILES.jpg, 'licence.jpg');
     assert.equal(wrongDocument.status, 400);
-    assert.equal(wrongDocument.body.message, 'A rider does not send businessProof');
+    assert.equal(wrongDocument.body.message, 'Unexpected file field "drivingLicence"');
   });
 
   it('stops customers before any file is saved', async () => {
@@ -112,34 +113,34 @@ describe('M6 verifications (admin)', () => {
   it('lists requests by status, newest first', async () => {
     const res = await request(app).get('/api/admin/verifications?status=pending').set(asAdmin());
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.map((row) => row.id), ['VR012', 'VR009', 'VR010', 'VR011']);
-    const farah = res.body.find((row) => row.id === 'VR009');
+    assert.deepEqual(res.body.map((row) => row.id), ['VR006', 'VR007']);
+    const farah = res.body.find((row) => row.id === 'VR006');
     assert.equal(farah.name, 'Farah Fashion');
     assert.equal(farah.role, 'tailor');
     assert.equal(farah.documents_submitted, true);
-    assert.equal(res.body.find((row) => row.id === 'VR010').documents_submitted, false);
-    assert.equal((await request(app).get('/api/admin/verifications').set(asAdmin())).body.length, 13);
+    assert.equal(res.body.find((row) => row.id === 'VR007').documents_submitted, false);
+    assert.equal((await request(app).get('/api/admin/verifications').set(asAdmin())).body.length, 8);
     assert.equal((await request(app).get('/api/admin/verifications?status=old').set(asAdmin())).status, 400);
   });
 
   it('approves a request, verifies the account and tells the applicant', async () => {
-    const res = await request(app).put('/api/admin/verifications/VR009/approve').set(asAdmin());
+    const res = await request(app).put('/api/admin/verifications/VR006/approve').set(asAdmin());
     assert.equal(res.status, 200);
     assert.equal(res.body.status, 'approved');
     assert.equal((await store.collection('users').findById('T005')).is_verified, true);
     assert.equal((await notificationsFor('T005', 'verified')).length, 1);
-    assert.equal((await request(app).get('/api/admin/stats').set(asAdmin())).body.pending_verifications, 3);
+    assert.equal((await request(app).get('/api/admin/stats').set(asAdmin())).body.pending_verifications, 1);
 
-    const again = await request(app).put('/api/admin/verifications/VR009/approve').set(asAdmin());
+    const again = await request(app).put('/api/admin/verifications/VR006/approve').set(asAdmin());
     assert.equal(again.status, 409);
   });
 
   it('rejects a request with a reason', async () => {
-    const noReason = await request(app).put('/api/admin/verifications/VR011/reject').set(asAdmin()).send({});
+    const noReason = await request(app).put('/api/admin/verifications/VR007/reject').set(asAdmin()).send({});
     assert.equal(noReason.status, 400);
 
     const res = await request(app)
-      .put('/api/admin/verifications/VR011/reject')
+      .put('/api/admin/verifications/VR007/reject')
       .set(asAdmin())
       .send({ reason: 'CNIC photo is not readable.' });
     assert.equal(res.status, 200);
@@ -154,18 +155,18 @@ describe('M6 verifications (admin)', () => {
 
   it('asks for more documents and keeps the request pending', async () => {
     const res = await request(app)
-      .post('/api/admin/verifications/VR010/request-documents')
+      .post('/api/admin/verifications/VR007/request-documents')
       .set(asAdmin())
-      .send({ message: 'Please upload your driving licence' });
+      .send({ message: 'Please upload your business proof' });
     assert.equal(res.status, 204);
-    const mine = await request(app).get('/api/verifications/me').set(asUser('R003'));
+    const mine = await request(app).get('/api/verifications/me').set(asUser('T007'));
     assert.equal(mine.body.status, 'pending');
-    assert.equal(mine.body.admin_message, 'Please upload your driving licence');
-    assert.equal((await notificationsFor('R003', 'account')).length, 1);
+    assert.equal(mine.body.admin_message, 'Please upload your business proof');
+    assert.equal((await notificationsFor('T007', 'account')).length, 1);
 
-    const noMessage = await request(app).post('/api/admin/verifications/VR012/request-documents').set(asAdmin());
+    const noMessage = await request(app).post('/api/admin/verifications/VR006/request-documents').set(asAdmin());
     assert.equal(noMessage.status, 204);
-    assert.equal((await store.collection('verifications').findById('VR012')).admin_message, 'Please send your documents again.');
+    assert.equal((await store.collection('verifications').findById('VR006')).admin_message, 'Please send your documents again.');
     assert.equal((await request(app).post('/api/admin/verifications/VR001/request-documents').set(asAdmin())).status, 409);
     assert.equal((await request(app).put('/api/admin/verifications/VR999/approve').set(asAdmin())).status, 404);
   });
@@ -201,7 +202,6 @@ describe('M9 disputes (mobile)', () => {
     assert.equal((await report('C001', { order_id: 'ORD-1003', reason: 'Other', details })).status, 403);
     assert.equal((await report('C002', { order_id: 'ORD-1004', reason: 'Other', details })).status, 409);
     assert.equal((await report('T003', { order_id: 'ORD-1004', reason: 'Other', details })).status, 409);
-    assert.equal((await report('R001', { order_id: 'ORD-1012', reason: 'Other', details })).status, 403);
   });
 
   it('lists the disputes on the user\'s own orders', async () => {

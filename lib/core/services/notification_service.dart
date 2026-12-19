@@ -1,5 +1,5 @@
 // ─── Notification Service ─────────────────────────────────────────────────────
-// Shared by the customer, tailor and rider apps. Uses mock data for now.
+// Shared by the customer and tailor apps. Uses mock data for now.
 // The real API reads the user from the token, so no user id is passed.
 
 import '../models/app_models.dart';

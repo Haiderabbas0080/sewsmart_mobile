@@ -18,7 +18,6 @@ const CLOSED_STATUSES = ['delivered', 'completed', 'rejected', 'cancelled'];
 function orderRow(order, usersById) {
   const customer = usersById.get(order.customer_id);
   const tailor = usersById.get(order.tailor_id);
-  const rider = order.rider_id ? usersById.get(order.rider_id) : null;
   return {
     id: order.id,
     customer_id: order.customer_id,
@@ -31,8 +30,6 @@ function orderRow(order, usersById) {
     measurements: order.measurements ?? '',
     notes: order.notes ?? null,
     has_design_ref: Boolean(order.has_design_ref),
-    rider_id: order.rider_id ?? null,
-    rider_name: rider ? rider.name : null,
     created_at: order.created_at,
     city: customer ? customer.city : null,
   };

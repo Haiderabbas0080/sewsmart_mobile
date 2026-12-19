@@ -187,12 +187,10 @@ class _StatsRow2 extends StatelessWidget {
         const SizedBox(width: 16),
         Expanded(
           child: StatCard(
-            icon: Icons.delivery_dining_rounded,
-            iconColor: AdminColors.riderColor,
-            value: '${stats.activeRiders}',
-            label: 'Active Riders',
-            changeText: '+3%',
-            isPositiveChange: true,
+            icon: Icons.checkroom_rounded,
+            iconColor: AdminColors.orange,
+            value: '${stats.totalOrders}',
+            label: 'Total Orders',
           ),
         ),
         const SizedBox(width: 16),
@@ -640,9 +638,7 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
                         AdminAvatar(
                           name: v.name,
                           size: 40,
-                          color: v.role == 'tailor'
-                              ? AdminColors.tailorColor
-                              : AdminColors.riderColor,
+                          color: AdminColors.tailorColor,
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -668,9 +664,7 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
                         ),
                         AdminBadge(
                           label: v.role,
-                          color: v.role == 'tailor'
-                              ? AdminColors.tailorColor
-                              : AdminColors.riderColor,
+                          color: AdminColors.tailorColor,
                         ),
                         const SizedBox(width: 12),
                         AdminButton(

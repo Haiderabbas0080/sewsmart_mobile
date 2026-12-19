@@ -24,7 +24,6 @@ class Validators {
       RegExp(r'^PK\d{2}[A-Z]{4}\d{16}$').hasMatch(value.replaceAll(' ', '').toUpperCase());
 
   // What to fix in a payout account form, or null when it is complete.
-  // Tailors and riders use the same form.
   static String? payoutAccountProblem({
     required bool isBank,
     required String number,

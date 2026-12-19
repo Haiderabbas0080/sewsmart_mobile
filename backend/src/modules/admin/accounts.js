@@ -1,6 +1,6 @@
 'use strict';
 
-// M3 Customers, M4 Tailors and M5 Riders (docs/API.md 4.4). The three lists
+// M3 Customers and M4 Tailors (docs/API.md 4.4). The two lists
 // follow one pattern but carry different fields. Deleting an account only marks
 // it as deleted, so its orders, payments and reviews keep their names and the
 // revenue totals stay right.
@@ -11,11 +11,10 @@ const { notFound } = require('../../common/errors');
 const { displayName } = require('../../common/people');
 const { newestFirst, sumOf } = require('../../common/lists');
 const { nowIso } = require('../../common/time');
-const { DONE_STATUSES } = require('./figures');
 
 const users = store.collection('users');
 const STATUSES = ['active', 'suspended'];
-const ROLE_LABELS = { customer: 'Customer', tailor: 'Tailor', rider: 'Rider' };
+const ROLE_LABELS = { customer: 'Customer', tailor: 'Tailor' };
 
 async function loadContext() {
   const [allUsers, orders, payments] = await Promise.all([
@@ -27,7 +26,7 @@ async function loadContext() {
 }
 
 // The field of an order that points at an account of this role.
-const ORDER_FIELD = { customer: 'customer_id', tailor: 'tailor_id', rider: 'rider_id' };
+const ORDER_FIELD = { customer: 'customer_id', tailor: 'tailor_id' };
 
 function customerRow(user, { orders, payments }) {
   const field = ORDER_FIELD[user.role];
@@ -63,23 +62,6 @@ function tailorRow(user, { orders, payments }) {
   };
 }
 
-function riderRow(user, { orders, usersById }) {
-  const tailor = user.assigned_tailor_id ? usersById.get(user.assigned_tailor_id) : null;
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    phone: user.phone,
-    city: user.city,
-    assigned_tailor_id: user.assigned_tailor_id ?? null,
-    assigned_tailor_name: tailor ? displayName(tailor) : null,
-    status: user.status,
-    is_verified: Boolean(user.is_verified),
-    created_at: user.created_at,
-    total_deliveries: orders.filter((order) => order.rider_id === user.id && DONE_STATUSES.has(order.status)).length,
-    rating: user.rating ?? 0,
-  };
-}
 
 // The account with this ID and role, or 404. Deleted accounts count as missing.
 async function findAccount(id, role) {
@@ -121,7 +103,7 @@ function deleteHandler(role) {
 // GET /api/admin/users?role=&status=
 // role defaults to customer, the only value the Customers screen sends.
 async function listUsers(req, res) {
-  const role = validate.oneOf(req.query.role, 'role', ['customer', 'tailor', 'rider'], {
+  const role = validate.oneOf(req.query.role, 'role', ['customer', 'tailor'], {
     required: false,
     fallback: 'customer',
   });
@@ -135,7 +117,4 @@ module.exports = {
   listTailors: listHandler('tailor', tailorRow),
   setTailorStatus: statusHandler('tailor', tailorRow),
   deleteTailor: deleteHandler('tailor'),
-  listRiders: listHandler('rider', riderRow),
-  setRiderStatus: statusHandler('rider', riderRow),
-  deleteRider: deleteHandler('rider'),
 };

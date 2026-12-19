@@ -56,7 +56,6 @@ async function stats({ range, now = new Date() } = {}) {
     active_orders: orders.filter((order) => ACTIVE_STATUSES.has(order.status)).length,
     pending_verifications: pendingVerifications,
     registered_tailors: tailors.length,
-    active_riders: users.filter((user) => user.role === 'rider' && user.status === 'active').length,
     open_disputes: openDisputes,
     this_month_revenue: completedRevenue(payments, thisMonth),
     last_month_revenue: completedRevenue(payments, lastMonth),

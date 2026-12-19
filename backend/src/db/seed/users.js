@@ -1,7 +1,7 @@
 'use strict';
 
-// Demo customers, tailors and riders. They all sign in with SEED_USER_PASSWORD
-// from .env. The IDs C001, T001 and R001 match the mobile app's mock data,
+// Demo customers and tailors. They all sign in with SEED_USER_PASSWORD
+// from .env. The IDs C001 and T001 match the mobile app's mock data,
 // because some screens still pass those IDs directly.
 //
 // `joined_days_ago` becomes created_at when the seed runs, so the data always
@@ -59,12 +59,4 @@ module.exports = [
     category: 'Bridal', bio: 'Bridal couture and formal wear.', experience_years: 7,
     specialties: ['Bridal', 'Formal'], is_verified: false, joined_days_ago: 15,
   },
-
-  // Riders. Each one was added by the tailor in assigned_tailor_id. Rider
-  // ratings are stored as they are, because nothing rates riders yet.
-  { id: 'R001', role: 'rider', name: 'Ali Raza', email: 'ali@rider.com', phone: '0304-5678901', city: 'Lahore', assigned_tailor_id: 'T001', is_verified: true, is_available: true, rating: 4.8, joined_days_ago: 280 },
-  { id: 'R002', role: 'rider', name: 'Bilal Ahmed', email: 'bilal@rider.com', phone: '0305-1122334', city: 'Lahore', assigned_tailor_id: 'T001', is_verified: true, is_available: false, rating: 4.6, joined_days_ago: 250 },
-  { id: 'R003', role: 'rider', name: 'Usman Tariq', email: 'usman@rider.com', phone: '0306-9988776', city: 'Lahore', assigned_tailor_id: 'T001', is_verified: false, is_available: true, rating: 0, joined_days_ago: 4 },
-  { id: 'R004', role: 'rider', name: 'Kamran Iqbal', email: 'kamran@rider.com', phone: '0300-7778889', city: 'Karachi', assigned_tailor_id: 'T002', is_verified: true, is_available: true, rating: 3.8, status: 'suspended', joined_days_ago: 300 },
-  { id: 'R005', role: 'rider', name: 'Zubair Khan', email: 'zubair@rider.com', phone: '0322-5556667', city: 'Lahore', assigned_tailor_id: 'T004', is_verified: false, is_available: true, rating: 0, joined_days_ago: 2 },
 ];

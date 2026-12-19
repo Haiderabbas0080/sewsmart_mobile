@@ -44,7 +44,7 @@ function adminRow(report) {
 // POST /api/content-reports
 // Reporting the same item twice is not an error. The person reported is never
 // told who reported them.
-router.post('/content-reports', requireRole('customer', 'tailor', 'rider'), async (req, res) => {
+router.post('/content-reports', requireRole('customer', 'tailor'), async (req, res) => {
   const body = validate.body(req);
   const targetType = validate.oneOf(body.target_type, 'target_type', TARGET_TYPES);
   const targetId = validate.text(body.target_id, 'target_id', { max: 40 });

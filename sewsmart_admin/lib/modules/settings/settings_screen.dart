@@ -282,7 +282,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _ToggleRow(
                   label: 'New Verification Request',
-                  subtitle: 'Notify when a tailor or rider submits verification docs',
+                  subtitle: 'Notify when a tailor submits verification docs',
                   value: _notifyNewVerification,
                   onChanged: (v) {
                     setState(() => _notifyNewVerification = v);

@@ -614,14 +614,14 @@ class _CustomerAiRecommendationsScreenState
     final colors = [
       AppColors.secondary, AppColors.teal, AppColors.primary,
       AppColors.warning,   AppColors.info,  AppColors.success,
-      AppColors.riderColor, AppColors.gold, AppColors.primaryLight, AppColors.tealLight,
+      AppColors.orange, AppColors.gold, AppColors.primaryLight, AppColors.tealLight,
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _sectionHead('Trending This Week',
-            Icons.local_fire_department_rounded, AppColors.riderColor,
+            Icons.local_fire_department_rounded, AppColors.orange,
             top: 20, bottom: 10),
         SizedBox(
           height: 38,

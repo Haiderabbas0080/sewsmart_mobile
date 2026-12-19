@@ -14,9 +14,6 @@ import '../modules/tailor/screens/incoming_orders_screen.dart';
 import '../modules/tailor/screens/tailor_earnings_screen.dart';
 import '../modules/tailor/screens/tailor_profile_manage_screen.dart';
 import '../modules/tailor/screens/tailor_chat_screen.dart';
-import '../modules/rider/screens/rider_dashboard_screen.dart';
-import '../modules/rider/screens/rider_earnings_screen.dart';
-import '../modules/rider/screens/rider_profile_screen.dart';
 
 // ─── Customer Navigation ───────────────────────────────────────────────────────
 class MainNavigationCustomer extends StatefulWidget {
@@ -340,57 +337,3 @@ class _TailorChatListScreen extends StatelessWidget {
     );
   }
 }
-
-
-// ─── Rider Navigation ──────────────────────────────────────────────────────────
-class MainNavigationRider extends StatefulWidget {
-  const MainNavigationRider({super.key});
-
-  @override
-  State<MainNavigationRider> createState() => _MainNavigationRiderState();
-}
-
-class _MainNavigationRiderState extends State<MainNavigationRider> {
-  int _currentIndex = 0;
-
-  final List<Widget> _screens = const [
-    RiderDashboardScreen(),
-    RiderDashboardScreen(deliveriesOnly: true),
-    RiderEarningsScreen(),
-    RiderProfileScreen(),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: IndexedStack(index: _currentIndex, children: _screens),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          border: Border(top: BorderSide(color: AppColors.divider, width: 0.5)),
-        ),
-        child: SafeArea(
-          child: BottomNavigationBar(
-            currentIndex: _currentIndex,
-            onTap: (i) => setState(() => _currentIndex = i),
-            backgroundColor: Colors.transparent,
-            selectedItemColor: AppColors.riderColor,
-            unselectedItemColor: AppColors.textMuted,
-            type: BottomNavigationBarType.fixed,
-            elevation: 0,
-            selectedLabelStyle: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w600),
-            unselectedLabelStyle: GoogleFonts.poppins(fontSize: 10),
-            items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Home'),
-              BottomNavigationBarItem(icon: Icon(Icons.local_shipping_rounded), label: 'Deliveries'),
-              BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Earnings'),
-              BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profile'),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-

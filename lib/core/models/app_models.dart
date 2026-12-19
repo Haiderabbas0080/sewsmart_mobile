@@ -45,7 +45,6 @@ class OrderModel {
   final bool hasDesignRef;
   final DateTime createdAt;
   final DateTime? scheduledPickup, scheduledDelivery;
-  final String? riderId, riderName;
   final String? notes;
 
   const OrderModel({
@@ -54,7 +53,7 @@ class OrderModel {
     required this.garmentType, required this.status, required this.amount,
     required this.measurements, required this.createdAt,
     this.hasDesignRef = false, this.scheduledPickup, this.scheduledDelivery,
-    this.riderId, this.riderName, this.notes,
+    this.notes,
   });
 
   factory OrderModel.fromJson(Map<String, dynamic> j) => OrderModel(
@@ -66,17 +65,15 @@ class OrderModel {
     measurements: j['measurements'] ?? '',
     createdAt: DateTime.parse(j['created_at']),
     hasDesignRef: j['has_design_ref'] ?? false,
-    riderId: j['rider_id'], riderName: j['rider_name'],
     notes: j['notes'],
   );
 
-  OrderModel copyWith({OrderStatus? status, String? riderId, String? riderName}) => OrderModel(
+  OrderModel copyWith({OrderStatus? status}) => OrderModel(
     id: id, customerId: customerId, tailorId: tailorId,
     customerName: customerName, tailorName: tailorName,
     garmentType: garmentType, status: status ?? this.status, amount: amount,
     measurements: measurements, createdAt: createdAt, hasDesignRef: hasDesignRef,
     scheduledPickup: scheduledPickup, scheduledDelivery: scheduledDelivery,
-    riderId: riderId ?? this.riderId, riderName: riderName ?? this.riderName,
     notes: notes,
   );
 
@@ -172,13 +169,12 @@ class DeliveryScheduleModel {
   final DateTime? preferredPickupDate, preferredDeliveryDate;
   final String? pickupTimeSlot, deliveryTimeSlot;
   final String status; // pending_reply, confirmed, rescheduled
-  final String? riderId;
 
   const DeliveryScheduleModel({
     required this.id, required this.orderId, required this.customerId,
     required this.tailorId, required this.status,
     this.preferredPickupDate, this.preferredDeliveryDate,
-    this.pickupTimeSlot, this.deliveryTimeSlot, this.riderId,
+    this.pickupTimeSlot, this.deliveryTimeSlot,
   });
 }
 
@@ -419,22 +415,6 @@ class TrendingSearch {
   );
 }
 
-// ── AI Design Studio ──────────────────────────────────────────────────────────
-class DesignConcept {
-  final String id, title, category, color, fabric;
-  final String? imageUrl;
-
-  const DesignConcept({
-    required this.id, required this.title, required this.category,
-    required this.color, required this.fabric, this.imageUrl,
-  });
-
-  factory DesignConcept.fromJson(Map<String, dynamic> j) => DesignConcept(
-    id: j['id'], title: j['title'], category: j['category'],
-    color: j['color'], fabric: j['fabric'], imageUrl: j['image_url'],
-  );
-}
-
 // ── Virtual Try-On ────────────────────────────────────────────────────────────
 class TryOnResult {
   final String id, garmentType, resultUrl;
@@ -451,32 +431,6 @@ class TryOnResult {
     id: j['id'], garmentType: j['garment_type'], resultUrl: j['result_url'] ?? '',
     command: j['command'], isSaved: j['is_saved'] ?? false,
     createdAt: DateTime.parse(j['created_at']),
-  );
-}
-
-// ── Rider Profile ─────────────────────────────────────────────────────────────
-class RiderProfile {
-  final String id, name, phone, city;
-  final String? assignedTailorId, assignedTailorName;
-  final bool isVerified, isAvailable;
-  final int totalDeliveries, monthDeliveries;
-  final double rating;
-
-  const RiderProfile({
-    required this.id, required this.name, required this.phone, required this.city,
-    required this.isVerified, required this.isAvailable,
-    required this.totalDeliveries, required this.monthDeliveries, required this.rating,
-    this.assignedTailorId, this.assignedTailorName,
-  });
-
-  factory RiderProfile.fromJson(Map<String, dynamic> j) => RiderProfile(
-    id: j['id'], name: j['name'], phone: j['phone'], city: j['city'] ?? '',
-    isVerified: j['is_verified'] ?? false, isAvailable: j['is_available'] ?? true,
-    totalDeliveries: j['total_deliveries'] ?? 0,
-    monthDeliveries: j['month_deliveries'] ?? 0,
-    rating: ((j['rating'] ?? 0) as num).toDouble(),
-    assignedTailorId: j['assigned_tailor_id'],
-    assignedTailorName: j['assigned_tailor_name'],
   );
 }
 
@@ -619,8 +573,8 @@ class DisputeModel {
 }
 
 // ── Verification ──────────────────────────────────────────────────────────────
-// A document a tailor or rider sends to be verified. type is cnicFront,
-// cnicBack, businessProof (tailor) or drivingLicence (rider).
+// A document a tailor sends to be verified. type is cnicFront, cnicBack or
+// businessProof.
 class VerificationDocument {
   final String type, url;
   const VerificationDocument({required this.type, this.url = ''});

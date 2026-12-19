@@ -1,6 +1,6 @@
 'use strict';
 
-// Verifications, M6 (issue #24). Tailors and riders send their documents
+// Verifications, M6 (issue #24). Tailors send their documents
 // (docs/API.md 3.22) and the admin decides (4.5).
 //   GET  /api/verifications/me                               the signed-in user's latest request
 //   POST /api/verifications                                  send documents (multipart)
@@ -26,15 +26,11 @@ const router = Router();
 const verifications = store.collection('verifications');
 const users = store.collection('users');
 
-// The documents each role sends. The third one is the role's extra document.
-const DOCUMENTS = {
-  tailor: ['cnicFront', 'cnicBack', 'businessProof'],
-  rider: ['cnicFront', 'cnicBack', 'drivingLicence'],
-};
-const ALL_DOCUMENT_TYPES = ['cnicFront', 'cnicBack', 'businessProof', 'drivingLicence'];
+// The documents a tailor sends. Any other file field is refused with 400.
+const DOCUMENTS = ['cnicFront', 'cnicBack', 'businessProof'];
 
 const upload = createUpload({ folder: 'documents', allow: 'documents', maxFiles: 3 });
-const documentFields = upload.fields(ALL_DOCUMENT_TYPES.map((name) => ({ name, maxCount: 1 })));
+const documentFields = upload.fields(DOCUMENTS.map((name) => ({ name, maxCount: 1 })));
 
 function mobileView(request) {
   return {
@@ -49,7 +45,6 @@ function mobileView(request) {
 }
 
 function adminRow(request, user) {
-  const extraDocument = DOCUMENTS[request.role][2];
   return {
     id: request.id,
     user_id: request.user_id,
@@ -59,9 +54,8 @@ function adminRow(request, user) {
     role: request.role,
     submitted_at: request.submitted_at,
     status: request.status,
-    // True when the role's extra document is on file: business proof for a
-    // tailor, driving licence for a rider.
-    documents_submitted: request.documents.some((document) => document.type === extraDocument),
+    // True when the business proof is on file.
+    documents_submitted: request.documents.some((document) => document.type === 'businessProof'),
     documents: request.documents,
     cnic_number: request.cnic_number,
     rejection_reason: request.rejection_reason,
@@ -87,25 +81,21 @@ function mustBePending(request) {
 }
 
 // GET /api/verifications/me
-router.get('/verifications/me', requireRole('tailor', 'rider'), async (req, res) => {
+router.get('/verifications/me', requireRole('tailor'), async (req, res) => {
   const mine = await verifications.find({ user_id: req.user.id });
   if (mine.length === 0) throw notFound('You have not sent your documents yet');
   res.json(mobileView(mine.sort(newestFirst('submitted_at'))[0]));
 });
 
 // POST /api/verifications
-// Multipart form data: cnic_number, and one file each for cnicFront, cnicBack,
-// and businessProof (tailor) or drivingLicence (rider). Images or PDF.
+// Multipart form data: cnic_number, and one file each for cnicFront, cnicBack
+// and businessProof. Images or PDF.
 // A new request replaces one that is still pending.
-router.post('/verifications', requireRole('tailor', 'rider'), documentFields, checkFiles, async (req, res) => {
+router.post('/verifications', requireRole('tailor'), documentFields, checkFiles, async (req, res) => {
   const { role, id: userId } = req.user;
   const cnic = cnicNumber(req.body?.cnic_number);
   const files = req.files || {};
-  const needed = DOCUMENTS[role];
-
-  const extra = Object.keys(files).filter((type) => !needed.includes(type));
-  if (extra.length) throw badRequest(`A ${role} does not send ${extra.join(', ')}`);
-  const missing = needed.filter((type) => !files[type]);
+  const missing = DOCUMENTS.filter((type) => !files[type]);
   if (missing.length) throw badRequest(`Send these documents too: ${missing.join(', ')}`);
 
   await verifications.deleteMany({ user_id: userId, status: 'pending' });
@@ -114,7 +104,7 @@ router.post('/verifications', requireRole('tailor', 'rider'), documentFields, ch
     user_id: userId,
     role,
     cnic_number: cnic,
-    documents: needed.map((type) => ({ type, url: fileUrl(req, files[type][0]) })),
+    documents: DOCUMENTS.map((type) => ({ type, url: fileUrl(req, files[type][0]) })),
     status: 'pending',
     submitted_at: nowIso(),
     decided_at: null,
