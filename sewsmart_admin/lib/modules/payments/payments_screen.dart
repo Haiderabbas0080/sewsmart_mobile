@@ -167,7 +167,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   value: _statusFilter,
                   underline: const SizedBox(),
                   style: GoogleFonts.poppins(fontSize: 13, color: AdminColors.text),
-                  items: ['All', 'Paid', 'Processing', 'Refunded']
+                  items: ['All', 'Paid', 'Processing', 'Refunded', 'Failed']
                       .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                       .toList(),
                   onChanged: (v) {

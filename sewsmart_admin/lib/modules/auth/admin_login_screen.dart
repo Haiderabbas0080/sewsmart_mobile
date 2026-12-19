@@ -14,7 +14,7 @@ class AdminLoginScreen extends StatefulWidget {
 
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _emailCtrl = TextEditingController(text: 'admin@sewsmart.com');
-  final _passCtrl = TextEditingController(text: 'admin123');
+  final _passCtrl = TextEditingController();
   bool _obscurePass = true;
   bool _isLoading = false;
   String? _error;
@@ -136,7 +136,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Demo: admin@sewsmart.com / admin123',
+                              'Demo: admin@sewsmart.com, password from SEED_ADMIN_PASSWORD',
                               style: GoogleFonts.poppins(
                                 fontSize: 12,
                                 color: AdminColors.info,

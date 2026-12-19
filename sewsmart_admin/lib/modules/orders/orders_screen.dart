@@ -133,9 +133,9 @@ class _OrdersScreenState extends State<OrdersScreen>
                         icon: Icons.cancel_outlined,
                         onPressed: () async {
                           Navigator.pop(ctx);
-                          await _service.cancelOrder(order.id);
+                          final ok = await _service.cancelOrder(order.id);
                           _load();
-                          if (mounted) {
+                          if (ok && mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text('Order cancelled.', style: GoogleFonts.poppins()),

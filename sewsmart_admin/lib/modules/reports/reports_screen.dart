@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'dart:math' as math;
 import '../../core/theme/admin_theme.dart';
 import '../../core/widgets/admin_widgets.dart';
@@ -18,6 +19,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
   final _service = AdminService();
   AdminReport? _report;
   String _range = 'This Month';
+  // The days of the Custom chip, both included.
+  DateTimeRange? _customRange;
 
   final _ranges = ['Today', 'This Week', 'This Month', 'Custom'];
 
@@ -30,9 +33,41 @@ class _ReportsScreenState extends State<ReportsScreen> {
   // Runs on open and again whenever the range chip changes.
   Future<void> _load() async {
     final range = _range;
-    final report = await _service.getReports(range: range);
+    final custom = _customRange;
+    final report = await _service.getReports(
+      range: range,
+      from: custom?.start,
+      to: custom?.end,
+    );
     // A late reply for an older range must not replace the current one.
-    if (mounted && range == _range) setState(() => _report = report);
+    if (mounted && range == _range && custom == _customRange) {
+      setState(() => _report = report);
+    }
+  }
+
+  // Custom asks for the days first. Closing the picker keeps the old range.
+  Future<void> _selectRange(String range) async {
+    if (range == 'Custom') {
+      final now = DateTime.now();
+      final picked = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2024),
+        lastDate: now,
+        initialDateRange: _customRange ??
+            DateTimeRange(start: now.subtract(const Duration(days: 29)), end: now),
+      );
+      if (picked == null || !mounted) return;
+      _customRange = picked;
+    }
+    setState(() => _range = range);
+    _load();
+  }
+
+  String _chipLabel(String range) {
+    final custom = _customRange;
+    if (range != 'Custom' || custom == null) return range;
+    final format = DateFormat('d MMM');
+    return '${format.format(custom.start)} – ${format.format(custom.end)}';
   }
 
   @override
@@ -79,10 +114,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: GestureDetector(
-                  onTap: () {
-                    setState(() => _range = r);
-                    _load();
-                  },
+                  onTap: () => _selectRange(r),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 150),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -93,7 +125,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           color: active ? AdminColors.primary : AdminColors.border),
                     ),
                     child: Text(
-                      r,
+                      _chipLabel(r),
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,

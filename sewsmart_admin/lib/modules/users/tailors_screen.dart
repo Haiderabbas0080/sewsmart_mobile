@@ -64,9 +64,9 @@ class _TailorsScreenState extends State<TailorsScreen>
   }
 
   Future<void> _approvePending(String id) async {
-    await _service.approveVerification(id);
+    final ok = await _service.approveVerification(id);
     _load();
-    if (mounted) {
+    if (ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Tailor account activated!', style: GoogleFonts.poppins()),
@@ -107,9 +107,9 @@ class _TailorsScreenState extends State<TailorsScreen>
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              await _service.rejectVerification(id, ctrl.text);
+              final ok = await _service.rejectVerification(id, ctrl.text);
               _load();
-              if (mounted) {
+              if (ok && mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text('Application rejected.', style: GoogleFonts.poppins()),
@@ -132,11 +132,11 @@ class _TailorsScreenState extends State<TailorsScreen>
 
   Future<void> _requestMoreDocs(String id) async {
     final sent = await _service.requestMoreDocuments(id);
-    if (!mounted) return;
+    if (!mounted || !sent) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          sent ? 'Request sent to applicant.' : 'Could not send the document request.',
+          'Request sent to applicant.',
           style: GoogleFonts.poppins(),
         ),
       ),
@@ -253,7 +253,8 @@ class _TailorsScreenState extends State<TailorsScreen>
                     _applyFilters();
                   },
                   onSuspend: (id) async {
-                    await _service.suspendTailor(id);
+                    final active = _tailors.any((t) => t.id == id && t.status == 'Active');
+                    await _service.suspendTailor(id, suspend: active);
                     _load();
                   },
                   onRemove: _confirmRemove,

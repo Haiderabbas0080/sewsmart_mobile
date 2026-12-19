@@ -44,9 +44,9 @@ class _VerificationsScreenState extends State<VerificationsScreen> {
   }
 
   Future<void> _approve(String id, String role) async {
-    await _service.approveVerification(id);
+    final ok = await _service.approveVerification(id);
     _load();
-    if (mounted) {
+    if (ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -83,9 +83,9 @@ class _VerificationsScreenState extends State<VerificationsScreen> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              await _service.rejectVerification(id, ctrl.text);
+              final ok = await _service.rejectVerification(id, ctrl.text);
               _load();
-              if (mounted) {
+              if (ok && mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text('Application rejected.', style: GoogleFonts.poppins()),
@@ -110,11 +110,11 @@ class _VerificationsScreenState extends State<VerificationsScreen> {
     final idx = _all.indexWhere((v) => v.id == id);
     final name = idx == -1 ? 'the applicant' : _all[idx].name;
     final sent = await _service.requestMoreDocuments(id);
-    if (!mounted) return;
+    if (!mounted || !sent) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          sent ? 'Document request sent to $name.' : 'Could not send the document request.',
+          'Document request sent to $name.',
           style: GoogleFonts.poppins(),
         ),
       ),

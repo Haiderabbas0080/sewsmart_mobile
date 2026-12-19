@@ -559,12 +559,13 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
 
   void _approve(String id) async {
     setState(() => _processing.add(id));
-    await _service.approveVerification(id);
+    final ok = await _service.approveVerification(id);
     if (mounted) {
       setState(() {
         _processing.remove(id);
-        _items.removeWhere((v) => v.id == id);
+        if (ok) _items.removeWhere((v) => v.id == id);
       });
+      if (!ok) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Account activated successfully!',
@@ -577,12 +578,13 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
 
   void _reject(String id) async {
     setState(() => _processing.add(id));
-    await _service.rejectVerification(id, 'Rejected from dashboard');
+    final ok = await _service.rejectVerification(id, 'Rejected from dashboard');
     if (mounted) {
       setState(() {
         _processing.remove(id);
-        _items.removeWhere((v) => v.id == id);
+        if (ok) _items.removeWhere((v) => v.id == id);
       });
+      if (!ok) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Application rejected.', style: GoogleFonts.poppins()),

@@ -1,373 +1,390 @@
 // ─── Admin Service ────────────────────────────────────────────────────────────
-// API-ready: every method returns a Future and runs on mock data for now.
-// The TODO above each method names the endpoint that replaces its mock.
-// Request and response shapes are in docs/API.md at the repository root.
-// Screens should call this service and never read AdminMockData directly.
+// Every screen of the admin panel gets its data through this service, and the
+// service gets it from the SewSmart API. Request and response shapes are in
+// docs/API.md section 4. The models' fromJson turn the API's values into the
+// labels the screens show.
+//
+// When a call fails, its message goes to [errors] and the method returns an
+// empty or false result, so a screen never waits forever. main.dart shows each
+// message at the bottom of the screen and opens the sign-in screen again when
+// the session has ended.
 
-import '../data/admin_mock_data.dart';
+import 'dart:async';
+
 import '../models/admin_models.dart';
+import 'api_client.dart';
 
 class AdminService {
   static final AdminService _instance = AdminService._internal();
   factory AdminService() => _instance;
   AdminService._internal();
 
-  Future<void> _delay() => Future.delayed(const Duration(milliseconds: 400));
+  final ApiClient _api = ApiClient();
+
+  final StreamController<ApiException> _errors = StreamController<ApiException>.broadcast();
+  Stream<ApiException> get errors => _errors.stream;
+
+  // Runs one API call. A failure is reported on [errors] and gives [fallback].
+  Future<T> _try<T>(Future<T> Function() call, T fallback) async {
+    try {
+      return await call();
+    } on ApiException catch (e) {
+      _errors.add(e);
+      return fallback;
+    } catch (_) {
+      // An answer that does not have the expected shape.
+      _errors.add(const ApiException(-1, 'The server sent an answer the panel cannot read.'));
+      return fallback;
+    }
+  }
+
+  // Runs a call that changes something. true when it worked.
+  Future<bool> _do(Future<void> Function() call) => _try(() async {
+        await call();
+        return true;
+      }, false);
+
+  List<T> _listOf<T>(List<Map<String, dynamic>> rows, T Function(Map<String, dynamic>) fromJson) =>
+      [for (final row in rows) fromJson(row)];
+
+  String _path(String id) => Uri.encodeComponent(id);
 
   // ── Session ───────────────────────────────────────────────
-  // Set by login and cleared by logout. With the real API the token goes in
-  // the Authorization header of every request.
+  // Set by login and cleared by logout. The token goes in the Authorization
+  // header of every request.
   AdminAuthResult? _session;
   bool get isLoggedIn => _session != null;
   String get adminName => _session?.name ?? 'Admin';
   String get adminEmail => _session?.email ?? '';
 
+  // Forgets the session without telling the server, when the server has
+  // already ended it.
+  void clearSession() {
+    _session = null;
+    _api.token = null;
+  }
+
   // ── Auth ──────────────────────────────────────────────────
-  // TODO: POST /api/admin/auth/login
+  // POST /api/admin/auth/login
+  // The sign-in screen shows its own error, so nothing goes to [errors].
   Future<AdminAuthResult> login(String email, String password) async {
-    await _delay();
-    if (email.trim() == 'admin@sewsmart.com' && password == 'admin123') {
-      const result = AdminAuthResult(
+    try {
+      final data = await _api.post('/admin/auth/login', {
+        'email': email.trim(),
+        'password': password,
+      }) as Map;
+      final admin = Map<String, dynamic>.from(data['admin'] as Map);
+      final result = AdminAuthResult(
         success: true,
-        token: 'mock_admin_token',
-        name: 'Admin',
-        email: 'admin@sewsmart.com',
+        token: data['token'] as String,
+        name: admin['name'] as String? ?? 'Admin',
+        email: admin['email'] as String? ?? email.trim(),
       );
+      _api.token = result.token;
       _session = result;
       return result;
+    } on ApiException catch (e) {
+      return AdminAuthResult(success: false, error: e.message);
+    } catch (_) {
+      return const AdminAuthResult(success: false, error: 'The server sent an answer the panel cannot read.');
     }
-    return const AdminAuthResult(
-      success: false,
-      error: 'Invalid credentials. Please try again.',
-    );
   }
 
-  // TODO: POST /api/admin/auth/logout
+  // POST /api/admin/auth/logout
+  // The request starts with the token, then the session is cleared at once.
   Future<void> logout() async {
-    _session = null;
-    await _delay();
+    final request = _api.post('/admin/auth/logout');
+    clearSession();
+    try {
+      await request;
+    } catch (_) {
+      // The session is gone on this side either way.
+    }
   }
 
-  // TODO: PUT /api/admin/auth/password
-  Future<bool> changePassword(String currentPassword, String newPassword) async {
-    await _delay();
-    return currentPassword.isNotEmpty && newPassword.isNotEmpty;
-  }
+  // PUT /api/admin/auth/password
+  Future<bool> changePassword(String currentPassword, String newPassword) =>
+      _do(() => _api.put('/admin/auth/password', {
+            'current_password': currentPassword,
+            'new_password': newPassword,
+          }));
 
   // ── Dashboard ─────────────────────────────────────────────
-  // TODO: GET /api/admin/stats
-  Future<PlatformStats> getStats() async {
-    await _delay();
-    return AdminMockData.platformStats;
-  }
+  static const _noStats = PlatformStats(
+    totalUsers: 0,
+    totalOrders: 0,
+    totalRevenue: 0,
+    activeOrders: 0,
+    pendingVerifications: 0,
+    registeredTailors: 0,
+    openDisputes: 0,
+    thisMonthRevenue: 0,
+    lastMonthRevenue: 0,
+    averageTailorRating: 0,
+  );
 
-  // TODO: GET /api/admin/revenue/monthly?months=6
-  Future<List<MonthlyRevenue>> getMonthlyRevenue({int months = 6}) async {
-    await _delay();
-    final data = AdminMockData.monthlyRevenue;
-    final start = data.length > months ? data.length - months : 0;
-    return data.sublist(start);
-  }
+  // GET /api/admin/stats. Zeros when it fails.
+  Future<PlatformStats> getStats() => _try(
+        () async => PlatformStats.fromJson(await _api.getMap('/admin/stats')),
+        _noStats,
+      );
 
-  // TODO: GET /api/admin/tailors/top?limit=5
-  Future<List<TopTailor>> getTopTailors({int limit = 5}) async {
-    await _delay();
-    return AdminMockData.topTailors.take(limit).toList();
-  }
+  // GET /api/admin/revenue/monthly?months=6
+  Future<List<MonthlyRevenue>> getMonthlyRevenue({int months = 6}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/revenue/monthly', query: {'months': months}),
+          MonthlyRevenue.fromJson,
+        ),
+        <MonthlyRevenue>[],
+      );
 
-  // TODO: GET /api/admin/orders?limit=5
-  Future<List<AdminOrder>> getRecentOrders({int limit = 5}) async {
-    await _delay();
-    return AdminMockData.orders.take(limit).toList();
-  }
+  // GET /api/admin/tailors/top?limit=5
+  Future<List<TopTailor>> getTopTailors({int limit = 5}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/tailors/top', query: {'limit': limit}),
+          TopTailor.fromJson,
+        ),
+        <TopTailor>[],
+      );
+
+  // GET /api/admin/orders?limit=5
+  Future<List<AdminOrder>> getRecentOrders({int limit = 5}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/orders', query: {'limit': limit}),
+          AdminOrder.fromJson,
+        ),
+        <AdminOrder>[],
+      );
 
   // ── Users ─────────────────────────────────────────────────
-  // TODO: GET /api/admin/users?role=&status=
-  Future<List<AdminUser>> getUsers({String? role, String? status}) async {
-    await _delay();
-    var users = List<AdminUser>.from(AdminMockData.allUsers);
-    if (role != null && role != 'All') {
-      users = users.where((u) => u.role.toLowerCase() == role.toLowerCase()).toList();
-    }
-    if (status != null && status != 'All') {
-      users = users.where((u) => u.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return users;
-  }
+  // GET /api/admin/users?role=&status=
+  // role and status are labels such as Customer and Active, or All.
+  Future<List<AdminUser>> getUsers({String? role, String? status}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/users', query: {
+            'role': _lower(role),
+            'status': _lower(status),
+          }),
+          AdminUser.fromJson,
+        ),
+        <AdminUser>[],
+      );
 
-  // TODO: PUT /api/admin/users/:id/status
-  // The mock flips Active and Suspended. The real call sends the new status.
-  Future<bool> suspendUser(String id) async {
-    await _delay();
-    final idx = AdminMockData.customers.indexWhere((u) => u.id == id);
-    if (idx != -1) {
-      AdminMockData.customers[idx].status =
-          AdminMockData.customers[idx].status == 'Active' ? 'Suspended' : 'Active';
-      return true;
-    }
-    return false;
-  }
+  // PUT /api/admin/users/:id/status
+  // suspend true suspends the account and false makes it active again.
+  Future<bool> suspendUser(String id, {bool suspend = true}) => _do(() => _api.put(
+        '/admin/users/${_path(id)}/status',
+        {'status': suspend ? 'suspended' : 'active'},
+      ));
 
-  // TODO: DELETE /api/admin/users/:id
-  Future<bool> deleteUser(String id) async {
-    await _delay();
-    AdminMockData.customers.removeWhere((u) => u.id == id);
-    return true;
-  }
+  // DELETE /api/admin/users/:id
+  Future<bool> deleteUser(String id) => _do(() => _api.delete('/admin/users/${_path(id)}'));
 
   // ── Tailors ───────────────────────────────────────────────
-  // TODO: GET /api/admin/tailors?status=
-  Future<List<AdminTailor>> getTailors({String? status}) async {
-    await _delay();
-    var tailors = List<AdminTailor>.from(AdminMockData.tailors);
-    if (status != null && status != 'All') {
-      tailors = tailors.where((t) => t.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return tailors;
-  }
+  // GET /api/admin/tailors?status=
+  Future<List<AdminTailor>> getTailors({String? status}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/tailors', query: {'status': _lower(status)}),
+          AdminTailor.fromJson,
+        ),
+        <AdminTailor>[],
+      );
 
-  // TODO: PUT /api/admin/tailors/:id/status
-  // The mock flips Active and Suspended. The real call sends the new status.
-  Future<bool> suspendTailor(String id) async {
-    await _delay();
-    final idx = AdminMockData.tailors.indexWhere((t) => t.id == id);
-    if (idx != -1) {
-      AdminMockData.tailors[idx].status =
-          AdminMockData.tailors[idx].status == 'Active' ? 'Suspended' : 'Active';
-      return true;
-    }
-    return false;
-  }
+  // PUT /api/admin/tailors/:id/status
+  Future<bool> suspendTailor(String id, {bool suspend = true}) => _do(() => _api.put(
+        '/admin/tailors/${_path(id)}/status',
+        {'status': suspend ? 'suspended' : 'active'},
+      ));
 
-  // TODO: DELETE /api/admin/tailors/:id
-  Future<bool> removeTailor(String id) async {
-    await _delay();
-    final before = AdminMockData.tailors.length;
-    AdminMockData.tailors.removeWhere((t) => t.id == id);
-    return AdminMockData.tailors.length < before;
-  }
+  // DELETE /api/admin/tailors/:id
+  Future<bool> removeTailor(String id) => _do(() => _api.delete('/admin/tailors/${_path(id)}'));
 
   // ── Verifications ─────────────────────────────────────────
-  // TODO: GET /api/admin/verifications?status=pending
-  Future<List<PendingVerification>> getPendingVerifications() async {
-    await _delay();
-    return AdminMockData.pendingVerifications
-        .where((v) => v.status == 'Pending')
-        .toList();
-  }
+  // GET /api/admin/verifications?status=pending
+  Future<List<PendingVerification>> getPendingVerifications() => _try(
+        () async => _listOf(
+          await _api.getList('/admin/verifications', query: {'status': 'pending'}),
+          PendingVerification.fromJson,
+        ),
+        <PendingVerification>[],
+      );
 
-  // TODO: GET /api/admin/verifications
-  Future<List<PendingVerification>> getAllVerifications() async {
-    await _delay();
-    return List<PendingVerification>.from(AdminMockData.pendingVerifications);
-  }
+  // GET /api/admin/verifications
+  Future<List<PendingVerification>> getAllVerifications() => _try(
+        () async => _listOf(await _api.getList('/admin/verifications'), PendingVerification.fromJson),
+        <PendingVerification>[],
+      );
 
-  // TODO: PUT /api/admin/verifications/:id/approve
-  Future<bool> approveVerification(String id) async {
-    await _delay();
-    final idx = AdminMockData.pendingVerifications.indexWhere((v) => v.id == id);
-    if (idx != -1) {
-      AdminMockData.pendingVerifications[idx].status = 'Approved';
-      return true;
-    }
-    return false;
-  }
+  // PUT /api/admin/verifications/:id/approve
+  Future<bool> approveVerification(String id) =>
+      _do(() => _api.put('/admin/verifications/${_path(id)}/approve'));
 
-  // TODO: PUT /api/admin/verifications/:id/reject
-  Future<bool> rejectVerification(String id, String reason) async {
-    await _delay();
-    final idx = AdminMockData.pendingVerifications.indexWhere((v) => v.id == id);
-    if (idx != -1) {
-      AdminMockData.pendingVerifications[idx].status = 'Rejected';
-      return true;
-    }
-    return false;
-  }
+  // PUT /api/admin/verifications/:id/reject
+  // The applicant reads the reason, so an empty box sends a general one.
+  Future<bool> rejectVerification(String id, String reason) => _do(() => _api.put(
+        '/admin/verifications/${_path(id)}/reject',
+        {'reason': reason.trim().isEmpty ? 'Your documents could not be verified.' : reason.trim()},
+      ));
 
-  // TODO: POST /api/admin/verifications/:id/request-documents
-  Future<bool> requestMoreDocuments(String id) async {
-    await _delay();
-    return AdminMockData.pendingVerifications.any((v) => v.id == id);
-  }
+  // POST /api/admin/verifications/:id/request-documents
+  // Without a message the server sends "Please send your documents again."
+  Future<bool> requestMoreDocuments(String id, {String? message}) => _do(() => _api.post(
+        '/admin/verifications/${_path(id)}/request-documents',
+        {if (message != null && message.trim().isNotEmpty) 'message': message.trim()},
+      ));
 
   // ── Orders ────────────────────────────────────────────────
-  // TODO: GET /api/admin/orders?status=
-  Future<List<AdminOrder>> getAllOrders({String? status}) async {
-    await _delay();
-    var orders = List<AdminOrder>.from(AdminMockData.orders);
-    if (status != null && status != 'All') {
-      orders = orders.where((o) => o.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return orders;
-  }
+  // GET /api/admin/orders
+  // status is a tab label. In Progress covers several API statuses, so the
+  // filter runs here on the full list.
+  Future<List<AdminOrder>> getAllOrders({String? status}) => _try(() async {
+        final orders = _listOf(await _api.getList('/admin/orders'), AdminOrder.fromJson);
+        if (status == null || status == 'All') return orders;
+        return orders.where((o) => o.status == status).toList();
+      }, <AdminOrder>[]);
 
-  // TODO: PUT /api/admin/orders/:id/cancel
-  Future<bool> cancelOrder(String id) async {
-    await _delay();
-    final idx = AdminMockData.orders.indexWhere((o) => o.id == id);
-    if (idx != -1) {
-      AdminMockData.orders[idx].status = 'Cancelled';
-      return true;
-    }
-    return false;
-  }
+  // PUT /api/admin/orders/:id/cancel
+  Future<bool> cancelOrder(String id) => _do(() => _api.put('/admin/orders/${_path(id)}/cancel'));
 
   // ── Payments ──────────────────────────────────────────────
-  // TODO: GET /api/admin/payments?method=&status=
-  Future<List<AdminPayment>> getAllPayments({String? method, String? status}) async {
-    await _delay();
-    var payments = List<AdminPayment>.from(AdminMockData.payments);
-    if (method != null && method != 'All') {
-      payments = payments.where((p) => p.method == method).toList();
-    }
-    if (status != null && status != 'All') {
-      payments = payments.where((p) => p.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return payments;
-  }
+  // GET /api/admin/payments?method=&status=
+  // method and status are labels such as JazzCash and Paid, or All.
+  Future<List<AdminPayment>> getAllPayments({String? method, String? status}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/payments', query: {
+            'method': valueOf(paymentMethodLabels, method),
+            'status': valueOf(paymentStatusLabels, status),
+          }),
+          AdminPayment.fromJson,
+        ),
+        <AdminPayment>[],
+      );
 
-  // TODO: GET /api/admin/payments/summary
-  // The mock estimates "this month" as 30% of the total, as the screen does today.
-  Future<PaymentSummary> getPaymentSummary() async {
-    await _delay();
-    double sum(String status) => AdminMockData.payments
-        .where((p) => p.status == status)
-        .fold(0.0, (a, b) => a + b.amount);
-    final paid = sum('Paid');
-    return PaymentSummary(
-      totalRevenue: paid,
-      thisMonth: paid * 0.3,
-      pending: sum('Processing'),
-      refunded: sum('Refunded'),
-    );
-  }
+  // GET /api/admin/payments/summary. Zeros when it fails.
+  Future<PaymentSummary> getPaymentSummary() => _try(
+        () async => PaymentSummary.fromJson(await _api.getMap('/admin/payments/summary')),
+        const PaymentSummary(totalRevenue: 0, thisMonth: 0, pending: 0, refunded: 0),
+      );
 
   // ── Disputes ──────────────────────────────────────────────
-  // TODO: GET /api/admin/disputes?status=
-  Future<List<AdminDispute>> getDisputes({String? status}) async {
-    await _delay();
-    var disputes = List<AdminDispute>.from(AdminMockData.disputes);
-    if (status != null && status != 'All') {
-      disputes = disputes.where((d) => d.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return disputes;
-  }
+  // GET /api/admin/disputes?status=
+  Future<List<AdminDispute>> getDisputes({String? status}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/disputes', query: {'status': _lower(status)}),
+          AdminDispute.fromJson,
+        ),
+        <AdminDispute>[],
+      );
 
-  // TODO: PUT /api/admin/disputes/:id/resolve
-  Future<bool> resolveDispute(String id, String resolution, String notes) async {
-    await _delay();
-    final idx = AdminMockData.disputes.indexWhere((d) => d.id == id);
-    if (idx != -1) {
-      AdminMockData.disputes[idx].status = 'Resolved';
-      AdminMockData.disputes[idx].resolution = '$resolution: $notes';
-      return true;
-    }
-    return false;
-  }
+  // PUT /api/admin/disputes/:id/resolve
+  // resolution is Refund, Warning or Dismiss.
+  Future<bool> resolveDispute(String id, String resolution, String notes) => _do(() => _api.put(
+        '/admin/disputes/${_path(id)}/resolve',
+        {'resolution': resolution.toLowerCase(), 'notes': notes.trim()},
+      ));
 
   // ── Reports ───────────────────────────────────────────────
-  // TODO: GET /api/admin/reports?range=
-  Future<AdminReport> getReports({String range = 'This Month'}) async {
-    await _delay();
-    return AdminReport(
-      range: range,
-      stats: AdminMockData.platformStats,
-      monthlyRevenue: AdminMockData.monthlyRevenue,
-      revenueByCategory: AdminMockData.revenueByCategory,
-      topTailors: AdminMockData.topTailors,
-      orderStatusDistribution: AdminMockData.orderStatusDistribution,
+  static const _rangeValues = {
+    'Today': 'today',
+    'This Week': 'thisWeek',
+    'This Month': 'thisMonth',
+    'Custom': 'custom',
+  };
+
+  // GET /api/admin/reports?range=
+  // A Custom range also sends from and to, both days included. An empty
+  // report when it fails.
+  Future<AdminReport> getReports({String range = 'This Month', DateTime? from, DateTime? to}) {
+    final value = _rangeValues[range] ?? 'thisMonth';
+    return _try(
+      () async => AdminReport.fromJson(
+        await _api.getMap('/admin/reports', query: {
+          'range': value,
+          if (value == 'custom' && from != null) 'from': _day(from),
+          if (value == 'custom' && to != null) 'to': _day(to),
+        }),
+        range,
+      ),
+      AdminReport(
+        range: range,
+        stats: _noStats,
+        monthlyRevenue: const [],
+        revenueByCategory: const [],
+        topTailors: const [],
+        orderStatusDistribution: const {},
+      ),
     );
   }
 
   // ── Content moderation ────────────────────────────────────
-  // TODO: GET /api/admin/content/designs
-  Future<List<ContentItem>> getDesigns() async {
-    await _delay();
-    return List<ContentItem>.from(AdminMockData.designs);
-  }
+  // GET /api/admin/content/designs
+  Future<List<ContentItem>> getDesigns() => _try(
+        () async => _listOf(await _api.getList('/admin/content/designs'), ContentItem.fromJson),
+        <ContentItem>[],
+      );
 
-  // TODO: DELETE /api/admin/content/designs/:id
-  Future<bool> removeDesign(String id) async {
-    await _delay();
-    final before = AdminMockData.designs.length;
-    AdminMockData.designs.removeWhere((d) => d.id == id);
-    return AdminMockData.designs.length < before;
-  }
+  // DELETE /api/admin/content/designs/:id
+  Future<bool> removeDesign(String id) => _do(() => _api.delete('/admin/content/designs/${_path(id)}'));
 
-  // TODO: GET /api/admin/content/reviews
-  Future<List<ReviewItem>> getReviews() async {
-    await _delay();
-    return List<ReviewItem>.from(AdminMockData.reviews);
-  }
+  // GET /api/admin/content/reviews
+  Future<List<ReviewItem>> getReviews() => _try(
+        () async => _listOf(await _api.getList('/admin/content/reviews'), ReviewItem.fromJson),
+        <ReviewItem>[],
+      );
 
-  // TODO: DELETE /api/admin/content/reviews/:id
-  Future<bool> removeReview(String id) async {
-    await _delay();
-    final before = AdminMockData.reviews.length;
-    AdminMockData.reviews.removeWhere((r) => r.id == id);
-    return AdminMockData.reviews.length < before;
-  }
+  // DELETE /api/admin/content/reviews/:id
+  Future<bool> removeReview(String id) => _do(() => _api.delete('/admin/content/reviews/${_path(id)}'));
 
-  // TODO: GET /api/admin/content/reports?status=
-  Future<List<FlaggedItem>> getFlaggedContent({String? status}) async {
-    await _delay();
-    var items = List<FlaggedItem>.from(AdminMockData.flaggedContent);
-    if (status != null && status != 'All') {
-      items = items.where((f) => f.status.toLowerCase() == status.toLowerCase()).toList();
-    }
-    return items;
-  }
+  // GET /api/admin/content/reports?status=
+  Future<List<FlaggedItem>> getFlaggedContent({String? status}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/content/reports', query: {'status': _lower(status)}),
+          FlaggedItem.fromJson,
+        ),
+        <FlaggedItem>[],
+      );
 
-  // TODO: PUT /api/admin/content/reports/:id/resolve
+  static const _actionValues = {
+    'Remove Content': 'remove',
+    'Issue Warning': 'warn',
+    'Dismiss Report': 'dismiss',
+  };
+
+  // PUT /api/admin/content/reports/:id/resolve
   // action is "Remove Content", "Issue Warning" or "Dismiss Report".
-  Future<bool> resolveFlaggedContent(String id, String action) async {
-    await _delay();
-    final idx = AdminMockData.flaggedContent.indexWhere((f) => f.id == id);
-    if (idx != -1) {
-      AdminMockData.flaggedContent[idx].status = 'Resolved';
-      return true;
-    }
-    return false;
-  }
+  Future<bool> resolveFlaggedContent(String id, String action) => _do(() => _api.put(
+        '/admin/content/reports/${_path(id)}/resolve',
+        {'action': _actionValues[action] ?? action.toLowerCase()},
+      ));
 
   // ── Settings ──────────────────────────────────────────────
-  // TODO: GET /api/admin/settings
-  Future<AdminSettings> getSettings() async {
-    await _delay();
-    return AdminMockData.settings;
-  }
+  // GET /api/admin/settings. null when it fails, so the screen never shows
+  // stand-in values that a change would then save.
+  Future<AdminSettings?> getSettings() => _try<AdminSettings?>(
+        () async => AdminSettings.fromJson(await _api.getMap('/admin/settings')),
+        null,
+      );
 
-  // TODO: PUT /api/admin/settings
+  // PUT /api/admin/settings
   // Categories are not part of this call. They change through the two
   // category endpoints below.
-  Future<bool> updateSettings(AdminSettings settings) async {
-    await _delay();
-    AdminMockData.settings
-      ..commissionRate = settings.commissionRate
-      ..notifyNewOrder = settings.notifyNewOrder
-      ..notifyOrderComplete = settings.notifyOrderComplete
-      ..notifyNewVerification = settings.notifyNewVerification
-      ..notifyDispute = settings.notifyDispute
-      ..notifyPayment = settings.notifyPayment
-      ..notifyMarketing = settings.notifyMarketing
-      ..twoFaEnabled = settings.twoFaEnabled
-      ..sessionTimeout = settings.sessionTimeout;
-    return true;
-  }
+  Future<bool> updateSettings(AdminSettings settings) =>
+      _do(() => _api.put('/admin/settings', settings.toJson()));
 
-  // TODO: POST /api/admin/settings/categories
-  Future<bool> addCategory(String name) async {
-    await _delay();
-    final value = name.trim();
-    final categories = AdminMockData.settings.categories;
-    if (value.isEmpty || categories.contains(value)) return false;
-    categories.add(value);
-    return true;
-  }
+  // POST /api/admin/settings/categories
+  Future<bool> addCategory(String name) =>
+      _do(() => _api.post('/admin/settings/categories', {'name': name.trim()}));
 
-  // TODO: DELETE /api/admin/settings/categories/:name
-  Future<bool> removeCategory(String name) async {
-    await _delay();
-    return AdminMockData.settings.categories.remove(name);
-  }
+  // DELETE /api/admin/settings/categories/:name
+  Future<bool> removeCategory(String name) =>
+      _do(() => _api.delete('/admin/settings/categories/${_path(name)}'));
+
+  // ── Helpers ───────────────────────────────────────────────
+  // A filter label as the API value: Active -> active. All and null send nothing.
+  static String? _lower(String? label) =>
+      label == null || label == 'All' ? null : label.toLowerCase();
+
+  // A date as YYYY-MM-DD.
+  static String _day(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 }

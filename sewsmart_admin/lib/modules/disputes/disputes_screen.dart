@@ -130,9 +130,9 @@ class _DisputesScreenState extends State<DisputesScreen>
               label: 'Confirm Resolution',
               onPressed: () async {
                 Navigator.pop(ctx);
-                await _service.resolveDispute(dispute.id, _resolutionType, notesCtrl.text);
+                final ok = await _service.resolveDispute(dispute.id, _resolutionType, notesCtrl.text);
                 _load();
-                if (mounted) {
+                if (ok && mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text('Dispute resolved: $_resolutionType', style: GoogleFonts.poppins()),

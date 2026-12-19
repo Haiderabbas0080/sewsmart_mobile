@@ -6,11 +6,23 @@ SewSmart is an AI-powered tailoring marketplace that connects customers and tail
 
 | Path | What it is | Status |
 | --- | --- | --- |
-| `lib/` | Flutter mobile app for customers and tailors | UI built, running on mock data |
-| `sewsmart_admin/` | Flutter web admin panel | UI built, running on mock data |
-| `backend/` | Node.js + Express REST API | Foundation in place, data kept in memory for now |
+| `lib/` | Flutter mobile app for customers and tailors | Connected to the API. File uploads and the try-on are still to come |
+| `sewsmart_admin/` | Flutter web admin panel | Connected to the API |
+| `backend/` | Node.js + Express REST API | All modules built, data kept in MongoDB |
 | `tryon-service/` | Python service for the AI models (virtual try-on and designs) | Planned |
 | `docs/API.md` | API contract between the apps and the backend | Admin panel and new mobile endpoints designed |
+
+## Run the backend
+
+Both apps get their data from the backend, so start it first. Copy `backend/.env.example` to `backend/.env` and fill it in, then:
+
+```bash
+cd backend
+npm install
+npm run dev
+```
+
+[backend/README.md](backend/README.md) explains MongoDB, the demo data, sign-in tokens and how to add a module.
 
 ## Run the mobile app
 
@@ -18,6 +30,14 @@ SewSmart is an AI-powered tailoring marketplace that connects customers and tail
 flutter pub get
 flutter run
 ```
+
+The app looks for the API at `http://localhost:5000/api`, or `http://10.0.2.2:5000/api` on the Android emulator. On a real phone, use the computer's address on the same Wi-Fi:
+
+```bash
+flutter run --dart-define=API_URL=http://192.168.1.5:5000/api
+```
+
+Demo accounts such as `ayesha@email.com` sign in with the `SEED_USER_PASSWORD` from `backend/.env`.
 
 ## Run the admin panel
 
@@ -27,17 +47,7 @@ flutter pub get
 flutter run -d chrome
 ```
 
-## Run the backend
-
-Copy `backend/.env.example` to `backend/.env` and fill it in, then:
-
-```bash
-cd backend
-npm install
-npm run dev
-```
-
-[backend/README.md](backend/README.md) explains the demo data, sign-in tokens and how to add a module.
+Sign in with `admin@sewsmart.com` and the `SEED_ADMIN_PASSWORD` from `backend/.env`. `--dart-define=API_URL=...` works here too.
 
 ## Working on this project
 
