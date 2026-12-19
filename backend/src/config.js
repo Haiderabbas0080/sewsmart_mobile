@@ -59,13 +59,15 @@ const config = {
   // Offset from UTC for calendar days, weeks and months in the admin figures.
   // 300 minutes is Pakistan time.
   timezoneOffsetMinutes: number('TIMEZONE_OFFSET_MINUTES', 300),
+  // MongoDB keeps the data when this is set, for example
+  // mongodb://127.0.0.1:27017/sewsmart. Empty keeps the data in memory only.
+  mongodbUri: (process.env.MONGODB_URI || '').trim(),
   seed: {
     adminEmail: (process.env.SEED_ADMIN_EMAIL || 'admin@sewsmart.com').trim().toLowerCase(),
     adminPassword: password('SEED_ADMIN_PASSWORD'),
     userPassword: password('SEED_USER_PASSWORD'),
   },
-  // Address of the Python AI service (virtual try-on and design models).
-  // Not used yet.
+  // Address of the Python AI service for the virtual try-on. Not used yet.
   aiServiceUrl: (process.env.AI_SERVICE_URL || '').replace(/\/+$/, ''),
 };
 

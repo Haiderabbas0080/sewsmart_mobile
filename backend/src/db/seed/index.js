@@ -1,7 +1,9 @@
 'use strict';
 
-// Fills the in-memory store with the demo data in this folder. The server runs
-// it on every start, because the store is empty after a restart.
+// Fills the store with the demo data in this folder, after emptying it. Without
+// a database the server runs it on every start, because memory is empty after
+// a restart. With MongoDB it runs once, into an empty database, and again with
+// `npm run seed`, which replaces everything with the demo data.
 //
 // Each file here holds one collection that several modules share. Dates are
 // given as `days_ago` and turned into ISO dates when the seed runs, so the data
@@ -50,7 +52,7 @@ function tailorRatings(reviewDocs) {
 }
 
 async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10, now = new Date() }) {
-  store.reset();
+  await store.reset();
   resetIds();
 
   const at = (days) => daysAgo(days, now);

@@ -2,11 +2,11 @@
 
 The REST API behind the SewSmart mobile app and admin panel, built with Node.js and Express. Every endpoint follows [docs/API.md](../docs/API.md).
 
-There is no database yet. The data lives in memory and the demo data is loaded again every time the server starts, so anything you add is gone after a restart. The code reads and writes through `src/db/store.js`, and moves to MongoDB later one collection at a time.
+MongoDB keeps the data. When the API starts it loads the data into memory and answers reads from there, and it writes every change to MongoDB before it answers the request, so nothing is lost on a restart. Without MongoDB the API still runs, with the demo data in memory only. Every module reads and writes through `src/db/store.js`, so no route talks to the database directly.
 
 ## Run it
 
-You need Node.js 20 or newer.
+You need Node.js 20.19 or newer (`node -v`) and MongoDB Community Server, which runs as a Windows service after it is installed. MongoDB Compass shows the data.
 
 ```bash
 cd backend
@@ -21,19 +21,22 @@ Copy `.env.example` to `.env`:
 | Command Prompt | `copy .env.example .env` |
 | macOS or Linux | `cp .env.example .env` |
 
-Open `.env` and set `JWT_SECRET`, `SEED_ADMIN_PASSWORD` and `SEED_USER_PASSWORD`. Never commit `.env`. Then start the API:
+Open `.env` and set `JWT_SECRET`, `SEED_ADMIN_PASSWORD` and `SEED_USER_PASSWORD`. Keep `MONGODB_URI=mongodb://127.0.0.1:27017/sewsmart`, or leave it empty to run without MongoDB. Never commit `.env`. Then start the API:
 
 ```bash
 npm run dev
 ```
 
-Open http://localhost:5000/api/health. It answers `{"status":"ok",...}`.
+On the first start the database `sewsmart` is empty, so the API fills it with the demo data. Later starts load what is saved. Open http://localhost:5000/api/health. It answers `{"status":"ok",...}`.
+
+Use `127.0.0.1` in `MONGODB_URI`, not `localhost`: Node tries the IPv6 address of `localhost` first, and MongoDB listens on IPv4 only by default.
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Starts the API and restarts it when you save a file |
 | `npm start` | Starts the API |
-| `npm test` | Runs the tests |
+| `npm test` | Runs the tests. They keep their data in memory and never touch your database. |
+| `npm run seed` | Replaces everything in MongoDB with the demo data. Stop `npm run dev` first. |
 | `npm run token -- C001` | Prints a sign-in token for a demo account |
 
 ## Demo data
@@ -95,13 +98,13 @@ Some modules read data that another module creates, so they go in this order. `a
 ```text
 backend/
   src/
-    server.js       loads the demo data and starts the API
+    server.js       connects to MongoDB, loads the data and starts the API
     app.js          builds the Express app
     config.js       settings from .env
     routes.js       mounts every module under /api
     common/         errors, IDs, dates, input checks, notifications
     middleware/     sign-in checks, file uploads, error responses
-    db/store.js     the in-memory store
+    db/store.js     the store: data in memory, saved in MongoDB
     db/seed/        demo data, one file per collection
     modules/        one folder per feature area: index.js with the routes, seed.js with demo data
   tests/            npm test runs every *.test.js file here
@@ -143,7 +146,7 @@ module.exports = router;
 | --- | --- |
 | Read or save data | `store.collection('name')` with `find`, `findOne`, `findById`, `count`, `insert`, `updateById`, `deleteById`. Every call needs `await`. |
 | A new ID | `nextId('order')` gives `ORD-1025`. Add a kind of your own with `defineIdKind` at the top of your module's `index.js`. |
-| Demo data | `src/modules/<name>/seed.js` exports `async ({ store, at, usersById, ordersById }) => {}`. It runs after the shared demo data in `src/db/seed`, on every start and before every test. `at(5)` is the date five days ago. Write the IDs out. |
+| Demo data | `src/modules/<name>/seed.js` exports `async ({ store, at, usersById, ordersById }) => {}`. It runs after the shared demo data in `src/db/seed`, before every test, when the database is empty and on `npm run seed`. `at(5)` is the date five days ago. Write the IDs out. Data added by a new module's seed reaches an existing database only with `npm run seed`. |
 | Only signed-in users | `requireAuth`, `requireRole('tailor')` or `requireAdmin` from `middleware/auth.js`. The account is in `req.user`. |
 | Refuse a request | `throw badRequest('...')`, `notFound`, `forbidden` or `conflict` from `common/errors.js`. The client gets `{ "message": "..." }`. |
 | Check input | `validate.text`, `validate.oneOf`, `validate.integer`, `validate.number`, `validate.boolean`, `validate.email` and `validate.phone`. They throw 400 with a clear message, and `validate.phone` returns a mobile number as `0300-1234567`. |
@@ -163,7 +166,6 @@ Uploaded files are saved in `backend/uploads` (git ignores it) and served at `/u
 
 ## Still to come
 
-- MongoDB. Each collection moves to a Mongoose model in its module. The store's methods are already async, so the calls in the routes keep their shape.
 - Amazon S3 for uploads.
 - The Python AI service, called at `AI_SERVICE_URL` for the try-on endpoints.
 - Socket.IO for live chat and notifications.

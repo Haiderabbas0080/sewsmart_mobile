@@ -1,6 +1,8 @@
 'use strict';
 
-// Starts the API: loads the demo data into the in-memory store, then listens.
+// Starts the API. With MONGODB_URI set it connects to MongoDB, loads the data,
+// and fills an empty database with the demo data once. Without it the demo
+// data is loaded into memory on every start. Then it listens.
 // Run it with `npm run dev` (restarts on every change) or `npm start`.
 
 let config;
@@ -12,24 +14,46 @@ try {
   process.exit(1);
 }
 
+const store = require('./db/store');
 const { createApp } = require('./app');
 const { seed } = require('./db/seed');
+
+function seedDemoData() {
+  return seed({
+    adminEmail: config.seed.adminEmail,
+    adminPassword: config.seed.adminPassword,
+    userPassword: config.seed.userPassword,
+    bcryptRounds: config.bcryptRounds,
+  });
+}
+
+function describe(counts) {
+  return `${counts.users} users, ${counts.orders} orders, ${counts.payments} payments, ${counts.reviews} reviews`;
+}
+
+async function loadData() {
+  if (!config.mongodbUri) {
+    const counts = await seedDemoData();
+    console.log(`Demo data loaded: ${describe(counts)}.`);
+    console.log('The data is kept in memory. Every restart loads the demo data again. Set MONGODB_URI in .env to keep it.');
+    return;
+  }
+
+  const loaded = await store.connect(config.mongodbUri);
+  if (store.isEmpty()) {
+    const counts = await seedDemoData();
+    console.log(`MongoDB database "${store.databaseName}" was empty, so the demo data was saved in it: ${describe(counts)}.`);
+  } else {
+    console.log(`Loaded ${loaded} documents from MongoDB database "${store.databaseName}". Run npm run seed to start again from the demo data.`);
+  }
+}
 
 async function main() {
   if (config.usesExampleJwtSecret) {
     console.warn('JWT_SECRET still has the example value from .env.example. Change it before you deploy.');
   }
 
-  const counts = await seed({
-    adminEmail: config.seed.adminEmail,
-    adminPassword: config.seed.adminPassword,
-    userPassword: config.seed.userPassword,
-    bcryptRounds: config.bcryptRounds,
-  });
-  console.log(
-    `Demo data loaded: ${counts.users} users, ${counts.orders} orders, ${counts.payments} payments, ${counts.reviews} reviews.`,
-  );
-  console.log('The data is kept in memory. Every restart loads the demo data again.');
+  await loadData();
 
   const app = createApp();
   const server = app.listen(config.port, () => {
@@ -43,9 +67,15 @@ async function main() {
     }
     process.exit(1);
   });
+
+  // Ctrl+C: finish the writes in progress, then close the database connection.
+  process.once('SIGINT', () => {
+    server.close();
+    store.close().finally(() => process.exit(0));
+  });
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err.message || err);
   process.exit(1);
 });
