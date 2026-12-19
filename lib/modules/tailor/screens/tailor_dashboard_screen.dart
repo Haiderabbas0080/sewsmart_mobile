@@ -146,7 +146,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SizedBox(height: 16),
-                  _buildHeader(user, tailor),
+                  _buildHeader(user),
                   if (!_loading && user != null && !user.isVerified) _buildVerifyBanner(),
                   const SizedBox(height: 16),
                   if (!_loading && _pendingCount > 0) _buildPendingBanner(),
@@ -175,7 +175,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
     );
   }
 
-  Widget _buildHeader(UserModel? user, dynamic tailor) {
+  Widget _buildHeader(UserModel? user) {
     return Row(
       children: [
         Expanded(

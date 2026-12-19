@@ -113,7 +113,7 @@ class TailorService {
           if (name != null) 'name': name.trim(),
           if (phone != null) 'phone': phone.trim(),
           if (city != null) 'city': city.trim(),
-          if (experienceYears != null) 'experience_years': experienceYears,
+          'experience_years': ?experienceYears,
           if (bio != null) 'bio': bio.trim(),
         }))),
         null,
@@ -166,7 +166,7 @@ class TailorService {
   }) => _try(
         () async => GarmentPricing.fromJson(ApiClient.asMap(await _api.put('/tailors/${_me(tailorId)}/garments/$garmentId', {
           if (garment != null) 'garment': garment.trim(),
-          if (price != null) 'price': price,
+          'price': ?price,
           if (estimatedTime != null) 'estimated_time': estimatedTime.trim(),
         }))),
         null,

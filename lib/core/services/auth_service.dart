@@ -146,7 +146,7 @@ class AuthService {
     }
     try {
       final data = await _api.put('/users/me', {
-        if (newName != null) 'name': newName,
+        'name': ?newName,
         if (phone != null) 'phone': phone.trim(),
         if (city != null) 'city': city.trim(),
       });

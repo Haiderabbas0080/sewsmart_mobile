@@ -74,7 +74,7 @@ class PayoutService {
   // balance. Paid to the default payout account on the next Monday.
   Future<WithdrawalModel?> requestWithdrawal({double? amount}) => _try(
         () async => WithdrawalModel.fromJson(ApiClient.asMap(await _api.post('/withdrawals', {
-          if (amount != null) 'amount': amount,
+          'amount': ?amount,
         }))),
         null,
       );

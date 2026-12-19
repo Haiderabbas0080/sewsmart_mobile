@@ -97,7 +97,7 @@ class CustomerService {
           'delivery_date': dateOnly(deliveryDate),
           'pickup_slot': pickupSlot,
           'delivery_slot': deliverySlot,
-          if (addressId != null) 'address_id': addressId,
+          'address_id': ?addressId,
         });
         return true;
       }, false);
@@ -174,7 +174,7 @@ class CustomerService {
       return CouponResult.fromJson(ApiClient.asMap(await _api.post('/coupons/validate', {
         'code': code.trim(),
         'amount': amount,
-        if (tailorId != null) 'tailor_id': tailorId,
+        'tailor_id': ?tailorId,
       })));
     } on ApiException catch (e) {
       lastError = e.message;
