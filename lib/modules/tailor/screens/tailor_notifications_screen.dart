@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
+import '../../../core/services/notification_service.dart';
 
 class TailorNotificationsScreen extends StatefulWidget {
   const TailorNotificationsScreen({super.key});
@@ -14,68 +15,19 @@ class TailorNotificationsScreen extends StatefulWidget {
 
 class _TailorNotificationsScreenState
     extends State<TailorNotificationsScreen> {
-  late List<NotificationModel> _notifications;
+  List<NotificationModel> _notifications = [];
   bool _loading = true;
-
-  final List<NotificationModel> _tailorNotifications = [
-    NotificationModel(
-      id: 'TN001',
-      title: 'New Order Received',
-      body: 'Sara Ahmed placed a new order for Formal Shirt. Review and accept.',
-      type: 'new_order',
-      isRead: false,
-      createdAt: DateTime.now().subtract(const Duration(minutes: 15)),
-    ),
-    NotificationModel(
-      id: 'TN002',
-      title: 'Payment Received',
-      body: 'Rs 4,500 payment received for Bridal Lehenga order ORD001.',
-      type: 'payment',
-      isRead: false,
-      createdAt: DateTime.now().subtract(const Duration(hours: 1)),
-    ),
-    NotificationModel(
-      id: 'TN003',
-      title: 'New Message',
-      body: 'Ayesha Khan sent a message about her bridal lehenga.',
-      type: 'message',
-      isRead: true,
-      createdAt: DateTime.now().subtract(const Duration(hours: 3)),
-    ),
-    NotificationModel(
-      id: 'TN004',
-      title: 'Profile Verified',
-      body: 'Your profile has been verified by Admin. You can now receive more orders.',
-      type: 'verified',
-      isRead: true,
-      createdAt: DateTime.now().subtract(const Duration(days: 1)),
-    ),
-    NotificationModel(
-      id: 'TN005',
-      title: 'New Order Received',
-      body: 'Hina Malik placed a new order for Lawn Suit.',
-      type: 'new_order',
-      isRead: true,
-      createdAt: DateTime.now().subtract(const Duration(days: 2)),
-    ),
-    NotificationModel(
-      id: 'TN006',
-      title: 'Payment Received',
-      body: 'Rs 2,200 payment confirmed for ORD002.',
-      type: 'payment',
-      isRead: true,
-      createdAt: DateTime.now().subtract(const Duration(days: 3)),
-    ),
-  ];
 
   @override
   void initState() {
     super.initState();
-    // MockData.notifications are the customer's, so they are not shown here.
-    _notifications = List.from(_tailorNotifications);
-    Future.delayed(const Duration(milliseconds: 400), () {
-      if (mounted) setState(() => _loading = false);
-    });
+    _load();
+  }
+
+  // GET /api/notifications, the signed-in tailor's own.
+  Future<void> _load() async {
+    final list = await NotificationService().getNotifications();
+    if (mounted) setState(() { _notifications = list; _loading = false; });
   }
 
   Color _notifColor(String type) {
@@ -115,7 +67,9 @@ class _TailorNotificationsScreenState
     return '${diff.inDays}d ago';
   }
 
+  // PUT /api/notifications/read-all
   void _markAllRead() {
+    NotificationService().markAllRead();
     setState(() {
       _notifications = _notifications.map((n) => NotificationModel(
         id: n.id,
@@ -171,6 +125,7 @@ class _TailorNotificationsScreenState
                         icon: _notifIcon(n.type),
                         timeStr: _timeAgo(n.createdAt),
                         onTap: () {
+                          if (!n.isRead) NotificationService().markRead(n.id);
                           setState(() {
                             _notifications[i] = NotificationModel(
                               id: n.id,

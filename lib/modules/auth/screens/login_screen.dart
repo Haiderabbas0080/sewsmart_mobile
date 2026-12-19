@@ -286,7 +286,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Mock: $email / 1234',
+              'Demo: $email, password from SEED_USER_PASSWORD',
               style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
             ),
           ),

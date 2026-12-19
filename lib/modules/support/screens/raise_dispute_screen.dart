@@ -79,7 +79,9 @@ class _RaiseDisputeScreenState extends State<RaiseDisputeScreen> {
       _submitting = false;
       _submitted = dispute;
     });
-    if (dispute == null) _showMessage('This order already has an open dispute', AppColors.error);
+    if (dispute == null) {
+      _showMessage(SupportService().lastError ?? 'This order already has an open dispute', AppColors.error);
+    }
   }
 
   @override

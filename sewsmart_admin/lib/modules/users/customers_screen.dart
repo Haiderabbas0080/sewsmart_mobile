@@ -55,10 +55,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Future<void> _toggleStatus(AdminUser user) async {
     setState(() => _processing.add(user.id));
-    await _service.suspendUser(user.id);
+    final ok = await _service.suspendUser(user.id, suspend: user.status == 'Active');
     await _load();
     if (mounted) {
       setState(() => _processing.remove(user.id));
+      // A failure shows the server's message instead.
+      if (!ok) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

@@ -46,6 +46,9 @@ class OrderModel {
   final DateTime createdAt;
   final DateTime? scheduledPickup, scheduledDelivery;
   final String? notes;
+  // From the order's delivery_schedule (docs/API.md 3.26): pending_reply,
+  // confirmed or rescheduled, and the time slot the customer chose.
+  final String? scheduleStatus, deliverySlot;
 
   const OrderModel({
     required this.id, required this.customerId, required this.tailorId,
@@ -53,20 +56,34 @@ class OrderModel {
     required this.garmentType, required this.status, required this.amount,
     required this.measurements, required this.createdAt,
     this.hasDesignRef = false, this.scheduledPickup, this.scheduledDelivery,
-    this.notes,
+    this.notes, this.scheduleStatus, this.deliverySlot,
   });
 
-  factory OrderModel.fromJson(Map<String, dynamic> j) => OrderModel(
-    id: j['id'], customerId: j['customer_id'], tailorId: j['tailor_id'],
-    customerName: j['customer_name'], tailorName: j['tailor_name'],
-    garmentType: j['garment_type'],
-    status: OrderStatus.values.byName(j['status']),
-    amount: (j['amount'] as num).toDouble(),
-    measurements: j['measurements'] ?? '',
-    createdAt: DateTime.parse(j['created_at']),
-    hasDesignRef: j['has_design_ref'] ?? false,
-    notes: j['notes'],
-  );
+  factory OrderModel.fromJson(Map<String, dynamic> j) {
+    final schedule = j['delivery_schedule'] is Map
+        ? Map<String, dynamic>.from(j['delivery_schedule'] as Map)
+        : null;
+    DateTime? day(String key) =>
+        schedule?[key] == null ? null : DateTime.tryParse(schedule![key] as String);
+    return OrderModel(
+      id: j['id'], customerId: j['customer_id'], tailorId: j['tailor_id'],
+      customerName: j['customer_name'], tailorName: j['tailor_name'],
+      garmentType: j['garment_type'],
+      status: OrderStatus.values.byName(j['status']),
+      amount: (j['amount'] as num).toDouble(),
+      measurements: j['measurements'] ?? '',
+      createdAt: DateTime.parse(j['created_at']),
+      hasDesignRef: j['has_design_ref'] ?? false,
+      notes: j['notes'],
+      scheduledPickup: day('pickup_date'),
+      scheduledDelivery: day('delivery_date'),
+      scheduleStatus: schedule?['status'] as String?,
+      deliverySlot: schedule?['delivery_slot'] as String?,
+    );
+  }
+
+  // True once the customer has chosen a delivery time.
+  bool get isScheduled => scheduleStatus == 'confirmed' || scheduleStatus == 'rescheduled';
 
   OrderModel copyWith({OrderStatus? status}) => OrderModel(
     id: id, customerId: customerId, tailorId: tailorId,
@@ -74,7 +91,7 @@ class OrderModel {
     garmentType: garmentType, status: status ?? this.status, amount: amount,
     measurements: measurements, createdAt: createdAt, hasDesignRef: hasDesignRef,
     scheduledPickup: scheduledPickup, scheduledDelivery: scheduledDelivery,
-    notes: notes,
+    notes: notes, scheduleStatus: scheduleStatus, deliverySlot: deliverySlot,
   );
 
   String get statusLabel {

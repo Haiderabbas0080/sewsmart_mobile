@@ -1,57 +1,68 @@
 // ─── Support Service ──────────────────────────────────────────────────────────
-// Disputes about an order and reports about content. Customers and tailors both
-// use it, and the admin panel works through what it creates (Disputes screen,
-// Reports tab of the Content screen). Uses mock data for now.
-// The real API reads the user from the token, so no user id is passed.
+// Disputes about an order and reports about content (docs/API.md 3.22 and
+// 3.23). Customers and tailors both use it, and the admin panel works through
+// what it creates. The API reads the user from the sign-in token. lastError
+// holds the server's message of the last call that failed.
 
 import '../models/app_models.dart';
-import '../data/mock_data.dart';
+import 'api_client.dart';
 
 class SupportService {
   static final SupportService _instance = SupportService._();
   factory SupportService() => _instance;
   SupportService._();
 
+  final ApiClient _api = ApiClient();
+
+  String? lastError;
+
   // ── Disputes ────────────────────────────────────────────────────────────────
-  // TODO: POST /api/disputes
-  // The customer or the tailor of the order raises it. An order has at most one
-  // open dispute, so a second one returns null.
+  // POST /api/disputes. An order has at most one open dispute, so a second one
+  // returns null.
   Future<DisputeModel?> raiseDispute({
     required String orderId, required String reason, required String details,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    if (MockData.disputes.any((d) => d.orderId == orderId && d.isOpen)) return null;
-    final dispute = DisputeModel(
-      id: 'DIS-${101 + MockData.disputes.length}',
-      orderId: orderId, reason: reason, details: details.trim(),
-      status: 'open', createdAt: DateTime.now(),
-    );
-    MockData.disputes.insert(0, dispute);
-    return dispute;
+    lastError = null;
+    try {
+      return DisputeModel.fromJson(ApiClient.asMap(await _api.post('/disputes', {
+        'order_id': orderId,
+        'reason': reason,
+        'details': details.trim(),
+      })));
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return null;
+    }
   }
 
-  // TODO: GET /api/disputes
-  // Disputes on the signed-in user's orders, whoever raised them.
+  // GET /api/disputes, on the signed-in user's orders, whoever raised them.
   Future<List<DisputeModel>> getMyDisputes() async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List<DisputeModel>.from(MockData.disputes);
+    try {
+      return (await _api.getList('/disputes')).map(DisputeModel.fromJson).toList();
+    } on ApiException {
+      return const <DisputeModel>[];
+    }
   }
 
   // ── Content reports ─────────────────────────────────────────────────────────
-  // TODO: POST /api/content-reports
-  // targetType is design, review or profile, and targetId is its id.
+  // POST /api/content-reports. targetType is design, review or profile.
   Future<bool> reportContent({
     required String targetType, required String targetId,
     required String reason, String? details,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 600));
+    lastError = null;
     if (targetId.isEmpty || reason.trim().isEmpty) return false;
-    MockData.contentReports.add({
-      'target_type': targetType,
-      'target_id': targetId,
-      'reason': reason.trim(),
-      'details': details?.trim() ?? '',
-    });
-    return true;
+    try {
+      await _api.post('/content-reports', {
+        'target_type': targetType,
+        'target_id': targetId,
+        'reason': reason.trim(),
+        if (details != null && details.trim().isNotEmpty) 'details': details.trim(),
+      });
+      return true;
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return false;
+    }
   }
 }

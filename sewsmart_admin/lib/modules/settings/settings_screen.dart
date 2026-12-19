@@ -15,6 +15,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _service = AdminService();
   bool _loading = true;
+  bool _loadFailed = false;
 
   // Platform settings state. The values below only stand in until _load finishes.
   double _commissionRate = 8.5;
@@ -57,7 +58,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     final settings = await _service.getSettings();
     if (!mounted) return;
+    // Without the saved values the form stays hidden, so a change cannot save
+    // the stand-in values above.
+    if (settings == null) {
+      setState(() {
+        _loading = false;
+        _loadFailed = true;
+      });
+      return;
+    }
     setState(() {
+      _loadFailed = false;
       // The slider and the dropdown only accept values inside their own range.
       _commissionRate = settings.commissionRate.clamp(2, 20).toDouble();
       _categories
@@ -76,9 +87,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  void _retry() {
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    _load();
+  }
+
   // Sends the current values after a change. The screen has no Save button.
+  // When the change is refused, the saved values come back.
   Future<void> _save() async {
-    await _service.updateSettings(AdminSettings(
+    final saved = await _service.updateSettings(AdminSettings(
       commissionRate: _commissionRate,
       categories: List<String>.from(_categories),
       notifyNewOrder: _notifyNewOrder,
@@ -90,6 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       twoFaEnabled: _twoFaEnabled,
       sessionTimeout: _sessionTimeout,
     ));
+    if (!saved && mounted) _load();
   }
 
   void _showMessage(String text, Color color) {
@@ -134,11 +155,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final updated = await _service.changePassword(current, next);
-    if (!mounted) return;
-    if (!updated) {
-      _showMessage('The current password is not correct.', AdminColors.error);
-      return;
-    }
+    // A failure shows the server's message, such as a wrong current password.
+    if (!mounted || !updated) return;
     _showMessage('Password updated successfully!', AdminColors.success);
     _oldPassCtrl.clear();
     _newPassCtrl.clear();
@@ -149,6 +167,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
+    }
+    if (_loadFailed) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('The settings could not be loaded.',
+                style: GoogleFonts.poppins(color: AdminColors.textSecondary)),
+            const SizedBox(height: 12),
+            AdminButton(
+              label: 'Try Again',
+              icon: Icons.refresh_rounded,
+              isSmall: true,
+              onPressed: _retry,
+            ),
+          ],
+        ),
+      );
     }
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),

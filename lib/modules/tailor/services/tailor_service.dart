@@ -1,220 +1,218 @@
 // ─── Tailor Service ───────────────────────────────────────────────────────────
+// What the tailor app asks the SewSmart API (docs/API.md section 3). The API
+// reads the tailor from the sign-in token. Routes that carry the tailor's ID,
+// such as the earnings, use the signed-in tailor's, whatever ID a screen
+// passes. A failed call returns null, false or an empty list, and lastError
+// holds the server's message for the screen to show.
+
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
+import '../../../core/services/api_client.dart';
+import '../../../core/services/auth_service.dart';
 
 class TailorService {
   static final TailorService _i = TailorService._();
   factory TailorService() => _i;
   TailorService._();
 
-  // TODO: GET /api/orders?tailorId=&status=
-  Future<List<OrderModel>> getOrders(String tailorId, {OrderStatus? status}) async {
-    await Future.delayed(const Duration(milliseconds: 400));
-    var list = MockData.orders.where((o) => o.tailorId == tailorId).toList();
-    if (status != null) list = list.where((o) => o.status == status).toList();
-    return list;
-  }
+  final ApiClient _api = ApiClient();
 
-  // TODO: PUT /api/orders/:id/accept
-  Future<bool> acceptOrder(String orderId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    final idx = MockData.orders.indexWhere((o) => o.id == orderId);
-    if (idx != -1) {
-      final o = MockData.orders[idx];
-      MockData.orders[idx] = OrderModel(
-        id: o.id, customerId: o.customerId, tailorId: o.tailorId,
-        customerName: o.customerName, tailorName: o.tailorName,
-        garmentType: o.garmentType, status: OrderStatus.accepted,
-        amount: o.amount, measurements: o.measurements, createdAt: o.createdAt,
-      );
-      return true;
+  // The message of the last call that failed.
+  String? lastError;
+
+  Future<T> _try<T>(Future<T> Function() call, T fallback) async {
+    lastError = null;
+    try {
+      return await call();
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return fallback;
     }
-    return false;
   }
 
-  // TODO: PUT /api/orders/:id/reject
-  Future<bool> rejectOrder(String orderId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    return true;
-  }
+  // The signed-in tailor's ID.
+  String _me(String fallback) => AuthService().currentUser?.id ?? fallback;
 
-  // TODO: PUT /api/orders/:id/status
-  Future<bool> updateOrderStatus(String orderId, OrderStatus status) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    return true;
-  }
+  // ── Orders ──────────────────────────────────────────────────────────────────
+  // GET /api/orders?status=
+  Future<List<OrderModel>> getOrders(String tailorId, {OrderStatus? status}) => _try(
+        () async => (await _api.getList('/orders', query: {'status': status?.name}))
+            .map(OrderModel.fromJson)
+            .toList(),
+        const <OrderModel>[],
+      );
 
-  // TODO: POST /api/orders/:id/delivery-request
-  Future<bool> sendDeliveryRequest(String orderId) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return true;
-  }
+  // PUT /api/orders/:id/accept
+  Future<bool> acceptOrder(String orderId) => _try(() async {
+        await _api.put('/orders/$orderId/accept');
+        return true;
+      }, false);
 
-  // TODO: GET /api/tailors/:id/earnings
-  Future<Map<String, dynamic>> getEarnings(String tailorId) async {
-    await Future.delayed(const Duration(milliseconds: 400));
-    return {
-      'total': 148900.0,
-      'thisMonth': 28900.0,
-      'pending': 6300.0,
-      'withdrawn': 112400.0,
-      'monthly': MockData.monthlyEarnings,
-    };
-  }
+  // PUT /api/orders/:id/reject. A paid order is refunded (decision 19).
+  Future<bool> rejectOrder(String orderId, {String? reason}) => _try(() async {
+        await _api.put('/orders/$orderId/reject', {
+          if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+        });
+        return true;
+      }, false);
+
+  // PUT /api/orders/:id/status: inProgress, qualityCheck or delivered.
+  Future<bool> updateOrderStatus(String orderId, OrderStatus status) => _try(() async {
+        await _api.put('/orders/$orderId/status', {'status': status.name});
+        return true;
+      }, false);
+
+  // POST /api/orders/:id/delivery-request. Marks the order ready and asks the
+  // customer to choose a delivery time.
+  Future<bool> sendDeliveryRequest(String orderId) => _try(() async {
+        await _api.post('/orders/$orderId/delivery-request');
+        return true;
+      }, false);
+
+  // ── Earnings ────────────────────────────────────────────────────────────────
+  // GET /api/tailors/:id/earnings. Kept in the keys the screens read: total,
+  // thisMonth, pending, withdrawn and monthly ({month, amount, orders}).
+  Future<Map<String, dynamic>> getEarnings(String tailorId) => _try(() async {
+        final data = ApiClient.asMap(await _api.get('/tailors/${_me(tailorId)}/earnings'));
+        return <String, dynamic>{
+          'total': toDouble(data['total']),
+          'thisMonth': toDouble(data['this_month']),
+          'pending': toDouble(data['pending']),
+          'withdrawn': toDouble(data['withdrawn']),
+          'requested': toDouble(data['requested']),
+          'available': toDouble(data['available']),
+          'commissionRate': toDouble(data['commission_rate']),
+          'monthly': [
+            for (final month in (data['monthly'] as List).cast<Map>())
+              <String, dynamic>{
+                'month': month['label'],
+                'amount': toDouble(month['amount']),
+                'orders': month['orders'] ?? 0,
+              },
+          ],
+        };
+      }, <String, dynamic>{
+        'total': 0.0, 'thisMonth': 0.0, 'pending': 0.0, 'withdrawn': 0.0,
+        'requested': 0.0, 'available': 0.0, 'commissionRate': 0.0,
+        'monthly': <Map<String, dynamic>>[],
+      });
 
   // ── Profile ─────────────────────────────────────────────────────────────────
-  // TODO: PUT /api/tailors/:id
-  // name is the business name. phone is stored on the user account, so the mock ignores it.
+  // GET /api/tailors/:id, the signed-in tailor's public profile.
+  Future<TailorModel?> getMyProfile() {
+    final me = AuthService().currentUser?.id;
+    if (me == null) return Future.value(null);
+    return _try(() async => TailorModel.fromJson(ApiClient.asMap(await _api.get('/tailors/$me'))), null);
+  }
+
+  // PUT /api/tailors/:id. name is the business name.
   Future<TailorModel?> updateProfile({
     required String tailorId, String? name, String? phone, String? city,
     int? experienceYears, String? bio,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    final idx = MockData.tailors.indexWhere((t) => t.id == tailorId);
-    if (idx == -1) return null;
-    final current = MockData.tailors[idx];
-    final updated = TailorModel(
-      id: current.id, name: name ?? current.name, category: current.category,
-      city: city ?? current.city, bio: bio ?? current.bio,
-      userAvatar: current.userAvatar, rating: current.rating,
-      priceFrom: current.priceFrom, totalOrders: current.totalOrders,
-      specialties: current.specialties, isVerified: current.isVerified,
-      portfolio: current.portfolio,
-      experienceYears: experienceYears ?? current.experienceYears,
-    );
-    MockData.tailors[idx] = updated;
-    return updated;
-  }
+  }) => _try(
+        () async => TailorModel.fromJson(ApiClient.asMap(await _api.put('/tailors/${_me(tailorId)}', {
+          if (name != null) 'name': name.trim(),
+          if (phone != null) 'phone': phone.trim(),
+          if (city != null) 'city': city.trim(),
+          'experience_years': ?experienceYears,
+          if (bio != null) 'bio': bio.trim(),
+        }))),
+        null,
+      );
 
   // ── Portfolio ───────────────────────────────────────────────────────────────
-  // TODO: GET /api/tailors/:id/portfolio
-  Future<List<PortfolioItem>> getPortfolio(String tailorId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return MockData.portfolio.where((p) => p.tailorId == tailorId).toList();
-  }
+  // GET /api/tailors/:id/portfolio
+  Future<List<PortfolioItem>> getPortfolio(String tailorId) => _try(
+        () async => (await _api.getList('/tailors/${_me(tailorId)}/portfolio')).map(PortfolioItem.fromJson).toList(),
+        const <PortfolioItem>[],
+      );
 
-  // TODO: POST /api/tailors/:id/portfolio
-  // Sent as multipart form data. imagePath is the local file picked by the tailor.
+  // POST /api/tailors/:id/portfolio takes the picture as multipart form data.
+  // The app has no image picker yet, so there is no file to send.
   Future<PortfolioItem?> addPortfolioSample({required String tailorId, required String imagePath, String? title}) async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    final item = PortfolioItem(
-      id: 'PF${DateTime.now().millisecondsSinceEpoch}',
-      tailorId: tailorId, title: title ?? '', imageUrl: imagePath,
-      createdAt: DateTime.now(),
-    );
-    MockData.portfolio.insert(0, item);
-    return item;
+    lastError = 'Adding pictures needs the image picker, which the app does not have yet.';
+    return null;
   }
 
-  // TODO: DELETE /api/tailors/:id/portfolio/:itemId
-  Future<bool> removePortfolioSample(String tailorId, String itemId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    final before = MockData.portfolio.length;
-    MockData.portfolio.removeWhere((p) => p.id == itemId && p.tailorId == tailorId);
-    return MockData.portfolio.length < before;
-  }
+  // DELETE /api/tailors/:id/portfolio/:itemId
+  Future<bool> removePortfolioSample(String tailorId, String itemId) => _try(() async {
+        await _api.delete('/tailors/${_me(tailorId)}/portfolio/$itemId');
+        return true;
+      }, false);
 
   // ── Price list ──────────────────────────────────────────────────────────────
-  // TODO: GET /api/tailors/:id/garments
-  Future<List<GarmentPricing>> getGarments(String tailorId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List<GarmentPricing>.from(MockData.tailorGarments);
-  }
+  // GET /api/tailors/:id/garments
+  Future<List<GarmentPricing>> getGarments(String tailorId) => _try(
+        () async => (await _api.getList('/tailors/${_me(tailorId)}/garments')).map(GarmentPricing.fromJson).toList(),
+        const <GarmentPricing>[],
+      );
 
-  // TODO: POST /api/tailors/:id/garments
+  // POST /api/tailors/:id/garments
   Future<GarmentPricing?> addGarment({
     required String tailorId, required String garment,
     required double price, required String estimatedTime,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 400));
-    final item = GarmentPricing(
-      id: 'G${DateTime.now().millisecondsSinceEpoch}',
-      garment: garment, price: price, estimatedTime: estimatedTime,
-    );
-    MockData.tailorGarments.add(item);
-    return item;
-  }
+  }) => _try(
+        () async => GarmentPricing.fromJson(ApiClient.asMap(await _api.post('/tailors/${_me(tailorId)}/garments', {
+          'garment': garment.trim(),
+          'price': price,
+          'estimated_time': estimatedTime.trim(),
+        }))),
+        null,
+      );
 
-  // TODO: PUT /api/tailors/:id/garments/:garmentId
+  // PUT /api/tailors/:id/garments/:garmentId
   Future<GarmentPricing?> updateGarment({
     required String tailorId, required String garmentId,
     String? garment, double? price, String? estimatedTime,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 400));
-    final idx = MockData.tailorGarments.indexWhere((g) => g.id == garmentId);
-    if (idx == -1) return null;
-    final current = MockData.tailorGarments[idx];
-    final updated = GarmentPricing(
-      id: current.id, garment: garment ?? current.garment,
-      price: price ?? current.price,
-      estimatedTime: estimatedTime ?? current.estimatedTime,
-    );
-    MockData.tailorGarments[idx] = updated;
-    return updated;
-  }
+  }) => _try(
+        () async => GarmentPricing.fromJson(ApiClient.asMap(await _api.put('/tailors/${_me(tailorId)}/garments/$garmentId', {
+          if (garment != null) 'garment': garment.trim(),
+          'price': ?price,
+          if (estimatedTime != null) 'estimated_time': estimatedTime.trim(),
+        }))),
+        null,
+      );
 
-  // TODO: DELETE /api/tailors/:id/garments/:garmentId
-  Future<bool> removeGarment(String tailorId, String garmentId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    final before = MockData.tailorGarments.length;
-    MockData.tailorGarments.removeWhere((g) => g.id == garmentId);
-    return MockData.tailorGarments.length < before;
-  }
+  // DELETE /api/tailors/:id/garments/:garmentId
+  Future<bool> removeGarment(String tailorId, String garmentId) => _try(() async {
+        await _api.delete('/tailors/${_me(tailorId)}/garments/$garmentId');
+        return true;
+      }, false);
 
   // ── Live stream ─────────────────────────────────────────────────────────────
-  // TODO: POST /api/streams
+  // POST /api/streams
   Future<LiveStream?> startStream({
     required String tailorId, required String title,
     required String category, bool giftsEnabled = true,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    if (title.trim().isEmpty) return null;
-    final stream = LiveStream(
-      id: 'LIVE${DateTime.now().millisecondsSinceEpoch}',
-      tailorId: tailorId, title: title.trim(), category: category,
-      status: 'live', startedAt: DateTime.now(), giftsEnabled: giftsEnabled,
-    );
-    MockData.liveStream = stream;
-    return stream;
-  }
+  }) => _try(
+        () async => LiveStream.fromJson(ApiClient.asMap(await _api.post('/streams', {
+          'title': title.trim(),
+          'category': category,
+          'gifts_enabled': giftsEnabled,
+        }))),
+        null,
+      );
 
-  // TODO: GET /api/streams/:id
-  Future<LiveStream?> getStream(String streamId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    final stream = MockData.liveStream;
-    if (stream == null || stream.id != streamId) return null;
-    if (stream.status != 'live') return stream;
-    return stream.copyWith(
-      durationSeconds: DateTime.now().difference(stream.startedAt).inSeconds,
-    );
-  }
+  // GET /api/streams/:id
+  Future<LiveStream?> getStream(String streamId) => _try(
+        () async => LiveStream.fromJson(ApiClient.asMap(await _api.get('/streams/$streamId'))),
+        null,
+      );
 
-  // TODO: GET /api/streams/:id/messages
-  Future<List<LiveMessage>> getStreamMessages(String streamId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List<LiveMessage>.from(MockData.liveMessages);
-  }
+  // GET /api/streams/:id/messages
+  Future<List<LiveMessage>> getStreamMessages(String streamId) => _try(
+        () async => (await _api.getList('/streams/$streamId/messages')).map(LiveMessage.fromJson).toList(),
+        const <LiveMessage>[],
+      );
 
-  // TODO: PUT /api/streams/:id/pin
-  // garmentId is an item from the tailor's price list.
-  Future<bool> pinStreamItem(String streamId, String garmentId) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    final stream = MockData.liveStream;
-    if (stream == null || stream.id != streamId) return false;
-    MockData.liveStream = stream.copyWith(pinnedGarmentId: garmentId);
-    return true;
-  }
+  // PUT /api/streams/:id/pin. garmentId is an item from the tailor's price list.
+  Future<bool> pinStreamItem(String streamId, String garmentId) => _try(() async {
+        await _api.put('/streams/$streamId/pin', {'garment_id': garmentId});
+        return true;
+      }, false);
 
-  // TODO: PUT /api/streams/:id/end
-  Future<LiveStream?> endStream(String streamId) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    final stream = MockData.liveStream;
-    if (stream == null || stream.id != streamId) return null;
-    final ended = stream.copyWith(
-      status: 'ended',
-      durationSeconds: DateTime.now().difference(stream.startedAt).inSeconds,
-    );
-    MockData.liveStream = ended;
-    return ended;
-  }
+  // PUT /api/streams/:id/end
+  Future<LiveStream?> endStream(String streamId) => _try(
+        () async => LiveStream.fromJson(ApiClient.asMap(await _api.put('/streams/$streamId/end'))),
+        null,
+      );
 }

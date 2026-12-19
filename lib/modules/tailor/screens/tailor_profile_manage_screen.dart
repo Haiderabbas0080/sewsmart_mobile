@@ -3,11 +3,11 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/validators.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../auth/screens/verification_screen.dart';
+import '../services/tailor_service.dart';
 
 class TailorProfileManageScreen extends StatefulWidget {
   const TailorProfileManageScreen({super.key});
@@ -21,16 +21,48 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  final _nameCtrl = TextEditingController(text: "Sana's Couture");
-  final _phoneCtrl = TextEditingController(text: '0302-3456789');
-  final _cityCtrl = TextEditingController(text: 'Lahore');
-  final _expCtrl = TextEditingController(text: '8 years');
-  final _bioCtrl = TextEditingController(
-      text: 'Expert in bridal and formal wear with 8+ years of experience.');
+  // Filled from the API when the screen opens.
+  final _nameCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _expCtrl = TextEditingController();
+  final _bioCtrl = TextEditingController();
 
   bool _saving = false;
 
-  final List<GarmentPricing> _pricing = List.from(MockData.garments);
+  // The tailor's own price list (GET /api/tailors/:id/garments).
+  final List<GarmentPricing> _pricing = [];
+
+  String get _me => AuthService().currentUser?.id ?? '';
+
+  Future<void> _loadProfile() async {
+    final results = await Future.wait([
+      TailorService().getMyProfile(),
+      TailorService().getGarments(_me),
+    ]);
+    if (!mounted) return;
+    final profile = results[0] as TailorModel?;
+    final garments = results[1] as List<GarmentPricing>;
+    setState(() {
+      _nameCtrl.text = profile?.name ?? '';
+      _cityCtrl.text = profile?.city ?? '';
+      _bioCtrl.text = profile?.bio ?? '';
+      _expCtrl.text = profile == null || profile.experienceYears == 0 ? '' : '${profile.experienceYears}';
+      _phoneCtrl.text = AuthService().currentUser?.phone ?? '';
+      _pricing
+        ..clear()
+        ..addAll(garments);
+    });
+  }
+
+  void _showMessage(String text, {bool ok = true}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(text, style: GoogleFonts.poppins()),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+      ),
+    );
+  }
 
   // A getter, so the colours follow the theme when it changes on this screen.
   List<Color> get _portfolioColors => [
@@ -48,6 +80,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _loadProfile();
   }
 
   @override
@@ -61,18 +94,21 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     super.dispose();
   }
 
+  // PUT /api/tailors/:id. The phone number is part of the account.
   Future<void> _handleSave() async {
+    final years = RegExp(r'\d+').firstMatch(_expCtrl.text)?.group(0);
     setState(() => _saving = true);
-    await Future.delayed(const Duration(milliseconds: 600));
-    if (mounted) {
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Profile updated!', style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    }
+    final updated = await TailorService().updateProfile(
+      tailorId: _me,
+      name: _nameCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
+      city: _cityCtrl.text.trim(),
+      bio: _bioCtrl.text.trim(),
+      experienceYears: years == null ? null : int.parse(years),
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    _showMessage(updated != null ? 'Profile updated!' : (TailorService().lastError ?? 'Could not save the profile'), ok: updated != null);
   }
 
   // Adds a garment, or edits the one at [index]. A name and a price above zero
@@ -130,19 +166,13 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                   return;
                 }
                 final time = timeCtrl.text.trim();
-                final garment = GarmentPricing(
-                  garment: name,
-                  price: price,
-                  estimatedTime: time.isEmpty ? (item?.estimatedTime ?? '') : time,
-                );
-                setState(() {
-                  if (index == null) {
-                    _pricing.add(garment);
-                  } else {
-                    _pricing[index] = garment;
-                  }
-                });
                 Navigator.pop(ctx);
+                _saveGarment(
+                  index: index,
+                  name: name,
+                  price: price,
+                  time: time.isEmpty ? (item?.estimatedTime ?? '') : time,
+                );
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -158,6 +188,38 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
         ),
       ),
     );
+  }
+
+  // POST or PUT /api/tailors/:id/garments. The estimated time is required.
+  Future<void> _saveGarment({int? index, required String name, required double price, required String time}) async {
+    final saved = index == null
+        ? await TailorService().addGarment(tailorId: _me, garment: name, price: price, estimatedTime: time)
+        : await TailorService().updateGarment(
+            tailorId: _me, garmentId: _pricing[index].id, garment: name, price: price, estimatedTime: time,
+          );
+    if (!mounted) return;
+    if (saved == null) {
+      _showMessage(TailorService().lastError ?? 'Could not save the garment', ok: false);
+      return;
+    }
+    setState(() {
+      if (index == null) {
+        _pricing.add(saved);
+      } else {
+        _pricing[index] = saved;
+      }
+    });
+  }
+
+  // DELETE /api/tailors/:id/garments/:garmentId
+  Future<void> _deleteGarment(int index) async {
+    final ok = await TailorService().removeGarment(_me, _pricing[index].id);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _pricing.removeAt(index));
+    } else {
+      _showMessage(TailorService().lastError ?? 'Could not delete the garment', ok: false);
+    }
   }
 
   // Deleting a garment removes it from the price list customers see, so ask first.
@@ -181,7 +243,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
           TextButton(
             onPressed: () {
               Navigator.pop(ctx);
-              setState(() => _pricing.removeAt(index));
+              _deleteGarment(index);
             },
             child: Text('Delete',
                 style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600)),

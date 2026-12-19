@@ -1,39 +1,43 @@
 // ─── Notification Service ─────────────────────────────────────────────────────
-// Shared by the customer and tailor apps. Uses mock data for now.
-// The real API reads the user from the token, so no user id is passed.
+// The signed-in user's notifications (docs/API.md 3.14). Shared by the
+// customer and tailor apps. The API reads the user from the sign-in token.
 
 import '../models/app_models.dart';
-import '../data/mock_data.dart';
+import 'api_client.dart';
 
 class NotificationService {
   static final NotificationService _instance = NotificationService._();
   factory NotificationService() => _instance;
   NotificationService._();
 
-  // TODO: GET /api/notifications
+  final ApiClient _api = ApiClient();
+
+  // GET /api/notifications, newest first.
   Future<List<NotificationModel>> getNotifications() async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List<NotificationModel>.from(MockData.notifications);
+    try {
+      return (await _api.getList('/notifications')).map(NotificationModel.fromJson).toList();
+    } on ApiException {
+      return const <NotificationModel>[];
+    }
   }
 
-  // TODO: PUT /api/notifications/:id/read
+  // PUT /api/notifications/:id/read
   Future<bool> markRead(String id) async {
-    await Future.delayed(const Duration(milliseconds: 200));
-    final idx = MockData.notifications.indexWhere((n) => n.id == id);
-    if (idx == -1) return false;
-    MockData.notifications[idx] = _asRead(MockData.notifications[idx]);
-    return true;
+    try {
+      await _api.put('/notifications/$id/read');
+      return true;
+    } on ApiException {
+      return false;
+    }
   }
 
-  // TODO: PUT /api/notifications/read-all
+  // PUT /api/notifications/read-all
   Future<bool> markAllRead() async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    MockData.notifications = MockData.notifications.map(_asRead).toList();
-    return true;
+    try {
+      await _api.put('/notifications/read-all');
+      return true;
+    } on ApiException {
+      return false;
+    }
   }
-
-  NotificationModel _asRead(NotificationModel n) => NotificationModel(
-    id: n.id, title: n.title, body: n.body,
-    type: n.type, isRead: true, createdAt: n.createdAt,
-  );
 }

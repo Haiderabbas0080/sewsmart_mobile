@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../../core/utils/validators.dart';
@@ -23,9 +22,11 @@ class PlaceOrderScreen extends StatefulWidget {
 
 class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   int _currentStep = 1;
-  late GarmentPricing? _selectedGarment =
-      _garments.where((g) => g.garment == widget.initialGarment).firstOrNull;
-  final List<GarmentPricing> _garments = MockData.garments;
+  GarmentPricing? _selectedGarment;
+  // The tailor's own price list (decision 9). The server prices the order
+  // from it.
+  List<GarmentPricing> _garments = const [];
+  bool _loadingGarments = true;
 
   // Step 2 – measurements
   final _chestCtrl = TextEditingController();
@@ -48,6 +49,25 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
 
   double get _discount => (_selectedGarment?.price ?? 0) * _discountRate;
   double get _total => (_selectedGarment?.price ?? 0) - _discount;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadGarments();
+  }
+
+  Future<void> _loadGarments() async {
+    final garments = await CustomerService().getTailorGarments(widget.tailor.id);
+    if (!mounted) return;
+    setState(() {
+      _garments = garments;
+      _loadingGarments = false;
+      _selectedGarment = garments.where((g) => g.garment == widget.initialGarment).firstOrNull;
+      if (garments.isEmpty) {
+        _errorMsg = CustomerService().lastError ?? '${widget.tailor.name} has no price list yet';
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -83,18 +103,26 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     }
   }
 
-  void _applyCoupon() {
-    final code = _couponCtrl.text.trim().toUpperCase();
-    if (code == 'EID20') {
-      setState(() { _couponApplied = true; _discountRate = 0.2; });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('20% discount applied!', style: GoogleFonts.poppins(fontSize: 12)), backgroundColor: AppColors.success),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Invalid coupon code', style: GoogleFonts.poppins(fontSize: 12)), backgroundColor: AppColors.error),
-      );
-    }
+  // POST /api/coupons/validate. The server checks the code again when the
+  // order is placed.
+  Future<void> _applyCoupon() async {
+    final code = _couponCtrl.text.trim();
+    final garment = _selectedGarment;
+    if (code.isEmpty || garment == null) return;
+    final result = await CustomerService().validateCoupon(
+      code: code, amount: garment.price, tailorId: widget.tailor.id,
+    );
+    if (!mounted) return;
+    setState(() {
+      _couponApplied = result.valid;
+      _discountRate = result.valid ? result.discountPercent / 100 : 0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message, style: GoogleFonts.poppins(fontSize: 12)),
+        backgroundColor: result.valid ? AppColors.success : AppColors.error,
+      ),
+    );
   }
 
   Future<void> _proceedToPayment() async {
@@ -110,6 +138,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
           'L:${_lengthCtrl.text.trim()} S:${_shoulderCtrl.text.trim()}',
       hasDesignRef: _hasDesignRef,
       notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
+      couponCode: _couponApplied ? _couponCtrl.text.trim() : null,
     );
     if (!mounted) return;
     setState(() => _loading = false);
@@ -118,10 +147,10 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
       AppRefresh.ordersChanged();
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => PaymentScreen(amount: _total, orderId: order.id, tailorId: widget.tailor.id)),
+        MaterialPageRoute(builder: (_) => PaymentScreen(amount: order.amount, orderId: order.id, tailorId: widget.tailor.id)),
       );
     } else {
-      setState(() => _errorMsg = 'Failed to place order. Try again.');
+      setState(() => _errorMsg = CustomerService().lastError ?? 'Failed to place order. Try again.');
     }
   }
 
@@ -226,6 +255,11 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
         const SizedBox(height: 4),
         Text('Choose the garment type to stitch', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(height: 16),
+        if (_loadingGarments)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+          ),
         ..._garments.map((g) {
           final selected = _selectedGarment?.garment == g.garment;
           return GestureDetector(

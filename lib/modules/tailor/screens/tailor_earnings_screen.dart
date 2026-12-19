@@ -4,7 +4,8 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
+import '../../../core/services/payout_service.dart';
+import '../../../core/services/auth_service.dart';
 import '../services/tailor_service.dart';
 
 class TailorEarningsScreen extends StatefulWidget {
@@ -27,8 +28,8 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   }
 
   Future<void> _loadData() async {
-    final earnings = await TailorService().getEarnings('T001');
-    final orders = await TailorService().getOrders('T001');
+    final earnings = await TailorService().getEarnings(AuthService().currentUser?.id ?? '');
+    final orders = await TailorService().getOrders(AuthService().currentUser?.id ?? '');
     if (mounted) {
       setState(() {
         _earnings = earnings;
@@ -38,18 +39,25 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
     }
   }
 
+  // POST /api/withdrawals: the whole available balance, paid to the default
+  // payout account on the next Monday.
   Future<void> _handleWithdraw() async {
     setState(() => _withdrawing = true);
-    await Future.delayed(const Duration(seconds: 1));
-    if (mounted) {
-      setState(() => _withdrawing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Withdrawal request submitted!', style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.success,
+    final withdrawal = await PayoutService().requestWithdrawal();
+    if (!mounted) return;
+    setState(() => _withdrawing = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          withdrawal != null
+              ? 'Withdrawal of Rs ${withdrawal.amount.toInt()} requested. It is paid on Monday.'
+              : (PayoutService().lastError ?? 'Could not request the withdrawal'),
+          style: GoogleFonts.poppins(),
         ),
-      );
-    }
+        backgroundColor: withdrawal != null ? AppColors.success : AppColors.error,
+      ),
+    );
+    if (withdrawal != null) _loadData();
   }
 
   @override
@@ -192,10 +200,12 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   }
 
   Widget _buildBarChart() {
-    final monthly = MockData.monthlyEarnings;
-    final maxAmt = monthly
-        .map((m) => m['amount'] as double)
-        .reduce((a, b) => a > b ? a : b);
+    final monthly = ((_earnings?['monthly'] as List?) ?? const [])
+        .cast<Map<String, dynamic>>();
+    final amounts = monthly.map((m) => m['amount'] as double);
+    final highest = amounts.isEmpty ? 0.0 : amounts.reduce((a, b) => a > b ? a : b);
+    // A chart with no earnings yet still needs a height.
+    final maxAmt = highest > 0 ? highest : 1000.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

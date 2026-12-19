@@ -1,85 +1,81 @@
 // ─── Payout Service ───────────────────────────────────────────────────────────
-// Payout accounts and withdrawals for tailors. Uses mock data for now.
-// The real API reads the user from the token, so no user id is passed.
+// Payout accounts and withdrawals for tailors (docs/API.md 3.12). The API
+// reads the user from the sign-in token. lastError holds the server's message
+// of the last call that failed.
 
 import '../models/app_models.dart';
-import '../data/mock_data.dart';
+import 'api_client.dart';
 
 class PayoutService {
   static final PayoutService _instance = PayoutService._();
   factory PayoutService() => _instance;
   PayoutService._();
 
+  final ApiClient _api = ApiClient();
+
   // The app states a minimum payout of Rs 500.
   static const double minimumWithdrawal = 500;
 
-  // ── Payout accounts ─────────────────────────────────────────────────────────
-  // TODO: GET /api/payout-accounts
-  Future<List<PayoutAccount>> getPayoutAccounts() async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List<PayoutAccount>.from(MockData.payoutAccounts);
+  String? lastError;
+
+  Future<T> _try<T>(Future<T> Function() call, T fallback) async {
+    lastError = null;
+    try {
+      return await call();
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return fallback;
+    }
   }
 
-  // TODO: POST /api/payout-accounts
-  // type is jazzCash, easyPaisa or bank. bankName and iban apply to bank only.
+  // ── Payout accounts ─────────────────────────────────────────────────────────
+  // GET /api/payout-accounts, the default first.
+  Future<List<PayoutAccount>> getPayoutAccounts() => _try(
+        () async => (await _api.getList('/payout-accounts')).map(PayoutAccount.fromJson).toList(),
+        const <PayoutAccount>[],
+      );
+
+  // POST /api/payout-accounts. type is jazzCash, easyPaisa or bank. bankName
+  // and iban apply to bank only.
   Future<PayoutAccount?> addPayoutAccount({
     required String type, required String accountNumber,
     required String accountName, String? bankName, String? iban,
-  }) async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    final account = PayoutAccount(
-      id: 'PA${DateTime.now().millisecondsSinceEpoch}',
-      type: type,
-      accountNumber: accountNumber,
-      accountName: accountName,
-      bankName: bankName,
-      iban: iban,
-      isDefault: MockData.payoutAccounts.isEmpty,
-    );
-    MockData.payoutAccounts.add(account);
-    return account;
-  }
+  }) => _try(
+        () async => PayoutAccount.fromJson(ApiClient.asMap(await _api.post('/payout-accounts', {
+          'type': type,
+          'account_number': accountNumber,
+          'account_name': accountName,
+          if (type == 'bank' && bankName != null) 'bank_name': bankName,
+          if (type == 'bank' && iban != null && iban.trim().isNotEmpty) 'iban': iban,
+        }))),
+        null,
+      );
 
-  // TODO: PUT /api/payout-accounts/:id/default
-  Future<bool> setDefaultPayoutAccount(String id) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    if (!MockData.payoutAccounts.any((a) => a.id == id)) return false;
-    MockData.payoutAccounts = MockData.payoutAccounts
-        .map((a) => a.copyWith(isDefault: a.id == id))
-        .toList();
-    return true;
-  }
+  // PUT /api/payout-accounts/:id/default
+  Future<bool> setDefaultPayoutAccount(String id) => _try(() async {
+        await _api.put('/payout-accounts/$id/default');
+        return true;
+      }, false);
 
-  // TODO: DELETE /api/payout-accounts/:id
-  // The default account cannot be removed.
-  Future<bool> removePayoutAccount(String id) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    final idx = MockData.payoutAccounts.indexWhere((a) => a.id == id);
-    if (idx == -1 || MockData.payoutAccounts[idx].isDefault) return false;
-    MockData.payoutAccounts.removeAt(idx);
-    return true;
-  }
+  // DELETE /api/payout-accounts/:id. The default cannot go while others remain.
+  Future<bool> removePayoutAccount(String id) => _try(() async {
+        await _api.delete('/payout-accounts/$id');
+        return true;
+      }, false);
 
   // ── Withdrawals ─────────────────────────────────────────────────────────────
-  // TODO: GET /api/withdrawals
-  Future<List<WithdrawalModel>> getWithdrawals() async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return List<WithdrawalModel>.from(MockData.withdrawals);
-  }
+  // GET /api/withdrawals, newest first.
+  Future<List<WithdrawalModel>> getWithdrawals() => _try(
+        () async => (await _api.getList('/withdrawals')).map(WithdrawalModel.fromJson).toList(),
+        const <WithdrawalModel>[],
+      );
 
-  // TODO: POST /api/withdrawals
-  // Leave amount out to withdraw the whole available balance.
-  Future<WithdrawalModel?> requestWithdrawal({double? amount}) async {
-    await Future.delayed(const Duration(seconds: 1));
-    final value = amount ?? MockData.availableBalance;
-    if (value < minimumWithdrawal || MockData.payoutAccounts.isEmpty) return null;
-    final withdrawal = WithdrawalModel(
-      id: 'WD${DateTime.now().millisecondsSinceEpoch}',
-      amount: value,
-      status: 'pending',
-      requestedAt: DateTime.now(),
-    );
-    MockData.withdrawals.insert(0, withdrawal);
-    return withdrawal;
-  }
+  // POST /api/withdrawals. Leave amount out to withdraw the whole available
+  // balance. Paid to the default payout account on the next Monday.
+  Future<WithdrawalModel?> requestWithdrawal({double? amount}) => _try(
+        () async => WithdrawalModel.fromJson(ApiClient.asMap(await _api.post('/withdrawals', {
+          'amount': ?amount,
+        }))),
+        null,
+      );
 }

@@ -768,6 +768,7 @@ AdminBadge statusBadge(String status) {
     case 'rejected':
     case 'cancelled':
     case 'refunded':
+    case 'failed':
       return AdminBadge.error(status);
     case 'pending':
     case 'open':

@@ -42,11 +42,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (mounted) _loadDispute();
   }
 
+  // The tailor delivers the order, so Delivered is the last step here. The
+  // customer then confirms receiving it, which completes the order.
   final List<OrderStatus> _statusChips = [
     OrderStatus.accepted,
     OrderStatus.inProgress,
     OrderStatus.qualityCheck,
     OrderStatus.readyForDelivery,
+    OrderStatus.delivered,
   ];
 
   @override
@@ -66,6 +69,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         return AppColors.secondary;
       case OrderStatus.readyForDelivery:
         return AppColors.teal;
+      case OrderStatus.delivered:
+        return AppColors.success;
       default:
         return AppColors.textMuted;
     }
@@ -81,6 +86,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         return 'Quality Check';
       case OrderStatus.readyForDelivery:
         return 'Ready';
+      case OrderStatus.delivered:
+        return 'Delivered';
       default:
         return s.name;
     }
@@ -91,18 +98,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       _showDeliveryRequestDialog();
       return;
     }
+    final previous = _selectedStatus;
     setState(() {
       _selectedStatus = status;
       _updatingStatus = true;
     });
-    await TailorService().updateOrderStatus(widget.order.id, status);
-    AppRefresh.ordersChanged();
+    final ok = await TailorService().updateOrderStatus(widget.order.id, status);
+    if (ok) AppRefresh.ordersChanged();
     if (mounted) {
-      setState(() => _updatingStatus = false);
+      setState(() {
+        _updatingStatus = false;
+        if (!ok) _selectedStatus = previous;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Status updated to ${_statusLabel(status)}', style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.teal,
+          content: Text(
+            ok ? 'Status updated to ${_statusLabel(status)}' : (TailorService().lastError ?? 'Could not update the status'),
+            style: GoogleFonts.poppins(),
+          ),
+          backgroundColor: ok ? AppColors.teal : AppColors.error,
         ),
       );
     }
@@ -130,18 +144,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           GestureDetector(
             onTap: () async {
               Navigator.pop(ctx);
+              final previous = _selectedStatus;
               setState(() {
                 _selectedStatus = OrderStatus.readyForDelivery;
                 _sendingRequest = true;
               });
-              await TailorService().sendDeliveryRequest(widget.order.id);
-              AppRefresh.ordersChanged();
+              final ok = await TailorService().sendDeliveryRequest(widget.order.id);
+              if (ok) AppRefresh.ordersChanged();
               if (mounted) {
-                setState(() => _sendingRequest = false);
+                setState(() {
+                  _sendingRequest = false;
+                  if (!ok) _selectedStatus = previous;
+                });
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text('Delivery request sent!', style: GoogleFonts.poppins()),
-                    backgroundColor: AppColors.success,
+                    content: Text(
+                      ok ? 'Delivery request sent!' : (TailorService().lastError ?? 'Could not send the request'),
+                      style: GoogleFonts.poppins(),
+                    ),
+                    backgroundColor: ok ? AppColors.success : AppColors.error,
                   ),
                 );
               }
@@ -419,7 +440,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final status = _selectedStatus ?? widget.order.status;
       final note = status == OrderStatus.pending
           ? 'Accept this order on the Orders screen before updating its status.'
-          // The other statuses here are rejected, cancelled, delivered and completed.
+          // The other statuses here are rejected, cancelled and completed.
           : 'This order is ${status.name}. Its status can no longer be changed.';
       return GlassCard(
         child: Row(
@@ -463,7 +484,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           children: _statusChips.map((status) {
             final isSelected = _selectedStatus == status;
             final color = _statusColor(status);
-            final canPick = !busy && _statusChips.indexOf(status) > current;
+            // Delivered only follows Ready, as the API allows.
+            final canPick = !busy &&
+                _statusChips.indexOf(status) > current &&
+                (status != OrderStatus.delivered || _status == OrderStatus.readyForDelivery);
             return GestureDetector(
               onTap: canPick ? () => _updateStatus(status) : null,
               child: AnimatedOpacity(

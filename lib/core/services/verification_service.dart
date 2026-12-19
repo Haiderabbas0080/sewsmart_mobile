@@ -1,48 +1,39 @@
 // ─── Verification Service ─────────────────────────────────────────────────────
-// Tailors send their documents here, and the admin approves or
-// rejects them on the Verifications screen. Uses mock data for now.
-// The real API reads the user from the token, so no user id is passed.
+// Tailors send their documents here, and the admin approves or rejects them on
+// the Verifications screen (docs/API.md 3.22). The API reads the user from the
+// sign-in token. lastError holds the message of the last call that failed.
 
 import '../models/app_models.dart';
-import '../data/mock_data.dart';
-import 'auth_service.dart';
+import 'api_client.dart';
 
 class VerificationService {
   static final VerificationService _instance = VerificationService._();
   factory VerificationService() => _instance;
   VerificationService._();
 
-  // TODO: GET /api/verifications/me
-  // The latest request of the signed-in tailor, or null when they have
-  // not sent one yet (the API answers 404).
+  final ApiClient _api = ApiClient();
+
+  String? lastError;
+
+  // GET /api/verifications/me. The latest request of the signed-in tailor, or
+  // null when they have not sent one yet (the API answers 404).
   Future<VerificationRequest?> getMyVerification() async {
-    await Future.delayed(const Duration(milliseconds: 400));
-    final user = AuthService().currentUser;
-    if (user == null) return null;
-    return MockData.verifications[user.id];
+    lastError = null;
+    try {
+      return VerificationRequest.fromJson(ApiClient.asMap(await _api.get('/verifications/me')));
+    } on ApiException catch (e) {
+      if (!e.notFound) lastError = e.message;
+      return null;
+    }
   }
 
-  // TODO: POST /api/verifications
-  // Sent as multipart form data: cnic_number plus one file per document.
-  // documents maps a type (cnicFront, cnicBack, businessProof or
-  // drivingLicence) to the local file picked by the user.
+  // POST /api/verifications takes cnic_number plus one file per document as
+  // multipart form data. The app has no file picker yet, so there are no
+  // files to send.
   Future<VerificationRequest?> submitVerification({
     required String cnicNumber, required Map<String, String> documents,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 900));
-    final user = AuthService().currentUser;
-    if (user == null || documents.isEmpty) return null;
-    final request = VerificationRequest(
-      id: 'VR${DateTime.now().millisecondsSinceEpoch}',
-      status: 'pending',
-      cnicNumber: cnicNumber.trim(),
-      documents: [
-        for (final entry in documents.entries)
-          VerificationDocument(type: entry.key, url: entry.value),
-      ],
-      submittedAt: DateTime.now(),
-    );
-    MockData.verifications[user.id] = request;
-    return request;
+    lastError = 'Sending documents needs the file picker, which the app does not have yet.';
+    return null;
   }
 }

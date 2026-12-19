@@ -118,7 +118,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
       }
     });
     _showMessage(
-      request != null ? 'Documents sent. The admin will review them soon.' : 'Could not send the documents. Try again.',
+      request != null
+          ? 'Documents sent. The admin will review them soon.'
+          : (VerificationService().lastError ?? 'Could not send the documents. Try again.'),
       request != null ? AppColors.success : AppColors.error,
     );
   }

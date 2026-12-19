@@ -1,9 +1,10 @@
 // ─── Auth Service ─────────────────────────────────────────────────────────────
-// Currently uses mock data. Replace _mockLogin() with real API calls.
-// All methods return Future<T> — API-ready signature.
+// Sign-up, sign-in and the signed-in user's profile, through the SewSmart API
+// (docs/API.md 3.3). The token is saved on the device, so the app opens
+// signed in next time (restoreSession).
 
 import '../models/app_models.dart';
-import '../data/mock_data.dart';
+import 'api_client.dart';
 
 class AuthResult {
   final bool success;
@@ -19,97 +20,152 @@ class AuthService {
   factory AuthService() => _instance;
   AuthService._();
 
+  final ApiClient _api = ApiClient();
+
   UserModel? _currentUser;
   UserModel? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
 
-  // ── Login ──────────────────────────────────────────────────────────────────
-  // TODO: Replace with: POST /api/auth/login
-  Future<AuthResult> login(String email, String password) async {
-    await Future.delayed(const Duration(milliseconds: 800)); // simulate network
-    final user = MockData.users.where((u) => u.email == email).firstOrNull;
-    if (user != null) {
-      _currentUser = user;
-      return AuthResult(success: true, token: 'mock_token_${user.id}', user: user);
+  // ── Session ────────────────────────────────────────────────────────────────
+  // Signs in again with the saved token. Returns the user, or null when there
+  // is no token, it stopped working, or the server cannot be reached.
+  Future<UserModel?> restoreSession() async {
+    final token = await _api.loadToken();
+    if (token == null) return null;
+    try {
+      _currentUser = UserModel.fromJson(ApiClient.asMap(await _api.get('/users/me')));
+      return _currentUser;
+    } on ApiException catch (e) {
+      if (e.status == 401 || e.status == 403) await _api.setToken(null);
+      return null;
     }
-    return const AuthResult(success: false, error: 'Invalid email or password');
+  }
+
+  Future<AuthResult> _signedIn(dynamic data) async {
+    final body = ApiClient.asMap(data);
+    final token = body['token'] as String;
+    await _api.setToken(token);
+    _currentUser = UserModel.fromJson(ApiClient.asMap(body['user']));
+    return AuthResult(success: true, token: token, user: _currentUser);
+  }
+
+  // ── Login ──────────────────────────────────────────────────────────────────
+  // POST /api/auth/login
+  Future<AuthResult> login(String email, String password) async {
+    try {
+      return await _signedIn(await _api.post('/auth/login', {'email': email, 'password': password}));
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
   }
 
   // ── Register ───────────────────────────────────────────────────────────────
-  // TODO: Replace with: POST /api/auth/register
+  // POST /api/auth/register. A customer confirms the phone with the OTP first.
   Future<AuthResult> register({
     required String name, required String email, required String phone,
     required String password, required UserRole role, String? city,
+    int? experienceYears, List<String>? specialties,
   }) async {
-    await Future.delayed(const Duration(milliseconds: 1000));
-    final newUser = UserModel(
-      id: 'NEW${DateTime.now().millisecondsSinceEpoch}',
-      name: name, email: email, phone: phone, role: role,
-      isVerified: role == UserRole.customer, // customers auto-verified via OTP
-      city: city, createdAt: DateTime.now(),
-    );
-    _currentUser = newUser;
-    return AuthResult(success: true, token: 'mock_token_new', user: newUser);
+    try {
+      return await _signedIn(await _api.post('/auth/register', {
+        'role': role.name,
+        'name': name,
+        'email': email,
+        'phone': phone,
+        'password': password,
+        if (city != null && city.isNotEmpty) 'city': city,
+        if (role == UserRole.tailor && experienceYears != null) 'experience_years': experienceYears,
+        if (role == UserRole.tailor && specialties != null && specialties.isNotEmpty) 'specialties': specialties,
+      }));
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
   }
 
   // ── OTP ────────────────────────────────────────────────────────────────────
-  // TODO: Replace with: POST /api/auth/send-otp & POST /api/auth/verify-otp
+  // POST /api/auth/send-otp and POST /api/auth/verify-otp. Until SMS is set up,
+  // the code is printed in the window where the API runs.
   Future<bool> sendOtp(String phone) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return true; // always succeeds in mock
+    try {
+      await _api.post('/auth/send-otp', {'phone': phone});
+      return true;
+    } on ApiException {
+      return false;
+    }
   }
 
   Future<bool> verifyOtp(String phone, String otp) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return otp == '1234'; // mock OTP
+    try {
+      await _api.post('/auth/verify-otp', {'phone': phone, 'otp': otp});
+      return true;
+    } on ApiException {
+      return false;
+    }
   }
 
   // ── Forgot Password ────────────────────────────────────────────────────────
-  // TODO: Replace with: POST /api/auth/forgot-password
+  // POST /api/auth/forgot-password. The API always says yes, so the screen
+  // does not show which emails have an account.
   Future<bool> forgotPassword(String email) async {
-    await Future.delayed(const Duration(milliseconds: 800));
-    return MockData.users.any((u) => u.email == email);
+    try {
+      await _api.post('/auth/forgot-password', {'email': email});
+      return true;
+    } on ApiException {
+      return false;
+    }
   }
 
   // ── Reset Password ─────────────────────────────────────────────────────────
-  // TODO: Replace with: POST /api/auth/reset-password
-  // token is the code from the reset email, typed on ResetPasswordScreen, or
-  // the token from the email's link.
+  // POST /api/auth/reset-password. token is the code from the reset email.
   Future<bool> resetPassword(String token, String newPassword) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    return token.isNotEmpty && newPassword.length >= 4;
+    try {
+      await _api.post('/auth/reset-password', {'token': token, 'new_password': newPassword});
+      return true;
+    } on ApiException {
+      return false;
+    }
   }
 
   // ── Profile ────────────────────────────────────────────────────────────────
-  // TODO: Replace with: GET /api/users/me
+  // GET /api/users/me
   Future<UserModel?> getProfile() async {
-    await Future.delayed(const Duration(milliseconds: 300));
+    try {
+      _currentUser = UserModel.fromJson(ApiClient.asMap(await _api.get('/users/me')));
+    } on ApiException {
+      // Keep the user we have.
+    }
     return _currentUser;
   }
 
-  // TODO: Replace with: PUT /api/users/me
+  // PUT /api/users/me
   Future<AuthResult> updateProfile({String? name, String? phone, String? city}) async {
-    await Future.delayed(const Duration(milliseconds: 600));
-    final user = _currentUser;
-    if (user == null) return const AuthResult(success: false, error: 'Not signed in');
+    if (_currentUser == null) return const AuthResult(success: false, error: 'Not signed in');
     final newName = name?.trim();
     if (newName != null && newName.isEmpty) {
       return const AuthResult(success: false, error: 'Name cannot be empty');
     }
-    final updated = UserModel(
-      id: user.id, name: newName ?? user.name, email: user.email,
-      phone: phone?.trim() ?? user.phone, role: user.role, isVerified: user.isVerified,
-      avatar: user.avatar, city: city?.trim() ?? user.city, createdAt: user.createdAt,
-    );
-    final idx = MockData.users.indexWhere((u) => u.id == user.id);
-    if (idx != -1) MockData.users[idx] = updated;
-    _currentUser = updated;
-    return AuthResult(success: true, user: updated);
+    try {
+      final data = await _api.put('/users/me', {
+        'name': ?newName,
+        if (phone != null) 'phone': phone.trim(),
+        if (city != null) 'city': city.trim(),
+      });
+      _currentUser = UserModel.fromJson(ApiClient.asMap(data));
+      return AuthResult(success: true, user: _currentUser);
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
   }
 
   // ── Logout ─────────────────────────────────────────────────────────────────
-  // TODO: Replace with: POST /api/auth/logout
+  // POST /api/auth/logout, then forget the token on this device.
   Future<void> logout() async {
+    try {
+      if (_api.hasToken) await _api.post('/auth/logout');
+    } on ApiException {
+      // Signed out on this device anyway.
+    }
+    await _api.setToken(null);
     _currentUser = null;
   }
 }

@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/utils/app_refresh.dart';
+import '../../../core/services/auth_service.dart';
 import '../services/tailor_service.dart';
 import 'order_detail_screen.dart';
 
@@ -38,7 +39,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
   }
 
   Future<void> _loadOrders() async {
-    final orders = await TailorService().getOrders('T001');
+    final orders = await TailorService().getOrders(AuthService().currentUser?.id ?? '');
     if (mounted) {
       setState(() {
         _orders = orders;
@@ -69,16 +70,17 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
     final ok = await TailorService().acceptOrder(order.id);
     if (mounted) {
       setState(() => _actionLoading['accept_${order.id}'] = false);
-      if (ok) {
-        AppRefresh.ordersChanged();
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Order accepted!', style: GoogleFonts.poppins()),
-              backgroundColor: AppColors.success,
+      if (ok) AppRefresh.ordersChanged();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              ok ? 'Order accepted!' : (TailorService().lastError ?? 'Could not accept the order'),
+              style: GoogleFonts.poppins(),
             ),
-          );
-        }
+            backgroundColor: ok ? AppColors.success : AppColors.error,
+          ),
+        );
       }
     }
   }
@@ -111,18 +113,19 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
     );
     if (confirmed != true || !mounted) return;
     setState(() => _actionLoading['reject_${order.id}'] = true);
-    await TailorService().rejectOrder(order.id);
+    final ok = await TailorService().rejectOrder(order.id);
     if (mounted) {
       setState(() => _actionLoading['reject_${order.id}'] = false);
-      AppRefresh.ordersChanged();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Order rejected', style: GoogleFonts.poppins()),
-            backgroundColor: AppColors.error,
+      if (ok) AppRefresh.ordersChanged();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ok ? 'Order rejected' : (TailorService().lastError ?? 'Could not reject the order'),
+            style: GoogleFonts.poppins(),
           ),
-        );
-      }
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 

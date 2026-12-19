@@ -64,22 +64,15 @@ class _ContentScreenState extends State<ContentScreen>
 
   Future<void> _removeDesign(String id) async {
     final removed = await _service.removeDesign(id);
-    if (!mounted) return;
-    if (!removed) {
-      _showMessage('Could not remove the design.', AdminColors.error);
-      return;
-    }
+    // A failure shows the server's message instead.
+    if (!mounted || !removed) return;
     setState(() => _designs.removeWhere((d) => d.id == id));
     _showMessage('Design removed.', AdminColors.error);
   }
 
   Future<void> _removeReview(String id) async {
     final removed = await _service.removeReview(id);
-    if (!mounted) return;
-    if (!removed) {
-      _showMessage('Could not remove the review.', AdminColors.error);
-      return;
-    }
+    if (!mounted || !removed) return;
     setState(() => _reviews.removeWhere((r) => r.id == id));
     _showMessage('Review removed.', AdminColors.error);
   }
@@ -129,12 +122,8 @@ class _ContentScreenState extends State<ContentScreen>
                   final resolved = await _service.resolveFlaggedContent(item.id, _action);
                   // Removing content can change the other two lists as well.
                   await _load();
-                  if (!mounted) return;
-                  if (resolved) {
-                    _showMessage('Action applied: $_action', AdminColors.success);
-                  } else {
-                    _showMessage('Could not apply the action.', AdminColors.error);
-                  }
+                  if (!mounted || !resolved) return;
+                  _showMessage('Action applied: $_action', AdminColors.success);
                 },
               ),
             ],
