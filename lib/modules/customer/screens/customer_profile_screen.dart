@@ -4,7 +4,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../auth/screens/login_screen.dart';
 import '../services/customer_service.dart';
@@ -24,13 +23,16 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   bool _notifications = true;
   bool _signingOut = false;
   int _savedCount = 0;
+  int _totalOrders = 0;
+  int _reviewCount = 0;
 
   @override
   void initState() {
     super.initState();
     _loadSavedCount();
+    _loadCounts();
     // The order count changes when an order is placed.
-    AppRefresh.orders.addListener(_refresh);
+    AppRefresh.orders.addListener(_loadCounts);
     // The saved count changes when a design is saved or removed anywhere.
     AppRefresh.wishlist.addListener(_loadSavedCount);
   }
@@ -44,21 +46,30 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => const SavedDesignsScreen()));
   }
 
+  // The customer's orders, and their reviews, found in the reviews of the
+  // tailors they ordered from.
+  Future<void> _loadCounts() async {
+    final user = _user;
+    if (user == null) return;
+    final orders = await CustomerService().getMyOrders(user.id);
+    final tailorIds = orders.map((o) => o.tailorId).toSet();
+    final reviews = await Future.wait(tailorIds.map(CustomerService().getTailorReviews));
+    if (!mounted) return;
+    setState(() {
+      _totalOrders = orders.length;
+      _reviewCount = reviews.expand((list) => list).where((r) => r.customerId == user.id).length;
+    });
+  }
+
   @override
   void dispose() {
-    AppRefresh.orders.removeListener(_refresh);
+    AppRefresh.orders.removeListener(_loadCounts);
     AppRefresh.wishlist.removeListener(_loadSavedCount);
     super.dispose();
   }
 
-  void _refresh() {
-    if (mounted) setState(() {});
-  }
-
   UserModel? get _user => AuthService().currentUser;
 
-  int get _totalOrders => MockData.orders.where((o) => o.customerId == _user?.id).length;
-  int get _reviewCount => MockData.reviews.where((r) => r.customerId == _user?.id).length;
 
   Future<void> _signOut() async {
     setState(() => _signingOut = true);

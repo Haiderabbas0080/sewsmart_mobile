@@ -5,9 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
 import '../services/customer_service.dart';
-import '../../../core/services/auth_service.dart';
 import 'tailor_profile_screen.dart';
 
 class BrowseTailorsScreen extends StatefulWidget {
@@ -25,6 +23,8 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
   List<TailorModel> _allTailors = [];
   List<TailorModel> _filtered = [];
   bool _loading = true;
+  // The admin's categories, loaded from the API, after an "All" chip.
+  List<String> _categories = const ['All'];
   Timer? _recordTimer;
   String _lastRecorded = '';
 
@@ -36,9 +36,15 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
   }
 
   Future<void> _loadTailors() async {
-    final tailors = await CustomerService().getTailors();
+    final results = await Future.wait([
+      CustomerService().getTailors(),
+      CustomerService().getCategories(),
+    ]);
     if (!mounted) return;
-    _allTailors = tailors;
+    _allTailors = results[0] as List<TailorModel>;
+    final categories = results[1] as List<String>;
+    _categories = ['All', ...categories];
+    if (!_categories.contains(_selectedCategory)) _categories.add(_selectedCategory);
     _loading = false;
     _applyFilter();
   }
@@ -52,8 +58,7 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
     if (query.length < 3 || query == _lastRecorded) return;
     _recordTimer = Timer(const Duration(milliseconds: 1200), () {
       _lastRecorded = query;
-      final userName = AuthService().currentUser?.name ?? 'Customer';
-      MockData.recordSearch(query, customerName: userName);
+      CustomerService().recordSearch(query);
     });
   }
 
@@ -113,10 +118,10 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
                 child: ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   scrollDirection: Axis.horizontal,
-                  itemCount: MockData.categories.length,
+                  itemCount: _categories.length,
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, i) {
-                    final cat = MockData.categories[i];
+                    final cat = _categories[i];
                     final selected = _selectedCategory == cat;
                     return GestureDetector(
                       onTap: () => _selectCategory(cat),

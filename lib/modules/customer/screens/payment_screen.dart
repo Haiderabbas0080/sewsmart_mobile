@@ -120,7 +120,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
       _successCtrl.forward();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Payment failed. Please try again.', style: GoogleFonts.poppins()), backgroundColor: AppColors.error),
+        SnackBar(content: Text(CustomerService().lastError ?? 'Payment failed. Please try again.', style: GoogleFonts.poppins()), backgroundColor: AppColors.error),
       );
     }
   }

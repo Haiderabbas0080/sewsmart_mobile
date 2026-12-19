@@ -20,12 +20,16 @@ class OrderTrackingScreen extends StatefulWidget {
 }
 
 class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
+  // The order as shown. It changes when the customer confirms receiving it.
+  late OrderModel _order = widget.order;
+  bool _confirming = false;
   DateTime? _selectedDate;
   String? _selectedTimeSlot;
   bool _scheduleSaved = false;
   bool _savingSchedule = false;
 
   final List<DateTime> _futureDates = List.generate(7, (i) => DateTime.now().add(Duration(days: i + 1)));
+  // The five slots the API accepts (docs/API.md 3.26).
   final List<String> _timeSlots = MockData.timeSlots;
 
   // The customer's review of this order and a dispute about it, if any.
@@ -33,28 +37,55 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   DisputeModel? _dispute;
 
   bool get _isFinished =>
-      widget.order.status == OrderStatus.delivered || widget.order.status == OrderStatus.completed;
+      _order.status == OrderStatus.delivered || _order.status == OrderStatus.completed;
 
   @override
   void initState() {
     super.initState();
+    // A delivery time the customer already chose comes with the order.
+    if (_order.isScheduled) {
+      _scheduleSaved = true;
+      _selectedDate = _order.scheduledPickup;
+      _selectedTimeSlot = _order.deliverySlot;
+    }
     _loadReviewAndDispute();
   }
 
+  // PUT /api/orders/:id/status with completed (decision 20).
+  Future<void> _confirmReceived() async {
+    setState(() => _confirming = true);
+    final done = await CustomerService().confirmReceived(_order.id);
+    if (!mounted) return;
+    setState(() {
+      _confirming = false;
+      if (done) _order = _order.copyWith(status: OrderStatus.completed);
+    });
+    if (done) AppRefresh.ordersChanged();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          done ? 'Thank you! The order is completed.' : (CustomerService().lastError ?? 'Could not confirm. Try again.'),
+          style: GoogleFonts.poppins(fontSize: 12),
+        ),
+        backgroundColor: done ? AppColors.success : AppColors.error,
+      ),
+    );
+  }
+
   Future<void> _loadReviewAndDispute() async {
-    final reviews = await CustomerService().getTailorReviews(widget.order.tailorId);
+    final reviews = await CustomerService().getTailorReviews(_order.tailorId);
     final disputes = await SupportService().getMyDisputes();
     if (!mounted) return;
     setState(() {
-      _review = reviews.where((r) => r.orderId == widget.order.id).firstOrNull;
-      _dispute = disputes.where((d) => d.orderId == widget.order.id).firstOrNull;
+      _review = reviews.where((r) => r.orderId == _order.id).firstOrNull;
+      _dispute = disputes.where((d) => d.orderId == _order.id).firstOrNull;
     });
   }
 
   Future<void> _openReview() async {
     final sent = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => WriteReviewScreen(order: widget.order)),
+      MaterialPageRoute(builder: (_) => WriteReviewScreen(order: _order)),
     );
     if (sent != true || !mounted) return;
     await _loadReviewAndDispute();
@@ -67,13 +98,13 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   Future<void> _openDispute() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => RaiseDisputeScreen(order: widget.order)),
+      MaterialPageRoute(builder: (_) => RaiseDisputeScreen(order: _order)),
     );
     if (mounted) _loadReviewAndDispute();
   }
 
   int get _currentStepIndex {
-    switch (widget.order.status) {
+    switch (_order.status) {
       case OrderStatus.pending: return 0;
       case OrderStatus.accepted: return 1;
       case OrderStatus.inProgress: return 2;
@@ -95,7 +126,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     }
     setState(() => _savingSchedule = true);
     final success = await CustomerService().setDeliverySchedule(
-      orderId: widget.order.id,
+      orderId: _order.id,
       pickupDate: _selectedDate!,
       deliveryDate: _selectedDate!.add(const Duration(days: 1)),
       pickupSlot: _selectedTimeSlot!,
@@ -104,11 +135,15 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     if (!mounted) return;
     setState(() { _savingSchedule = false; _scheduleSaved = success; });
     if (success) AppRefresh.ordersChanged();
-    if (success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Delivery scheduled!', style: GoogleFonts.poppins(fontSize: 12)), backgroundColor: AppColors.success),
-      );
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success ? 'Delivery scheduled!' : (CustomerService().lastError ?? 'Could not save the delivery time'),
+          style: GoogleFonts.poppins(fontSize: 12),
+        ),
+        backgroundColor: success ? AppColors.success : AppColors.error,
+      ),
+    );
   }
 
   String _monthName(int month) {
@@ -129,7 +164,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         child: SafeArea(
           child: Column(
             children: [
-              SewAppBar(title: 'Track Order', subtitle: widget.order.id),
+              SewAppBar(title: 'Track Order', subtitle: _order.id),
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
@@ -139,13 +174,17 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                       _buildOrderInfoCard(),
                       const SizedBox(height: 20),
                       _buildTimeline(),
-                      if (widget.order.status == OrderStatus.readyForDelivery && !_scheduleSaved) ...[
+                      if (_order.status == OrderStatus.readyForDelivery && !_scheduleSaved) ...[
                         const SizedBox(height: 24),
                         _buildScheduleSection(),
                       ],
-                      if (_scheduleSaved) ...[
+                      if (_scheduleSaved && _order.status == OrderStatus.readyForDelivery) ...[
                         const SizedBox(height: 20),
                         _buildScheduleConfirmed(),
+                      ],
+                      if (_order.status == OrderStatus.delivered) ...[
+                        const SizedBox(height: 24),
+                        _buildConfirmReceived(),
                       ],
                       if (_isFinished) ...[
                         const SizedBox(height: 24),
@@ -176,18 +215,18 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(widget.order.id, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
-              StatusBadge(label: widget.order.statusLabel, color: _statusColor()),
+              Text(_order.id, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+              StatusBadge(label: _order.statusLabel, color: _statusColor()),
             ],
           ),
           const SizedBox(height: 10),
-          Text(widget.order.garmentType, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
+          Text(_order.garmentType, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 16)),
           const SizedBox(height: 6),
           Row(
             children: [
               Icon(Icons.cut_rounded, color: AppColors.textMuted, size: 13),
               const SizedBox(width: 4),
-              Text(widget.order.tailorName, style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
+              Text(_order.tailorName, style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
             ],
           ),
           const SizedBox(height: 12),
@@ -198,7 +237,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('Amount', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 10)),
-                  Text('Rs ${widget.order.amount.toInt()}', style: GoogleFonts.poppins(color: AppColors.primaryLight, fontWeight: FontWeight.bold, fontSize: 16)),
+                  Text('Rs ${_order.amount.toInt()}', style: GoogleFonts.poppins(color: AppColors.primaryLight, fontWeight: FontWeight.bold, fontSize: 16)),
                 ],
               ),
               Column(
@@ -206,7 +245,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 children: [
                   Text('Ordered', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 10)),
                   Text(
-                    '${widget.order.createdAt.day}/${widget.order.createdAt.month}/${widget.order.createdAt.year}',
+                    '${_order.createdAt.day}/${_order.createdAt.month}/${_order.createdAt.year}',
                     style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ],
@@ -219,7 +258,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   }
 
   Color _statusColor() {
-    switch (widget.order.status) {
+    switch (_order.status) {
       case OrderStatus.pending: return AppColors.warning;
       case OrderStatus.accepted: return AppColors.info;
       case OrderStatus.inProgress: return AppColors.primary;
@@ -421,6 +460,40 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     );
   }
 
+  Widget _buildConfirmReceived() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.teal.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.inventory_2_rounded, color: AppColors.teal, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Did you receive your ${_order.garmentType}? Confirm it to complete the order.',
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton(
+            onPressed: _confirming ? null : _confirmReceived,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.teal,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: _confirming
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : Text('Received', style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildContactButtons() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -435,8 +508,8 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                   context,
                   MaterialPageRoute(
                     builder: (_) => TailorChatScreen(
-                      contactName: widget.order.tailorName,
-                      orderId: widget.order.id,
+                      contactName: _order.tailorName,
+                      orderId: _order.id,
                     ),
                   ),
                 ),
@@ -534,7 +607,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
               children: [
                 Text('How was your order?', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
                 Text(
-                  'Rate ${widget.order.tailorName} to help other customers.',
+                  'Rate ${_order.tailorName} to help other customers.',
                   style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
                 ),
               ],

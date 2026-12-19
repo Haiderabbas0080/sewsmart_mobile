@@ -29,13 +29,81 @@ class _CustomerAiRecommendationsScreenState
   String _searchQuery = '';
   List<_DesignCard> _liveResults = [];
   Timer? _recordTimer;
+  Timer? _resultsTimer;
   // Ids of the designs already in the wishlist, so the sheet can say so.
   final Set<String> _savedIds = {};
+  // From the API: the customer's searches, the trending searches and the
+  // designs recommended from the customer's searches.
+  List<Map<String, dynamic>> _mySearchList = [];
+  List<MapEntry<String, int>> _trendingList = [];
+  List<_DesignCard> _youMayLikeList = [];
+  // Catalogue ids of the designs the API sent, by name.
+  final Map<String, String> _idsByName = {};
 
   @override
   void initState() {
     super.initState();
     _loadSaved();
+    _loadSearches();
+  }
+
+  // GET /api/searches, /api/searches/trending and /api/ai/recommendations.
+  Future<void> _loadSearches() async {
+    final results = await Future.wait([
+      CustomerService().getMySearches(),
+      CustomerService().getTrendingSearches(limit: 10),
+      CustomerService().getRecommendations(limit: 6),
+    ]);
+    if (!mounted) return;
+    final searches = results[0] as List<SearchEntry>;
+    final trending = results[1] as List<TrendingSearch>;
+    final picks = results[2] as List<DesignModel>;
+    setState(() {
+      _mySearchList = [
+        for (final e in searches)
+          {
+            'query': e.query,
+            'category': e.category,
+            'hoursAgo': DateTime.now().difference(e.createdAt).inHours,
+          },
+      ];
+      _trendingList = [for (final t in trending) MapEntry(_cap(t.query), t.count)];
+      _youMayLikeList = picks.map(_cardFor).toList();
+    });
+  }
+
+  // A design from the API as a card of this screen.
+  _DesignCard _cardFor(DesignModel d) {
+    _idsByName[d.name] = d.id;
+    return _DesignCard(
+      d.name,
+      'Rs ${_money(d.priceMin)} – ${_money(d.priceMax)}',
+      _catColor(d.category),
+      _catIcon(d.category),
+      d.category,
+    );
+  }
+
+  // 4500 -> 4,500
+  String _money(double value) {
+    final digits = value.round().toString();
+    final out = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+      out.write(digits[i]);
+    }
+    return out.toString();
+  }
+
+  IconData _catIcon(String cat) {
+    switch (cat) {
+      case 'Bridal':  return Icons.diamond_rounded;
+      case 'Formal':  return Icons.business_center_rounded;
+      case 'Eastern': return Icons.layers_rounded;
+      case 'Western': return Icons.nightlife_rounded;
+      case 'Casual':  return Icons.wb_sunny_rounded;
+      default:        return Icons.checkroom_rounded;
+    }
   }
 
   Future<void> _loadSaved() async {
@@ -46,14 +114,14 @@ class _CustomerAiRecommendationsScreenState
       ..addAll(saved.map((d) => d.id)));
   }
 
-  // The cards on this screen come from local lists, so their catalogue id is
-  // found by name. Once the screen reads getRecommendations, the id comes
-  // with each design.
-  DesignModel? _designFor(_DesignCard card) =>
-      MockData.designs.where((d) => d.name == card.name).firstOrNull;
+  // The catalogue id of a card: from the API's designs, or, for the cards of
+  // the "Based on Your Searches" blocks, from the same catalogue by name.
+  String? _designIdFor(_DesignCard card) =>
+      _idsByName[card.name] ??
+      MockData.designs.where((d) => d.name == card.name).firstOrNull?.id;
 
   Future<void> _saveDesign(_DesignCard card) async {
-    final id = _designFor(card)?.id ?? '';
+    final id = _designIdFor(card) ?? '';
     final ok = id.isNotEmpty && await CustomerService().addToWishlist(id);
     if (ok) AppRefresh.wishlistChanged();
     if (!mounted) return;
@@ -86,6 +154,7 @@ class _CustomerAiRecommendationsScreenState
   @override
   void dispose() {
     _recordTimer?.cancel();
+    _resultsTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -94,26 +163,10 @@ class _CustomerAiRecommendationsScreenState
   UserModel? get _user => AuthService().currentUser;
 
   // ── My previous searches (filtered for current customer) ─────────────────────
-  List<Map<String, dynamic>> get _mySearches {
-    final name = _user?.name ?? 'Ayesha Khan';
-    return MockData.searchHistory
-        .where((s) =>
-            (s['customerName'] as String).toLowerCase() == name.toLowerCase())
-        .toList();
-  }
+  List<Map<String, dynamic>> get _mySearches => _mySearchList;
 
   // ── Trending: aggregate all searches by term ──────────────────────────────────
-  List<MapEntry<String, int>> get _trending {
-    final counts = <String, int>{};
-    for (final s in MockData.searchHistory) {
-      final key = _cap(s['query'] as String);
-      counts[key] = (counts[key] ?? 0) + 1;
-    }
-    return (counts.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value)))
-        .take(10)
-        .toList();
-  }
+  List<MapEntry<String, int>> get _trending => _trendingList;
 
   // ── Helpers ──────────────────────────────────────────────────────────────────
   String _cap(String s) {
@@ -161,13 +214,25 @@ class _CustomerAiRecommendationsScreenState
       _searchQuery = trimmed;
       _liveResults = results;
     });
+    // The local matches show at once. The API's recommendations replace them
+    // when typing pauses.
+    _resultsTimer?.cancel();
+    if (trimmed.isNotEmpty) {
+      _resultsTimer = Timer(const Duration(milliseconds: 400), () => _loadResults(trimmed));
+    }
   }
 
-  void _saveSearch(String query) {
-    final userName = _user?.name ?? 'Customer';
-    MockData.recordSearch(query, customerName: userName);
-    // The history sections read the saved searches, so show the new one.
-    if (mounted) setState(() {});
+  // GET /api/ai/recommendations?query=
+  Future<void> _loadResults(String query) async {
+    final designs = await CustomerService().getRecommendations(query: query, limit: 8);
+    if (!mounted || _searchQuery != query || designs.isEmpty) return;
+    setState(() => _liveResults = designs.map(_cardFor).toList());
+  }
+
+  // POST /api/searches, then the history, trends and picks again.
+  Future<void> _saveSearch(String query) async {
+    await CustomerService().recordSearch(query);
+    if (mounted) await _loadSearches();
   }
 
   void _applyTrending(String term) {
@@ -246,17 +311,10 @@ class _CustomerAiRecommendationsScreenState
   };
 
   // ── "You May Also Like" picks ─────────────────────────────────────────────────
-  List<_DesignCard> get _youMayLike {
-    final seen = <String>{};
-    final picks = <_DesignCard>[];
-    for (final s in _mySearches) {
-      for (final card in _similarFor(s['query'] as String)) {
-        if (seen.add(card.name) && picks.length < 6) picks.add(card);
-      }
-    }
-    if (picks.isEmpty) picks.addAll(_kSimilar['general']!);
-    return picks;
-  }
+  // From GET /api/ai/recommendations without a query: the API picks designs
+  // from the customer's own searches.
+  List<_DesignCard> get _youMayLike =>
+      _youMayLikeList.isNotEmpty ? _youMayLikeList : _kSimilar['general']!;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // BUILD
@@ -732,7 +790,7 @@ class _CustomerAiRecommendationsScreenState
 
   // ── Design detail sheet ───────────────────────────────────────────────────────
   void _showDesignSheet(_DesignCard card) {
-    final saved = _savedIds.contains(_designFor(card)?.id);
+    final saved = _savedIds.contains(_designIdFor(card));
     showModalBottomSheet(
       context: context,
       backgroundColor: AppColors.surface,

@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../../../core/models/app_models.dart';
+import '../services/customer_service.dart';
 
 class PaymentMethodsScreen extends StatefulWidget {
   const PaymentMethodsScreen({super.key});
@@ -12,49 +14,73 @@ class PaymentMethodsScreen extends StatefulWidget {
 }
 
 class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
-  // ignore: prefer_final_fields
-  List<_PayMethod> _methods = [
-    _PayMethod(
-      type: 'JazzCash',
-      detail: '0301-2345678',
-      icon: Icons.account_balance_wallet_rounded,
-      color: AppColors.warning,
-      isDefault: true,
-    ),
-    _PayMethod(
-      type: 'Cash on Delivery',
-      detail: 'Pay when received',
-      icon: Icons.payments_rounded,
-      color: AppColors.success,
-      isDefault: false,
-    ),
-  ];
+  // The customer's saved methods (GET /api/payment-methods), default first.
+  List<_PayMethod> _methods = [];
+  bool _loading = true;
 
-  void _setDefault(int index) {
+  // The names this screen shows for the API's types.
+  static const Map<String, String> _labels = {
+    'jazzCash': 'JazzCash',
+    'easyPaisa': 'EasyPaisa',
+    'bank': 'Bank Transfer',
+    'card': 'Debit / Credit Card',
+    'cashOnDelivery': 'Cash on Delivery',
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final saved = await CustomerService().getPaymentMethods();
+    if (!mounted) return;
     setState(() {
-      for (int i = 0; i < _methods.length; i++) {
-        _methods[i] = _methods[i].copyWith(isDefault: i == index);
-      }
+      _methods = saved.map(_fromApi).toList();
+      _loading = false;
     });
+  }
+
+  _PayMethod _fromApi(SavedPaymentMethod m) {
+    final label = _labels[m.type] ?? m.type;
+    final look = _AddMethodSheet.lookFor(label);
+    return _PayMethod(
+      id: m.id,
+      type: label,
+      detail: m.type == 'cashOnDelivery' ? 'Pay when received' : m.detail,
+      icon: look.icon,
+      color: look.color,
+      isDefault: m.isDefault,
+    );
+  }
+
+  void _show(String text, Color color) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${_methods[index].type} set as default',
-            style: GoogleFonts.poppins()),
-        backgroundColor: AppColors.success,
+        content: Text(text, style: GoogleFonts.poppins()),
+        backgroundColor: color,
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
+  // PUT /api/payment-methods/:id/default
+  Future<void> _setDefault(int index) async {
+    final method = _methods[index];
+    final ok = await CustomerService().setDefaultPaymentMethod(method.id);
+    if (!mounted) return;
+    if (ok) {
+      await _load();
+      if (mounted) _show('${method.type} set as default', AppColors.success);
+    } else {
+      _show(CustomerService().lastError ?? 'Could not change the default', AppColors.error);
+    }
+  }
+
   void _removeMethod(int index) {
-    if (_methods[index].isDefault) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Cannot remove the default payment method',
-              style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.warning,
-        ),
-      );
+    if (_methods[index].isDefault && _methods.length > 1) {
+      _show('Choose another default method before removing this one', AppColors.warning);
       return;
     }
     showDialog(
@@ -77,17 +103,17 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                 style: GoogleFonts.poppins(color: AppColors.textMuted)),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              setState(() => _methods.removeAt(index));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Payment method removed',
-                      style: GoogleFonts.poppins()),
-                  backgroundColor: AppColors.error,
-                  duration: const Duration(seconds: 2),
-                ),
-              );
+              // DELETE /api/payment-methods/:id
+              final ok = await CustomerService().removePaymentMethod(_methods[index].id);
+              if (!mounted) return;
+              if (ok) {
+                await _load();
+                if (mounted) _show('Payment method removed', AppColors.error);
+              } else {
+                _show(CustomerService().lastError ?? 'Could not remove the method', AppColors.error);
+              }
             },
             child: Text('Remove',
                 style: GoogleFonts.poppins(
@@ -106,25 +132,22 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       isScrollControlled: true,
       builder: (ctx) => _AddMethodSheet(
-        onAdd: (method) {
-          if (_methods.any((m) => m.type == method.type && m.detail == method.detail)) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('${method.type} is already saved', style: GoogleFonts.poppins()),
-                backgroundColor: AppColors.warning,
-              ),
-            );
+        // POST /api/payment-methods with the full number. The server keeps
+        // only the last four digits of a card.
+        onAdd: (label, number, name) async {
+          final type = _labels.entries.firstWhere((e) => e.value == label).key;
+          final saved = await CustomerService().addPaymentMethod(
+            type: type,
+            accountNumber: type == 'cashOnDelivery' ? null : number,
+            accountName: type == 'cashOnDelivery' ? null : name,
+          );
+          if (!mounted) return;
+          if (saved == null) {
+            _show(CustomerService().lastError ?? 'Could not add $label', AppColors.error);
             return;
           }
-          setState(() => _methods.add(method));
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('${method.type} added!',
-                  style: GoogleFonts.poppins()),
-              backgroundColor: AppColors.success,
-              duration: const Duration(seconds: 2),
-            ),
-          );
+          await _load();
+          if (mounted) _show('$label added!', AppColors.success);
         },
       ),
     );
@@ -213,6 +236,11 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                   letterSpacing: 0.8)),
         ]),
         const SizedBox(height: 10),
+        if (_loading)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+          ),
         ..._methods.asMap().entries.map((entry) {
           final i = entry.key;
           final m = entry.value;
@@ -441,8 +469,13 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
 
 // ── Add Method Bottom Sheet ────────────────────────────────────────────────────
 class _AddMethodSheet extends StatefulWidget {
-  final void Function(_PayMethod method) onAdd;
+  // The type's label, the number typed and the account holder's name.
+  final void Function(String label, String number, String name) onAdd;
   const _AddMethodSheet({required this.onAdd});
+
+  // The icon and colour of a method type, by its label.
+  static _AcceptedMethod lookFor(String label) => _AddMethodSheetState._types
+      .firstWhere((t) => t.name == label, orElse: () => _AddMethodSheetState._types.first);
 
   @override
   State<_AddMethodSheet> createState() => _AddMethodSheetState();
@@ -469,17 +502,6 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
     }
     if (_nameCtrl.text.trim().isEmpty) return 'Enter the account holder name';
     return null;
-  }
-
-  // Only the last four digits of a card are kept on screen.
-  String get _detail {
-    if (_selectedType == 'Cash on Delivery') return 'Pay when received';
-    final number = _numberCtrl.text.trim();
-    if (_selectedType == 'Debit / Credit Card') {
-      final digits = Validators.digitsOnly(number);
-      return '•••• ${digits.substring(digits.length - 4)}';
-    }
-    return number;
   }
 
   static List<_AcceptedMethod> get _types => [
@@ -625,17 +647,8 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
                   setState(() => _error = problem);
                   return;
                 }
-                final type = _types.firstWhere((t) => t.name == _selectedType);
                 Navigator.pop(context);
-                widget.onAdd(
-                  _PayMethod(
-                    type: _selectedType,
-                    detail: _detail,
-                    icon: type.icon,
-                    color: type.color,
-                    isDefault: false,
-                  ),
-                );
+                widget.onAdd(_selectedType, _numberCtrl.text.trim(), _nameCtrl.text.trim());
               },
             ),
           ],
@@ -648,6 +661,7 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
 // ── Data models ────────────────────────────────────────────────────────────────
 
 class _PayMethod {
+  final String id;
   final String type;
   final String detail;
   final IconData icon;
@@ -655,6 +669,7 @@ class _PayMethod {
   final bool isDefault;
 
   const _PayMethod({
+    required this.id,
     required this.type,
     required this.detail,
     required this.icon,
@@ -663,6 +678,7 @@ class _PayMethod {
   });
 
   _PayMethod copyWith({bool? isDefault}) => _PayMethod(
+        id: id,
         type: type,
         detail: detail,
         icon: icon,

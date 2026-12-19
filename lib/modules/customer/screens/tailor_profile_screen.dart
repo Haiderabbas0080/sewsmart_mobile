@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/services/auth_service.dart';
 import '../../support/screens/report_content_sheet.dart';
 import '../../tailor/screens/tailor_chat_screen.dart';
@@ -21,10 +20,21 @@ class TailorProfileScreen extends StatefulWidget {
 class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  final List<GarmentPricing> _pricing = MockData.garments;
-  // Only this tailor's reviews.
-  late final List<ReviewModel> _reviews =
-      MockData.reviews.where((r) => r.tailorId == widget.tailor.id).toList();
+  // This tailor's own price list and reviews, loaded from the API.
+  List<GarmentPricing> _pricing = const [];
+  List<ReviewModel> _reviews = const [];
+
+  Future<void> _loadDetails() async {
+    final results = await Future.wait([
+      CustomerService().getTailorGarments(widget.tailor.id),
+      CustomerService().getTailorReviews(widget.tailor.id),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _pricing = results[0] as List<GarmentPricing>;
+      _reviews = results[1] as List<ReviewModel>;
+    });
+  }
 
   // Chats belong to an order, so open the chat of the customer's latest order
   // with this tailor. Without an order there is nobody to chat with yet.
@@ -56,6 +66,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _loadDetails();
   }
 
   @override

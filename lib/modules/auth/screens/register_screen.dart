@@ -108,11 +108,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (verified) {
       await _completeRegistration();
     } else {
-      setState(() { _loading = false; _errorMsg = 'Invalid OTP. Use 1234 for demo.'; });
+      setState(() { _loading = false; _errorMsg = 'The code is wrong or has expired.'; });
     }
   }
 
   Future<void> _completeRegistration() async {
+    final specialties = _specialtiesCtrl.text
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
     final result = await AuthService().register(
       name: _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
@@ -120,6 +125,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       password: _passCtrl.text.trim(),
       role: _role,
       city: _cityCtrl.text.trim().isEmpty ? null : _cityCtrl.text.trim(),
+      experienceYears: int.tryParse(_experienceCtrl.text.trim()),
+      specialties: specialties,
     );
     if (!mounted) return;
     setState(() => _loading = false);
@@ -315,7 +322,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        Text('Demo OTP: 1234', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+        Text('Until SMS is set up, the code is shown in the API window.', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
       ],
     );
   }

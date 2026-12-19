@@ -5,7 +5,6 @@ import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/verification_service.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
@@ -29,6 +28,9 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   // The tailor's verification request, for the banner shown until the admin
   // approves it.
   VerificationRequest? _verification;
+  // The shop's public profile and this month's earnings, from the API.
+  TailorModel? _profile;
+  double _thisMonthEarnings = 0;
 
   @override
   void initState() {
@@ -45,12 +47,19 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   }
 
   Future<void> _loadData() async {
-    final orders = await TailorService().getOrders('T001');
-    final verification = await VerificationService().getMyVerification();
+    final me = AuthService().currentUser?.id ?? '';
+    final results = await Future.wait([
+      TailorService().getOrders(me),
+      VerificationService().getMyVerification(),
+      TailorService().getMyProfile(),
+      TailorService().getEarnings(me),
+    ]);
     if (mounted) {
       setState(() {
-        _orders = orders;
-        _verification = verification;
+        _orders = results[0] as List<OrderModel>;
+        _verification = results[1] as VerificationRequest?;
+        _profile = results[2] as TailorModel?;
+        _thisMonthEarnings = (results[3] as Map<String, dynamic>)['thisMonth'] as double;
         _loading = false;
       });
     }
@@ -103,11 +112,6 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
 
   int get _pendingCount => _orders.where((o) => o.status == OrderStatus.pending).length;
   int get _inProgressCount => _orders.where((o) => o.status == OrderStatus.inProgress || o.status == OrderStatus.accepted).length;
-  double get _thisMonthEarnings {
-    return MockData.monthlyEarnings.isNotEmpty
-        ? (MockData.monthlyEarnings.last['amount'] as double)
-        : 0.0;
-  }
 
   Color _statusColor(OrderStatus s) {
     switch (s) {
@@ -124,10 +128,6 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final user = AuthService().currentUser;
-    final tailor = MockData.tailors.firstWhere(
-      (t) => t.id == 'T001',
-      orElse: () => MockData.tailors.first,
-    );
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -187,7 +187,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
                 style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
               ),
               Text(
-                tailor.name,
+                _profile?.name ?? user?.name ?? '',
                 style: GoogleFonts.poppins(
                   color: AppColors.textPrimary,
                   fontSize: 20,

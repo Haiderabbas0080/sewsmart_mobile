@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/theme/app_theme.dart';
-import '../core/data/mock_data.dart';
-import '../core/models/user_model.dart';
+import '../core/models/app_models.dart';
+import '../core/services/chat_service.dart';
 import '../core/utils/app_refresh.dart';
 import '../core/widgets/shared_widgets.dart';
 import '../modules/customer/screens/customer_home_screen.dart';
@@ -85,9 +85,17 @@ class _CustomerChatListScreen extends StatelessWidget {
         builder: (context, _, _) => _buildList(context),
       );
 
-  Widget _buildList(BuildContext context) {
-    // Show conversations for customer C001 (current mock user)
-    final orders = MockData.orders.where((o) => o.customerId == 'C001').toList();
+  // GET /api/conversations: one per order of the signed-in customer.
+  Widget _buildList(BuildContext context) => FutureBuilder<List<ConversationModel>>(
+        future: ChatService().getConversations(),
+        builder: (context, snapshot) => _buildScaffold(
+          context,
+          snapshot.data ?? const [],
+          loading: snapshot.connectionState != ConnectionState.done,
+        ),
+      );
+
+  Widget _buildScaffold(BuildContext context, List<ConversationModel> orders, {required bool loading}) {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: AuroraBackground(
@@ -103,7 +111,9 @@ class _CustomerChatListScreen extends StatelessWidget {
                         fontSize: 22)),
               ),
               Expanded(
-                child: orders.isEmpty
+                child: loading
+                    ? Center(child: CircularProgressIndicator(color: AppColors.primary))
+                    : orders.isEmpty
                     ? const EmptyState(
                         icon: Icons.chat_bubble_outline_rounded,
                         title: 'No conversations yet',
@@ -120,8 +130,8 @@ class _CustomerChatListScreen extends StatelessWidget {
                               ctx,
                               MaterialPageRoute(
                                 builder: (_) => TailorChatScreen(
-                                  contactName: o.tailorName,
-                                  orderId: o.id,
+                                  contactName: o.otherUserName,
+                                  orderId: o.orderId,
                                 ),
                               ),
                             ),
@@ -137,7 +147,7 @@ class _CustomerChatListScreen extends StatelessWidget {
                                   ),
                                   child: Center(
                                     child: Text(
-                                      initialsOf(o.tailorName, max: 1),
+                                      initialsOf(o.otherUserName, max: 1),
                                       style: GoogleFonts.poppins(
                                           color: Colors.white,
                                           fontWeight: FontWeight.bold,
@@ -150,12 +160,14 @@ class _CustomerChatListScreen extends StatelessWidget {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(o.tailorName,
+                                      Text(o.otherUserName,
                                           style: GoogleFonts.poppins(
                                               color: AppColors.textPrimary,
                                               fontWeight: FontWeight.w600,
                                               fontSize: 13)),
-                                      Text('Order: ${o.id} · ${o.garmentType}',
+                                      Text(o.lastMessage.isEmpty ? 'Order: ${o.orderId} · ${o.garmentType}' : o.lastMessage,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.poppins(
                                               color: AppColors.textMuted, fontSize: 11)),
                                     ],
@@ -243,9 +255,17 @@ class _TailorChatListScreen extends StatelessWidget {
         builder: (context, _, _) => _buildList(context),
       );
 
-  Widget _buildList(BuildContext context) {
-    // Show conversations for tailor T001
-    final orders = MockData.orders.where((o) => o.tailorId == 'T001').toList();
+  // GET /api/conversations: one per order of the signed-in tailor.
+  Widget _buildList(BuildContext context) => FutureBuilder<List<ConversationModel>>(
+        future: ChatService().getConversations(),
+        builder: (context, snapshot) => _buildScaffold(
+          context,
+          snapshot.data ?? const [],
+          loading: snapshot.connectionState != ConnectionState.done,
+        ),
+      );
+
+  Widget _buildScaffold(BuildContext context, List<ConversationModel> orders, {required bool loading}) {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: AuroraBackground(
@@ -263,7 +283,9 @@ class _TailorChatListScreen extends StatelessWidget {
                         fontSize: 22)),
               ),
               Expanded(
-                child: orders.isEmpty
+                child: loading
+                    ? Center(child: CircularProgressIndicator(color: AppColors.primary))
+                    : orders.isEmpty
                     ? const EmptyState(
                         icon: Icons.chat_bubble_outline_rounded,
                         title: 'No conversations yet',
@@ -280,8 +302,8 @@ class _TailorChatListScreen extends StatelessWidget {
                               ctx,
                               MaterialPageRoute(
                                 builder: (_) => TailorChatScreen(
-                                  contactName: o.customerName,
-                                  orderId: o.id,
+                                  contactName: o.otherUserName,
+                                  orderId: o.orderId,
                                 ),
                               ),
                             ),
@@ -297,7 +319,7 @@ class _TailorChatListScreen extends StatelessWidget {
                                   ),
                                   child: Center(
                                     child: Text(
-                                      initialsOf(o.customerName, max: 1),
+                                      initialsOf(o.otherUserName, max: 1),
                                       style: GoogleFonts.poppins(
                                           color: Colors.white,
                                           fontWeight: FontWeight.bold,
@@ -310,20 +332,23 @@ class _TailorChatListScreen extends StatelessWidget {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(o.customerName,
+                                      Text(o.otherUserName,
                                           style: GoogleFonts.poppins(
                                               color: AppColors.textPrimary,
                                               fontWeight: FontWeight.w600,
                                               fontSize: 13)),
-                                      Text('Order: ${o.id} · ${o.garmentType}',
+                                      Text(o.lastMessage.isEmpty ? 'Order: ${o.orderId} · ${o.garmentType}' : o.lastMessage,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.poppins(
                                               color: AppColors.textMuted, fontSize: 11)),
                                     ],
                                   ),
                                 ),
-                                StatusBadge(
-                                    label: o.statusLabel,
-                                    color: AppColors.teal),
+                                if (o.unreadCount > 0)
+                                  StatusBadge(
+                                      label: '${o.unreadCount} new',
+                                      color: AppColors.teal),
                               ],
                             ),
                           );

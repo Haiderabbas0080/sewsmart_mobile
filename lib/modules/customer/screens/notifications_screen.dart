@@ -5,6 +5,7 @@ import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../services/customer_service.dart';
+import '../../../core/services/notification_service.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -30,7 +31,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (mounted) setState(() { _notifications = list; _loading = false; });
   }
 
+  // PUT /api/notifications/read-all
   void _markAllRead() {
+    NotificationService().markAllRead();
     setState(() {
       _notifications = _notifications.map((n) => NotificationModel(
         id: n.id, title: n.title, body: n.body,
