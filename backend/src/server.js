@@ -56,7 +56,10 @@ async function main() {
   await loadData();
 
   const app = createApp();
-  const server = app.listen(config.port, () => {
+  // Express 5 calls this with the error too when listening fails. The error
+  // handler below reports it.
+  const server = app.listen(config.port, (err) => {
+    if (err) return;
     console.log(`SewSmart API is running at http://localhost:${config.port}/api`);
   });
   server.on('error', (err) => {
