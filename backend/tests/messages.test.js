@@ -1,0 +1,163 @@
+'use strict';
+
+// Notifications, chat and reviews, issue #20 (docs/API.md 3.13, 3.14 and 3.19).
+
+const { describe, it, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+
+const { request, store, createApp, freshData, tokenFor, bearer, FILES } = require('./helpers');
+
+const app = createApp();
+const as = (id) => bearer(tokenFor(id));
+const get = (url, id) => request(app).get(url).set(as(id));
+const post = (url, id, body = {}) => request(app).post(url).set(as(id)).send(body);
+const put = (url, id, body = {}) => request(app).put(url).set(as(id)).send(body);
+const latest = async (userId) => {
+  const list = await store.collection('notifications').find({ user_id: userId });
+  return list.sort((a, b) => b.id.localeCompare(a.id, 'en', { numeric: true }))[0];
+};
+
+beforeEach(async () => {
+  await freshData();
+});
+
+describe('C1 notifications', () => {
+  it("lists the user's notifications, newest first, with the fields NotificationModel reads", async () => {
+    const res = await get('/api/notifications', 'C001');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.length > 0);
+    assert.deepEqual(Object.keys(res.body[0]).sort(), ['body', 'created_at', 'id', 'is_read', 'title', 'type']);
+    for (let i = 1; i < res.body.length; i += 1) assert.ok(res.body[i - 1].created_at >= res.body[i].created_at);
+    const own = await store.collection('notifications').count({ user_id: 'C001' });
+    assert.equal(res.body.length, own);
+    assert.equal((await get('/api/notifications?userId=C001', 'C001')).status, 200);
+    assert.equal((await get('/api/notifications?userId=C002', 'C001')).status, 403);
+  });
+
+  it('marks one or all as read', async () => {
+    const [first] = (await get('/api/notifications', 'C001')).body;
+    assert.equal((await put(`/api/notifications/${first.id}/read`, 'C001')).status, 204);
+    assert.equal((await store.collection('notifications').findById(first.id)).is_read, true);
+    assert.equal((await put(`/api/notifications/${first.id}/read`, 'T001')).status, 404);
+    assert.equal((await put('/api/notifications/read-all', 'C001')).status, 204);
+    assert.equal(await store.collection('notifications').count({ user_id: 'C001', is_read: false }), 0);
+  });
+
+  it('is for customers and tailors', async () => {
+    assert.equal((await request(app).get('/api/notifications')).status, 401);
+  });
+});
+
+describe('C2 chat', () => {
+  it('lists one conversation per order, latest activity first', async () => {
+    const res = await get('/api/conversations', 'C001');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.length, 4);
+    assert.deepEqual(res.body[0], {
+      order_id: 'ORD-1001', garment_type: 'Bridal Lehenga', other_user_id: 'T001', other_user_name: "Sana's Couture",
+      last_message: 'Perfect, thank you so much!', last_message_at: res.body[0].last_message_at, unread_count: 0,
+    });
+    const quiet = res.body.find((c) => c.order_id === 'ORD-1010');
+    assert.equal(quiet.last_message, '');
+    assert.equal(quiet.last_message_at, null);
+    const tailor = await get('/api/conversations', 'T001');
+    assert.equal(tailor.body[0].other_user_name, 'Ayesha Khan');
+    assert.equal(tailor.body[0].unread_count, 1);
+  });
+
+  it('reads a conversation, oldest first', async () => {
+    const res = await get('/api/orders/ORD-1001/messages', 'T001');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.map((m) => m.id), ['MSG001', 'MSG002', 'MSG003', 'MSG004', 'MSG005']);
+    assert.deepEqual(Object.keys(res.body[0]).sort(), [
+      'created_at', 'file_url', 'id', 'is_read', 'order_id', 'receiver_id', 'sender_id', 'text', 'type',
+    ]);
+  });
+
+  it('sends a message and tells the other side with the type their screen expects', async () => {
+    const res = await post('/api/orders/ORD-1001/messages', 'T001', { text: 'The fitting is done!', type: 'text' });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.id, 'MSG006');
+    assert.equal(res.body.receiver_id, 'C001');
+    assert.equal(res.body.is_read, false);
+    const toCustomer = await latest('C001');
+    assert.equal(toCustomer.type, 'chat');
+    assert.equal(toCustomer.title, "New message from Sana's Couture");
+    await post('/api/orders/ORD-1001/messages', 'C001', { text: 'Thanks!' });
+    assert.equal((await latest('T001')).type, 'message');
+  });
+
+  it('sends a picture or a PDF as a file', async () => {
+    const res = await request(app).post('/api/orders/ORD-1001/messages').set(as('C001'))
+      .attach('file', FILES.png, 'neckline.png');
+    assert.equal(res.status, 201);
+    assert.equal(res.body.type, 'image');
+    assert.equal(res.body.text, '');
+    assert.match(res.body.file_url, /\/uploads\/chat\/.+\.png$/);
+    const pdf = await request(app).post('/api/orders/ORD-1001/messages').set(as('C001'))
+      .field('text', 'My size chart').attach('file', FILES.pdf, 'sizes.pdf');
+    assert.equal(pdf.body.type, 'document');
+    assert.equal((await get('/api/conversations', 'C001')).body[0].last_message, 'My size chart');
+  });
+
+  it('checks the message and who sends it', async () => {
+    assert.equal((await post('/api/orders/ORD-1001/messages', 'C001', { text: '' })).status, 400);
+    const image = await post('/api/orders/ORD-1001/messages', 'C001', { text: 'x', type: 'image' });
+    assert.equal(image.body.message, 'Send the picture or PDF as the file field');
+    const stranger = await post('/api/orders/ORD-1001/messages', 'C002', { text: 'Hi' });
+    assert.equal(stranger.status, 403);
+    assert.equal((await get('/api/orders/ORD-1001/messages', 'T002')).status, 403);
+    assert.equal((await get('/api/orders/ORD-9999/messages', 'C001')).status, 404);
+  });
+
+  it('marks the messages to the user as read', async () => {
+    assert.equal((await put('/api/orders/ORD-1001/messages/read', 'T001')).status, 204);
+    assert.equal((await get('/api/conversations', 'T001')).body[0].unread_count, 0);
+    assert.equal((await put('/api/orders/ORD-1001/messages/read', 'C002')).status, 403);
+  });
+});
+
+describe('C3 reviews', () => {
+  const review = (body = {}) => ({ order_id: 'ORD-1002', tailor_id: 'T002', rating: 5, comment: 'Lovely fitting.\nPerfect fitting · On-time delivery', ...body });
+
+  it('saves one review per finished order and updates the rating', async () => {
+    const before = await store.collection('users').findById('T002');
+    const res = await post('/api/reviews', 'C001', { ...review(), customerId: 'C009', customerName: 'Someone' });
+    assert.equal(res.status, 201);
+    assert.deepEqual(Object.keys(res.body).sort(), [
+      'comment', 'created_at', 'customer_id', 'customer_name', 'id', 'order_id', 'rating', 'tailor_id',
+    ]);
+    assert.equal(res.body.customer_id, 'C001');
+    assert.equal(res.body.customer_name, 'Ayesha K.');
+    const after = await store.collection('users').findById('T002');
+    assert.equal(after.review_count, before.review_count + 1);
+    const note = await latest('T002');
+    assert.equal(note.title, 'New review');
+    assert.match(note.body, /Ayesha K\. rated order ORD-1002 5 out of 5\. "Lovely fitting\."/);
+    const again = await post('/api/reviews', 'C001', review());
+    assert.equal(again.status, 409);
+    assert.equal(again.body.message, 'Order ORD-1002 already has a review');
+  });
+
+  it('refuses an open order, another customer and a bad rating', async () => {
+    assert.equal((await post('/api/reviews', 'C001', review({ order_id: 'ORD-1001', tailor_id: 'T001' }))).status, 409);
+    assert.equal((await post('/api/reviews', 'C002', review())).status, 403);
+    assert.equal((await post('/api/reviews', 'C001', review({ rating: 6 }))).status, 400);
+    assert.equal((await post('/api/reviews', 'C001', review({ rating: 4.5 }))).status, 400);
+    assert.equal((await post('/api/reviews', 'C001', review({ rating: undefined }))).body.message, 'rating is required');
+    assert.equal((await post('/api/reviews', 'C001', review({ tailor_id: 'T001' }))).status, 400);
+    assert.equal((await post('/api/reviews', 'T002', review())).status, 403);
+    assert.equal((await post('/api/reviews', 'C001', review({ comment: '' }))).status, 201, 'the comment may be empty');
+  });
+
+  it("lists a tailor's published reviews, newest first", async () => {
+    const res = await get('/api/tailors/T004/reviews', 'C001');
+    assert.equal(res.status, 200);
+    assert.ok(!res.body.some((r) => r.id === 'REV006'), 'a flagged review is hidden');
+    for (let i = 1; i < res.body.length; i += 1) assert.ok(res.body[i - 1].created_at >= res.body[i].created_at);
+    const sana = await get('/api/tailors/T001/reviews', 'T001');
+    assert.deepEqual(sana.body.map((r) => r.id), ['REV001', 'REV002', 'REV010']);
+    assert.equal(sana.body[0].order_id, 'ORD-1012');
+    assert.equal((await get('/api/tailors/C001/reviews', 'C001')).status, 404);
+  });
+});
