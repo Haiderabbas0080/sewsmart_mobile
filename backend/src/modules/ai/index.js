@@ -1,0 +1,161 @@
+'use strict';
+
+// AI recommendations and wishlist, issue #21 (I2 and I4, docs/API.md 3.8 and 3.9).
+// Customers only. The design catalogue is demo data (decision 10).
+//   POST   /api/searches                   { query } records a search and works out its category
+//   GET    /api/searches                   the customer's own searches, newest first
+//   GET    /api/searches/trending?limit=   the most frequent searches of the last 7 days
+//   GET    /api/ai/recommendations?query=&limit=
+//   GET    /api/wishlist
+//   POST   /api/wishlist                   { design_id }
+//   DELETE /api/wishlist/:designId
+
+const { Router } = require('express');
+
+const store = require('../../db/store');
+const validate = require('../../common/validate');
+const { notFound } = require('../../common/errors');
+const { nextId, defineIdKind } = require('../../common/ids');
+const { nowIso, DAY_MS } = require('../../common/time');
+const { newestFirst } = require('../../common/lists');
+const { requireRole } = require('../../middleware/auth');
+const { categoryFor, rank } = require('./match');
+
+defineIdKind('search', { collection: 'searches', prefix: 'S', digits: 4 });
+
+const router = Router();
+const designs = store.collection('designs');
+const searches = store.collection('searches');
+const wishlist = store.collection('wishlist');
+const customersOnly = requireRole('customer');
+
+// A search repeated within this time is not counted again, so typing and
+// searching twice does not push it up the trending list.
+const REPEAT_MS = 10 * 60 * 1000;
+const RECENT_SEARCHES = 10;
+
+function designView(design) {
+  return {
+    id: design.id,
+    name: design.name,
+    category: design.category,
+    price_min: design.price_min,
+    price_max: design.price_max,
+    image_url: design.image_url ?? null,
+  };
+}
+
+const searchView = (item) => ({ query: item.query, category: item.category, created_at: item.created_at });
+const catalogue = async () => (await designs.find()).sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
+
+// POST /api/searches
+router.post('/searches', customersOnly, async (req, res) => {
+  const query = validate.text(validate.body(req).query, 'query', { min: 3, max: 100 }).replace(/\s+/g, ' ');
+  const own = (await searches.find({ customer_id: req.user.id })).sort(newestFirst());
+  const last = own[0];
+  if (last && last.query.toLowerCase() === query.toLowerCase() && Date.now() - Date.parse(last.created_at) < REPEAT_MS) {
+    return res.status(201).json(searchView(last));
+  }
+  const item = await searches.insert({
+    id: nextId('search'),
+    customer_id: req.user.id,
+    query,
+    category: categoryFor(query),
+    created_at: nowIso(),
+  });
+  res.status(201).json(searchView(item));
+});
+
+// GET /api/searches — the latest 50.
+router.get('/searches', customersOnly, async (req, res) => {
+  const own = (await searches.find({ customer_id: req.user.id })).sort(newestFirst());
+  res.json(own.slice(0, 50).map(searchView));
+});
+
+// GET /api/searches/trending?limit=10
+// Searches are grouped without regard to capitals. Each group shows the
+// spelling used most, and ties go to the most recent search.
+router.get('/searches/trending', customersOnly, async (req, res) => {
+  const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 50, fallback: 10 });
+  const since = Date.now() - 7 * DAY_MS;
+  const recent = (await searches.find((item) => Date.parse(item.created_at) >= since)).sort(newestFirst());
+
+  const groups = new Map();
+  for (const item of recent) {
+    const key = item.query.toLowerCase();
+    const group = groups.get(key) || { count: 0, spellings: new Map(), latest: item.created_at };
+    group.count += 1;
+    group.spellings.set(item.query, (group.spellings.get(item.query) || 0) + 1);
+    groups.set(key, group);
+  }
+  const trending = [...groups.values()]
+    .sort((a, b) => b.count - a.count || b.latest.localeCompare(a.latest))
+    .slice(0, limit)
+    .map((group) => ({
+      query: [...group.spellings.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      count: group.count,
+    }));
+  res.json(trending);
+});
+
+// GET /api/ai/recommendations?query=&limit=6
+// With a query: the designs most like it. Without one: the designs most like
+// the customer's recent searches, newer searches counting more. Without any
+// searches either: the designs saved most often by customers.
+router.get('/ai/recommendations', customersOnly, async (req, res) => {
+  const query = validate.text(req.query.query, 'query', { required: false, max: 100 });
+  const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 24, fallback: 6 });
+  const all = await catalogue();
+
+  let picked;
+  if (query) {
+    picked = rank(query, all);
+    // Fill up with the rest of the same category.
+    const category = categoryFor(query);
+    picked.push(...all.filter((design) => design.category === category && !picked.includes(design)));
+  } else {
+    const recent = (await searches.find({ customer_id: req.user.id })).sort(newestFirst()).slice(0, RECENT_SEARCHES);
+    const points = new Map();
+    recent.forEach((item, position) => {
+      const weight = RECENT_SEARCHES - position;
+      rank(item.query, all).forEach((design, place) => {
+        points.set(design.id, (points.get(design.id) || 0) + weight * Math.max(1, 6 - place));
+      });
+    });
+    if (points.size) {
+      picked = all.filter((design) => points.has(design.id)).sort((a, b) => points.get(b.id) - points.get(a.id));
+    } else {
+      const saved = await wishlist.find();
+      const counts = new Map();
+      for (const item of saved) counts.set(item.design_id, (counts.get(item.design_id) || 0) + 1);
+      picked = [...all].sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0));
+    }
+  }
+  res.json(picked.slice(0, limit).map(designView));
+});
+
+// GET /api/wishlist — the latest saved first.
+router.get('/wishlist', customersOnly, async (req, res) => {
+  const saved = (await wishlist.find({ customer_id: req.user.id })).sort(newestFirst());
+  const byId = new Map((await catalogue()).map((design) => [design.id, design]));
+  res.json(saved.map((item) => byId.get(item.design_id)).filter(Boolean).map(designView));
+});
+
+// POST /api/wishlist — saving twice is not an error.
+router.post('/wishlist', customersOnly, async (req, res) => {
+  const designId = validate.text(validate.body(req).design_id, 'design_id', { max: 20 });
+  if (!(await designs.findById(designId))) throw notFound('Design not found');
+  const id = `${req.user.id}:${designId}`;
+  if (!(await wishlist.findById(id))) {
+    await wishlist.insert({ id, customer_id: req.user.id, design_id: designId, created_at: nowIso() });
+  }
+  res.status(204).end();
+});
+
+// DELETE /api/wishlist/:designId — 204 also when it was not saved.
+router.delete('/wishlist/:designId', customersOnly, async (req, res) => {
+  await wishlist.deleteById(`${req.user.id}:${req.params.designId}`);
+  res.status(204).end();
+});
+
+module.exports = router;
