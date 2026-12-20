@@ -2,7 +2,7 @@
   "name": "sewsmart-backend",
   "version": "0.1.0",
   "private": true,
-  "description": "SewSmart REST API (Node.js + Express). Data is kept in memory until the team sets up MongoDB.",
+  "description": "SewSmart REST API (Node.js + Express). Data is kept in MongoDB when MONGODB_URI is set, and in memory otherwise.",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
@@ -22,7 +22,8 @@
     "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.10.1",
     "morgan": "^1.12.1",
-    "multer": "^2.5.0"
+    "multer": "^2.5.0",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "supertest": "^7.3.2"

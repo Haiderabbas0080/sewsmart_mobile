@@ -1,7 +1,9 @@
 'use strict';
 
 // Platform settings, one document. The admin Settings screen changes them, and
-// GET /api/categories (T1) reads the garment categories from here.
+// GET /api/categories (T1) reads the garment categories from here. The notify_
+// settings choose what the admin's notification bell shows (docs/API.md 4.13).
+// Two-factor sign-in is not here: each admin turns it on for their own account.
 
 module.exports = {
   id: 'platform',
@@ -13,6 +15,5 @@ module.exports = {
   notify_dispute: true,
   notify_payment: false,
   notify_marketing: false,
-  two_fa_enabled: false,
   session_timeout: 30,
 };

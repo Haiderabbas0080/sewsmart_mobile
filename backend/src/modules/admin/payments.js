@@ -4,8 +4,8 @@
 // the customer's and the tailor's names.
 
 const store = require('../../db/store');
-const time = require('../../common/time');
 const validate = require('../../common/validate');
+const figures = require('./figures');
 const { displayName, loadUsers } = require('../../common/people');
 const { newestFirst, sumOf } = require('../../common/lists');
 
@@ -39,15 +39,18 @@ async function listPayments(req, res) {
 }
 
 // GET /api/admin/payments/summary
+// this_month_change compares this month so far with the same days of last
+// month, as the dashboard does (4.3).
 async function getSummary(req, res) {
   const all = await payments.find();
   const withStatus = (status) => all.filter((payment) => payment.status === status);
-  const monthStart = time.startOfMonth(new Date()).getTime();
-  const completed = withStatus('completed');
-
+  const now = new Date();
+  const month = figures.thisMonth(now);
+  const thisMonth = figures.completedRevenue(all, month);
   res.json({
-    total_revenue: sumOf(completed),
-    this_month: sumOf(completed.filter((payment) => Date.parse(payment.created_at) >= monthStart)),
+    total_revenue: sumOf(withStatus('completed')),
+    this_month: thisMonth,
+    this_month_change: figures.percentChange(thisMonth, figures.completedRevenue(all, figures.previousStretch(month, now))),
     pending: sumOf(withStatus('pending')),
     refunded: sumOf(withStatus('refunded')),
   });

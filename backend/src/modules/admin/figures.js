@@ -34,20 +34,54 @@ const completedRevenue = (payments, range) =>
 
 const currentAccounts = () => store.collection('users').find((user) => !user.deleted_at);
 
+// This calendar month: the period of the dashboard figures.
+function thisMonth(now = new Date()) {
+  return { name: 'thisMonth', from: time.startOfMonth(now), to: time.startOfMonth(now, -1) };
+}
+
+// The stretch of the period before `range` that matches the part of `range`
+// that has passed, so a figure is never compared with a longer stretch: on
+// 20 December, this month (1 to 20 December) compares with 1 to 20 November,
+// and today until now with yesterday until the same time. A calendar month
+// compares with the month before it, any other range with the same number of
+// days right before it.
+function previousStretch(range, now = new Date()) {
+  const passed = Math.max(0, Math.min(range.to.getTime(), now.getTime()) - range.from.getTime());
+  const from = range.name === 'thisMonth'
+    ? time.startOfMonth(range.from, 1)
+    : new Date(range.from.getTime() - (range.to.getTime() - range.from.getTime()));
+  return { from, to: new Date(Math.min(from.getTime() + passed, range.from.getTime())) };
+}
+
+// How far `current` moved from `previous`, as a percentage with one decimal.
+// null when there is nothing to compare with.
+function percentChange(current, previous) {
+  if (!previous) return null;
+  return roundTo1(((current - previous) / previous) * 100);
+}
+
 // GET /api/admin/stats, and `stats` inside a report. With a range, only
-// total_orders and total_revenue are limited to it.
+// total_orders and total_revenue are limited to it. The period figures at the
+// end (new_users to revenue_change) cover the range, or this month when there
+// is no range.
 async function stats({ range, now = new Date() } = {}) {
-  const [users, orders, payments, pendingVerifications, openDisputes] = await Promise.all([
-    currentAccounts(),
-    store.collection('orders').find(),
-    store.collection('payments').find(),
-    store.collection('verifications').count({ status: 'pending' }),
-    store.collection('disputes').count({ status: 'open' }),
-  ]);
+  const [users, orders, payments, pendingVerifications, openDisputes, pendingWithdrawals, pendingReports] =
+    await Promise.all([
+      currentAccounts(),
+      store.collection('orders').find(),
+      store.collection('payments').find(),
+      store.collection('verifications').count({ status: 'pending' }),
+      store.collection('disputes').count({ status: 'open' }),
+      store.collection('withdrawals').count({ status: 'pending' }),
+      store.collection('content_reports').count({ status: 'pending' }),
+    ]);
   const tailors = users.filter((user) => user.role === 'tailor');
   const rated = tailors.filter((tailor) => tailor.review_count > 0);
-  const thisMonth = { from: time.startOfMonth(now), to: time.startOfMonth(now, -1) };
   const lastMonth = { from: time.startOfMonth(now, 1), to: time.startOfMonth(now) };
+  const period = range ?? thisMonth(now);
+  const before = previousStretch(period, now);
+  const ordersIn = (stretch) => orders.filter((order) => within(order.created_at, stretch)).length;
+  const joinedIn = (accounts) => accounts.filter((account) => within(account.created_at, period)).length;
 
   return {
     total_users: users.length,
@@ -57,9 +91,16 @@ async function stats({ range, now = new Date() } = {}) {
     pending_verifications: pendingVerifications,
     registered_tailors: tailors.length,
     open_disputes: openDisputes,
-    this_month_revenue: completedRevenue(payments, thisMonth),
+    pending_withdrawals: pendingWithdrawals,
+    pending_reports: pendingReports,
+    this_month_revenue: completedRevenue(payments, thisMonth(now)),
     last_month_revenue: completedRevenue(payments, lastMonth),
     average_tailor_rating: rated.length ? roundTo1(sumOf(rated, 'rating') / rated.length) : 0,
+    new_users: joinedIn(users),
+    new_tailors: joinedIn(tailors),
+    new_orders: ordersIn(period),
+    orders_change: percentChange(ordersIn(period), ordersIn(before)),
+    revenue_change: percentChange(completedRevenue(payments, period), completedRevenue(payments, before)),
   };
 }
 
@@ -153,12 +194,17 @@ function reportRange(query, now = new Date()) {
     const from = time.startOfWeek(now);
     return { name, from, to: new Date(from.getTime() + 7 * time.DAY_MS) };
   }
-  return { name, from: time.startOfMonth(now), to: time.startOfMonth(now, -1) };
+  return thisMonth(now);
 }
 
 module.exports = {
   ORDER_STATUSES,
   DONE_STATUSES,
+  within,
+  completedRevenue,
+  thisMonth,
+  previousStretch,
+  percentChange,
   stats,
   monthlyRevenue,
   topTailors,

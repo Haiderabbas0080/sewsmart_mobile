@@ -31,6 +31,17 @@ function orderRow(order, usersById) {
     notes: order.notes ?? null,
     has_design_ref: Boolean(order.has_design_ref),
     created_at: order.created_at,
+    updated_at: order.updated_at ?? order.created_at,
+    // When each step happened, for the timeline in the order details. null for
+    // a step the order has not reached, or one that was skipped.
+    accepted_at: order.accepted_at ?? null,
+    started_at: order.started_at ?? null,
+    checked_at: order.checked_at ?? null,
+    ready_at: order.delivery_schedule?.requested_at ?? null,
+    delivered_at: order.delivered_at ?? null,
+    completed_at: order.completed_at ?? null,
+    rejection_reason: order.rejection_reason ?? null,
+    cancelled_by: order.cancelled_by ?? null,
     city: customer ? customer.city : null,
   };
 }

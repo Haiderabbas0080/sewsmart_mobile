@@ -64,6 +64,11 @@ describe('basics', () => {
     const res = await request(app).get('/api/health');
     assert.equal(res.status, 200);
     assert.equal(res.body.status, 'ok');
+    assert.equal(res.body.version, require('../package.json').version);
+    // The tests keep the data in memory.
+    assert.equal(res.body.database, 'memory');
+    assert.equal(res.body.database_name, null);
+    assert.ok(Date.parse(res.body.started_at) <= Date.parse(res.body.time));
   });
 
   it('sends 404 with a message for an unknown route', async () => {
