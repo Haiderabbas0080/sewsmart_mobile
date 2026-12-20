@@ -15,6 +15,9 @@ const orders = require('./orders');
 const payments = require('./payments');
 const content = require('./content');
 const settings = require('./settings');
+const withdrawals = require('./withdrawals');
+const notifications = require('./notifications');
+const coupons = require('./coupons');
 
 const router = Router();
 
@@ -22,6 +25,9 @@ const router = Router();
 router.post('/admin/auth/login', auth.login);
 router.post('/admin/auth/logout', requireAdmin, auth.logout);
 router.put('/admin/auth/password', requireAdmin, auth.changePassword);
+router.post('/admin/auth/2fa/setup', requireAdmin, auth.setupTwoFactor);
+router.post('/admin/auth/2fa/enable', requireAdmin, auth.enableTwoFactor);
+router.post('/admin/auth/2fa/disable', requireAdmin, auth.disableTwoFactor);
 
 // M2 Dashboard and M10 Reports
 router.get('/admin/stats', requireAdmin, dashboard.getStats);
@@ -58,5 +64,19 @@ router.get('/admin/settings', requireAdmin, settings.getSettings);
 router.put('/admin/settings', requireAdmin, settings.updateSettings);
 router.post('/admin/settings/categories', requireAdmin, settings.addCategory);
 router.delete('/admin/settings/categories/:name', requireAdmin, settings.removeCategory);
+
+// M13 Payouts
+router.get('/admin/withdrawals', requireAdmin, withdrawals.listWithdrawals);
+router.put('/admin/withdrawals/:id/pay', requireAdmin, withdrawals.payWithdrawal);
+router.put('/admin/withdrawals/:id/fail', requireAdmin, withdrawals.failWithdrawal);
+
+// M14 Notification bell
+router.get('/admin/notifications', requireAdmin, notifications.getNotifications);
+
+// M15 Coupons
+router.get('/admin/coupons', requireAdmin, coupons.listCoupons);
+router.post('/admin/coupons', requireAdmin, coupons.createCoupon);
+router.put('/admin/coupons/:code', requireAdmin, coupons.setCouponActive);
+router.delete('/admin/coupons/:code', requireAdmin, coupons.deleteCoupon);
 
 module.exports = router;

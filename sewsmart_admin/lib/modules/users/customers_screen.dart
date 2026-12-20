@@ -3,10 +3,15 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme/admin_theme.dart';
 import '../../core/widgets/admin_widgets.dart';
 import '../../core/services/admin_service.dart';
+import '../../core/services/file_saver.dart';
 import '../../core/models/admin_models.dart';
+import '../../core/utils/formatting.dart';
 
 class CustomersScreen extends StatefulWidget {
-  const CustomersScreen({super.key});
+  // Text for the search box, such as an email from the top bar search.
+  final String initialSearch;
+
+  const CustomersScreen({super.key, this.initialSearch = ''});
 
   @override
   State<CustomersScreen> createState() => _CustomersScreenState();
@@ -20,11 +25,19 @@ class _CustomersScreenState extends State<CustomersScreen> {
   String _search = '';
   String _statusFilter = 'All';
   final Set<String> _processing = {};
+  late final TextEditingController _searchCtrl = TextEditingController(text: widget.initialSearch);
 
   @override
   void initState() {
     super.initState();
+    _search = widget.initialSearch;
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -33,10 +46,36 @@ class _CustomersScreenState extends State<CustomersScreen> {
     if (mounted) {
       setState(() {
         _users = data;
-        _filtered = data;
         _loading = false;
       });
+      _applyFilters();
     }
+  }
+
+  // A CSV of the customers on screen, filters included.
+  void _export() {
+    final saved = saveTextFile(
+      toCsv(
+        ['ID', 'Name', 'Email', 'Phone', 'City', 'Status', 'Joined', 'Orders', 'Total spent (Rs)'],
+        [
+          for (final u in _filtered)
+            [u.id, u.name, u.email, u.phone, u.city, u.status, u.joinDate, u.totalOrders, u.totalSpent.round()],
+        ],
+      ),
+      datedFileName('sewsmart-customers', 'csv'),
+      'text/csv',
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? '${_filtered.length} customers saved as a CSV file in your Downloads folder.'
+              : 'Files can only be saved from the browser.',
+          style: GoogleFonts.poppins(),
+        ),
+        backgroundColor: saved ? AdminColors.success : AdminColors.error,
+      ),
+    );
   }
 
   void _applyFilters() {
@@ -153,15 +192,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
               color: AdminColors.customerColor,
             ),
             action: AdminButton(
-              label: 'Export',
+              label: 'Export CSV',
               icon: Icons.download_rounded,
               isSmall: true,
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Exported!', style: GoogleFonts.poppins()),
-                  backgroundColor: AdminColors.success,
-                ),
-              ),
+              onPressed: _export,
             ),
           ),
           const SizedBox(height: 20),
@@ -174,6 +208,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 child: AdminTextField(
                   hint: 'Search by name, email or city...',
                   prefixIcon: Icons.search_rounded,
+                  controller: _searchCtrl,
                   onChanged: (v) {
                     _search = v;
                     _applyFilters();

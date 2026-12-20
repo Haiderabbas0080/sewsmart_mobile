@@ -6,7 +6,10 @@ import '../../core/services/admin_service.dart';
 import '../../navigation/admin_navigation.dart';
 
 class AdminLoginScreen extends StatefulWidget {
-  const AdminLoginScreen({super.key});
+  // A message above the form, such as why the admin was signed out.
+  final String? notice;
+
+  const AdminLoginScreen({super.key, this.notice});
 
   @override
   State<AdminLoginScreen> createState() => _AdminLoginScreenState();
@@ -15,25 +18,43 @@ class AdminLoginScreen extends StatefulWidget {
 class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final _emailCtrl = TextEditingController(text: 'admin@sewsmart.com');
   final _passCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
   bool _obscurePass = true;
   bool _isLoading = false;
   String? _error;
+  // Two-factor sign-in is on for this admin: the second step asks for the
+  // code from the authenticator app (docs/API.md 4.2).
+  bool _needsCode = false;
 
   @override
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
+    _codeCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _signIn() async {
+    if (_isLoading) return;
     setState(() {
       _isLoading = true;
       _error = null;
     });
-    final result = await AdminService().login(_emailCtrl.text, _passCtrl.text);
+    final result = await AdminService().login(
+      _emailCtrl.text,
+      _passCtrl.text,
+      code: _needsCode ? _codeCtrl.text : null,
+    );
     if (!mounted) return;
 
+    if (result.twoFactorRequired) {
+      setState(() {
+        _needsCode = true;
+        _isLoading = false;
+        _error = _codeCtrl.text.trim().isEmpty ? null : 'Enter the 6-digit code from your authenticator app.';
+      });
+      return;
+    }
     if (result.success) {
       Navigator.pushReplacement(
         context,
@@ -45,6 +66,15 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         _isLoading = false;
       });
     }
+  }
+
+  // Back to the email and password, such as to sign in as another admin.
+  void _startOver() {
+    setState(() {
+      _needsCode = false;
+      _codeCtrl.clear();
+      _error = null;
+    });
   }
 
   @override
@@ -119,6 +149,30 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                     ),
                     const SizedBox(height: 32),
 
+                    if (widget.notice != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AdminColors.warning.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AdminColors.warning.withValues(alpha: 0.35)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.lock_clock_rounded, color: AdminColors.warning, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.notice!,
+                                style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.text),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
                     // Hint box
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -155,6 +209,8 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       controller: _emailCtrl,
                       prefixIcon: Icons.email_outlined,
                       keyboardType: TextInputType.emailAddress,
+                      enabled: !_needsCode,
+                      onSubmitted: (_) => _signIn(),
                     ),
                     const SizedBox(height: 16),
 
@@ -170,7 +226,35 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                           : Icons.visibility_off_outlined,
                       onSuffixTap: () =>
                           setState(() => _obscurePass = !_obscurePass),
+                      enabled: !_needsCode,
+                      onSubmitted: (_) => _signIn(),
                     ),
+                    if (_needsCode) ...[
+                      const SizedBox(height: 16),
+                      AdminTextField(
+                        label: 'Verification Code',
+                        hint: '123456',
+                        controller: _codeCtrl,
+                        prefixIcon: Icons.verified_user_outlined,
+                        keyboardType: TextInputType.number,
+                        onSubmitted: (_) => _signIn(),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Two-factor sign-in is on. Open your authenticator app and enter the 6-digit code for SewSmart Admin.',
+                        style: GoogleFonts.poppins(fontSize: 11, color: AdminColors.textSecondary),
+                      ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: _isLoading ? null : _startOver,
+                          child: Text(
+                            'Use a different account',
+                            style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.primary),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
 
                     // Error
@@ -227,7 +311,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                                 ),
                               )
                             : Text(
-                                'Sign In',
+                                _needsCode ? 'Verify and Sign In' : 'Sign In',
                                 style: GoogleFonts.poppins(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,

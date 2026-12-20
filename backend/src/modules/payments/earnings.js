@@ -15,7 +15,6 @@ const { forbidden } = require('../../common/errors');
 const { startOfMonth, monthKey } = require('../../common/time');
 const { sumOf } = require('../../common/lists');
 const { requireRole } = require('../../middleware/auth');
-const { settleWithdrawals } = require('./settle');
 
 const router = Router();
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -26,7 +25,6 @@ const share = (payment, rate) => Math.round((payment.amount * (100 - (payment.co
 
 // Everything the earnings screen and a withdrawal need for one tailor.
 async function tailorBalance(tailorId, now = new Date()) {
-  await settleWithdrawals(tailorId, now);
   const [settings, orders, payments, gifts, withdrawals] = await Promise.all([
     store.collection('settings').findById('platform'),
     store.collection('orders').find({ tailor_id: tailorId }),

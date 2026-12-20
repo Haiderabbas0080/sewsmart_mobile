@@ -7,6 +7,8 @@
 //   DELETE /api/payout-accounts/:id
 //   GET    /api/withdrawals
 //   POST   /api/withdrawals                { amount? } no amount means the whole available balance
+// A withdrawal stays pending until the admin pays it or marks it failed in the
+// Payouts tab of the admin panel (4.12).
 
 const { Router } = require('express');
 
@@ -18,7 +20,6 @@ const { nowIso } = require('../../common/time');
 const { newestFirst } = require('../../common/lists');
 const { requireRole } = require('../../middleware/auth');
 const { tailorBalance } = require('./earnings');
-const { settleWithdrawals } = require('./settle');
 
 const router = Router();
 const accounts = store.collection('payout_accounts');
@@ -128,7 +129,6 @@ router.delete('/payout-accounts/:id', tailorsOnly, async (req, res) => {
 
 // GET /api/withdrawals — newest first.
 router.get('/withdrawals', tailorsOnly, async (req, res) => {
-  await settleWithdrawals(req.user.id);
   const list = (await withdrawals.find({ user_id: req.user.id })).sort(newestFirst('requested_at'));
   res.json(list.map(withdrawalView));
 });

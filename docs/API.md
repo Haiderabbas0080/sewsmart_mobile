@@ -27,7 +27,7 @@ This file is the agreement between the Flutter apps and the backend. Every endpo
 | Lists | A JSON array, newest first unless the endpoint says otherwise. Filters are optional query parameters. Leave one out to get everything. |
 | Authentication | `Authorization: Bearer <token>` on every route except login, register, OTP and forgot password. Admin routes need an admin token. |
 | Success | `200` with the object or array, `201` when something is created, `204` with no body when there is nothing to return, such as delete and logout. An action such as approve, cancel or resolve returns the updated object. |
-| Errors | The status code plus `{ "message": "..." }`. `400` invalid input, `401` missing or expired token or wrong credentials, `403` wrong role, `404` not found, `409` not allowed in the current state. |
+| Errors | The status code plus `{ "message": "..." }`. `400` invalid input, `401` missing or expired token or wrong credentials, `403` wrong role, `404` not found, `409` not allowed in the current state, `429` too many wrong attempts (the admin's two-factor codes, 4.2). |
 
 ## 2. Values
 
@@ -49,8 +49,9 @@ The API always sends and accepts the values in the middle column. The admin pane
 | Content report `action` | `remove`, `warn`, `dismiss` | Remove Content, Issue Warning, Dismiss Report |
 | Report `range` | `today`, `thisWeek`, `thisMonth`, `custom` | Today, This Week, This Month, Custom |
 | Saved payment method `type` | `jazzCash`, `easyPaisa`, `bank`, `card`, `cashOnDelivery` | Not shown in the admin panel |
-| Payout account `type` | `jazzCash`, `easyPaisa`, `bank` | Not shown in the admin panel |
-| Withdrawal `status` | `pending`, `paid`, `failed` | Not shown in the admin panel |
+| Payout account `type` | `jazzCash`, `easyPaisa`, `bank` | JazzCash, EasyPaisa, Bank |
+| Withdrawal `status` | `pending`, `paid`, `failed` | Same word, capitalised |
+| Coupon `status` | `active`, `inactive`, `expired` | Same word, capitalised |
 | Message `type` | `text`, `image`, `document` | Not shown in the admin panel |
 | Stream `status` | `live`, `ended` | Not shown in the admin panel |
 | Measurement `unit` | `cm`, `in` | Not shown in the admin panel |
@@ -727,7 +728,7 @@ The user's withdrawals, newest first. The payout history on the tailor payment s
 
 `amount` is optional. The Withdraw button sends none, which means the whole available balance, `available` in 3.28. It is paid to the default payout account. Returns `201` with the withdrawal as `pending`. `400` when the amount is below Rs 500 or above the available balance. `409` when the user has no payout account.
 
-The app says payouts are processed every Monday. Nothing in the admin panel lists or pays withdrawals yet, so a `pending` withdrawal becomes `paid` at 11:00 on the first Monday after it was asked for (decision 21).
+The app says payouts are processed every Monday. The admin sends the money and marks the withdrawal `paid` in the Payouts tab of the admin panel, or `failed` when it could not be sent (4.12). A withdrawal stays `pending` until then. A `failed` one no longer counts against the balance, so the tailor can ask again. The tailor gets a `payment` notification either way (decision 21).
 
 ### 3.13 Chat
 
@@ -1343,7 +1344,20 @@ A tailor earns an order's payment less the platform commission (decision 2) once
 
 ## 4. Admin panel endpoints
 
-All 33 endpoints are called from `sewsmart_admin/lib/core/services/admin_service.dart`. Every route except login needs an admin token.
+All 44 endpoints are called from `sewsmart_admin/lib/core/services/admin_service.dart`. Every route except login needs an admin token. The About box of the admin settings also reads `GET /api/health`, which needs no token:
+
+```json
+{
+  "status": "ok",
+  "time": "2026-12-20T10:00:00.000Z",
+  "version": "0.1.0",
+  "started_at": "2026-12-20T08:15:00.000Z",
+  "database": "mongodb",
+  "database_name": "sewsmart"
+}
+```
+
+`database` is `mongodb` when the data is kept in MongoDB and `memory` when `MONGODB_URI` is empty, and `database_name` is then `null`.
 
 ### 4.1 Overview
 
@@ -1352,6 +1366,9 @@ All 33 endpoints are called from `sewsmart_admin/lib/core/services/admin_service
 | `POST /api/admin/auth/login` | `login` | Login |
 | `POST /api/admin/auth/logout` | `logout` | Sidebar |
 | `PUT /api/admin/auth/password` | `changePassword` | Settings |
+| `POST /api/admin/auth/2fa/setup` | `startTwoFactor` | Settings |
+| `POST /api/admin/auth/2fa/enable` | `enableTwoFactor` | Settings |
+| `POST /api/admin/auth/2fa/disable` | `disableTwoFactor` | Settings |
 | `GET /api/admin/stats` | `getStats` | Dashboard |
 | `GET /api/admin/revenue/monthly` | `getMonthlyRevenue` | Dashboard |
 | `GET /api/admin/tailors/top` | `getTopTailors` | Dashboard |
@@ -1369,6 +1386,9 @@ All 33 endpoints are called from `sewsmart_admin/lib/core/services/admin_service
 | `PUT /api/admin/orders/:id/cancel` | `cancelOrder` | Orders |
 | `GET /api/admin/payments` | `getAllPayments` | Payments |
 | `GET /api/admin/payments/summary` | `getPaymentSummary` | Payments |
+| `GET /api/admin/withdrawals` | `getWithdrawals` | Payments (Payouts tab), Tailors |
+| `PUT /api/admin/withdrawals/:id/pay` | `payWithdrawal` | Payments (Payouts tab) |
+| `PUT /api/admin/withdrawals/:id/fail` | `failWithdrawal` | Payments (Payouts tab) |
 | `GET /api/admin/disputes` | `getDisputes` | Disputes |
 | `PUT /api/admin/disputes/:id/resolve` | `resolveDispute` | Disputes |
 | `GET /api/admin/reports` | `getReports` | Reports |
@@ -1382,6 +1402,11 @@ All 33 endpoints are called from `sewsmart_admin/lib/core/services/admin_service
 | `PUT /api/admin/settings` | `updateSettings` | Settings |
 | `POST /api/admin/settings/categories` | `addCategory` | Settings |
 | `DELETE /api/admin/settings/categories/:name` | `removeCategory` | Settings |
+| `GET /api/admin/notifications` | `getNotifications` | Top bar (notification bell) |
+| `GET /api/admin/coupons` | `getCoupons` | Coupons |
+| `POST /api/admin/coupons` | `createCoupon` | Coupons |
+| `PUT /api/admin/coupons/:code` | `setCouponActive` | Coupons |
+| `DELETE /api/admin/coupons/:code` | `deleteCoupon` | Coupons |
 
 ### 4.2 Auth
 
@@ -1412,6 +1437,40 @@ Response `200`:
 ```
 
 `401` when the email or password is wrong.
+
+**Two-factor sign-in.** An admin can turn on a second step in Settings. Sign-in then also needs the six-digit code from an authenticator app such as Google Authenticator (TOTP, RFC 6238, a new code every 30 seconds). When the email and password are right but the request has no `code`, the answer is `200` with no token:
+
+```json
+{
+  "two_factor_required": true
+}
+```
+
+The login screen then asks for the code and sends the email, the password and `"code": "492039"` again. `401` when the code is wrong or has expired. The code of the step before and the step after are accepted too, for phone clocks that are a little off, and each code works once. After five wrong codes in a row, codes are refused with `429` for five minutes.
+
+**`POST /api/admin/auth/2fa/setup`**
+
+No body. Starts turning two-factor sign-in on for the signed-in admin. Response `200`:
+
+```json
+{
+  "secret": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP",
+  "otpauth_url": "otpauth://totp/SewSmart%20Admin%3Aadmin%40sewsmart.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=SewSmart%20Admin&algorithm=SHA1&digits=6&period=30",
+  "qr_code": "data:image/gif;base64,R0lGODdh..."
+}
+```
+
+`qr_code` is the QR code of `otpauth_url` as an image to show; `secret` is for typing into the app by hand. Nothing changes until `2fa/enable` gets a right code made from this secret. `409` when two-factor sign-in is already on.
+
+**`POST /api/admin/auth/2fa/enable`**
+
+Request `{ "code": "492039" }`. Returns `200` with `{ "two_fa_enabled": true }`. `400` when the code is wrong, `409` when setup was not called first or it is already on.
+
+**`POST /api/admin/auth/2fa/disable`**
+
+Request `{ "password": "your-password" }`, because an open session alone must not turn it off. Returns `200` with `{ "two_fa_enabled": false }`. `400` when the password is wrong.
+
+If the phone with the codes is lost, `npm run seed` in the backend resets the demo data, admin included.
 
 **`POST /api/admin/auth/logout`**
 
@@ -1445,9 +1504,16 @@ Response `200`:
   "pending_verifications": 7,
   "registered_tailors": 312,
   "open_disputes": 4,
+  "pending_withdrawals": 2,
+  "pending_reports": 3,
   "this_month_revenue": 184200,
   "last_month_revenue": 162500,
-  "average_tailor_rating": 4.6
+  "average_tailor_rating": 4.6,
+  "new_users": 54,
+  "new_tailors": 6,
+  "new_orders": 212,
+  "orders_change": 8.2,
+  "revenue_change": -3.5
 }
 ```
 
@@ -1460,8 +1526,15 @@ Response `200`:
 | `pending_verifications` | Verification requests with status `pending` |
 | `registered_tailors` | Tailor accounts |
 | `open_disputes` | Disputes with status `open` |
+| `pending_withdrawals` | Withdrawals with status `pending`, waiting for the admin to pay them (4.12) |
+| `pending_reports` | Content reports with status `pending` |
 | `this_month_revenue`, `last_month_revenue` | `total_revenue` limited to the current and the previous calendar month |
 | `average_tailor_rating` | Average rating across tailors that have at least one review, to one decimal |
+| `new_users`, `new_tailors` | Accounts, and tailor accounts, that joined in the period |
+| `new_orders` | Orders placed in the period |
+| `orders_change`, `revenue_change` | `new_orders` and the period's `completed` payments against the same stretch of the period before, as a percentage with one decimal, such as `8.2` or `-3.5`. `null` when that stretch had none, so there is nothing to compare with. |
+
+The period is the current calendar month here, and the report's range in 4.9. "The same stretch of the period before" matches only the part of the period that has passed: on 20 December, 1 to 20 December compares with 1 to 20 November until the same time of day, never with all of November. A calendar month compares with the month before it, and any other range with the same number of days right before it. The stat cards show these figures in their small badges, such as "+3 this month" next to Total Users and "+8.2%" next to the revenue.
 
 **`GET /api/admin/revenue/monthly?months=6`**
 
@@ -1630,13 +1703,24 @@ Returns `204`. The request stays `pending` and the applicant gets a notification
     "garment_type": "Evening Gown",
     "amount": 8400,
     "status": "inProgress",
+    "measurements": "Chest 36, Waist 30",
+    "notes": null,
     "created_at": "2024-06-01T00:00:00.000Z",
+    "updated_at": "2024-06-03T11:20:00.000Z",
+    "accepted_at": "2024-06-01T08:00:00.000Z",
+    "started_at": "2024-06-02T09:15:00.000Z",
+    "checked_at": null,
+    "ready_at": null,
+    "delivered_at": null,
+    "completed_at": null,
+    "rejection_reason": null,
+    "cancelled_by": null,
     "city": "Karachi"
   }
 ]
 ```
 
-This is the mobile order object plus `city`, the customer's city. Extra mobile fields such as `measurements` and `notes` may be returned. The admin panel ignores them.
+This is the mobile order object plus `city`, the customer's city, and the time of each step for the timeline of the order details dialog: accepted, started (`inProgress`), quality check, ready for delivery (the delivery request), delivered and completed. A step the order has not reached, or skipped, is `null`. A rejected or cancelled order says when in `updated_at`.
 
 **`PUT /api/admin/orders/:id/cancel`**
 
@@ -1670,6 +1754,7 @@ This is the mobile payment object plus the two names. The admin table shows `tra
 {
   "total_revenue": 18900,
   "this_month": 5670,
+  "this_month_change": 12.4,
   "pending": 26400,
   "refunded": 7800
 }
@@ -1679,6 +1764,7 @@ This is the mobile payment object plus the two names. The admin table shows `tra
 | --- | --- |
 | `total_revenue` | Sum of `completed` payments |
 | `this_month` | Sum of `completed` payments in the current calendar month |
+| `this_month_change` | `this_month` against the same days of last month, as `revenue_change` in 4.3. `null` when there is nothing to compare with. |
 | `pending` | Sum of `pending` payments |
 | `refunded` | Sum of `refunded` payments |
 
@@ -1735,7 +1821,7 @@ Sets the dispute to `resolved` and stores both values. `409` when it is already 
 | `top_tailors` | The array from `GET /api/admin/tailors/top` |
 | `order_status_distribution` | Order count for each of the nine statuses, zeros included, for example `{ "pending": 287, "accepted": 12, "rejected": 31, "inProgress": 142, "qualityCheck": 18, "readyForDelivery": 9, "delivered": 40, "completed": 2801, "cancelled": 573 }`. The app groups them into its four tabs as in section 2. |
 
-The range applies to `total_orders` and `total_revenue` inside `stats`, and to `revenue_by_category`, `top_tailors` and `order_status_distribution`. Every other number is a current total. The response also has `from` and `to`, the start of the range and the end that is not included, as ISO dates. Today, this week (from Monday) and this month cover the whole day, week or month in Pakistan time. `range` defaults to `thisMonth`.
+The range applies to `total_orders` and `total_revenue` inside `stats`, to its period figures (`new_users` to `revenue_change`, 4.3), and to `revenue_by_category`, `top_tailors` and `order_status_distribution`. Every other number is a current total. The response also has `from` and `to`, the start of the range and the end that is not included, as ISO dates. Today, this week (from Monday) and this month cover the whole day, week or month in Pakistan time. `range` defaults to `thisMonth`.
 
 ### 4.10 Content moderation
 
@@ -1840,13 +1926,13 @@ A design or review that gets a report is marked `flagged`. After `warn` or `dism
 | --- | --- |
 | `commission_rate` | Percentage the platform keeps from each transaction, from 2 to 20 in steps of 0.5 |
 | `categories` | Garment categories. Change them with the two category endpoints. |
-| `notify_*` | Which events notify the admin |
-| `two_fa_enabled` | Stored only. The login screen has no second step yet. |
+| `notify_*` | Which kinds the notification bell shows (4.13): new orders, completed orders, verification requests, disputes, payments received and, for `notify_marketing`, tailors who are live |
+| `two_fa_enabled` | Whether the signed-in admin has two-factor sign-in on. It belongs to the admin's account and changes only through `/api/admin/auth/2fa` (4.2). |
 | `session_timeout` | Minutes of inactivity before the admin is signed out: 15, 30, 60 or 120 |
 
 **`PUT /api/admin/settings`**
 
-Send any of the fields above except `categories`. Fields that are left out keep their value. Returns the full settings object.
+Send any of the fields above except `categories`. Fields that are left out keep their value. `two_fa_enabled` is accepted but does not change anything. Returns the full settings object. The panel signs the admin out after `session_timeout` minutes without a click, key press or scroll.
 
 **`POST /api/admin/settings/categories`**
 
@@ -1864,17 +1950,135 @@ Returns `201` with the updated list of category names. `400` when the name is em
 
 URL-encode the name. Returns `204`. Tailors that already use the category keep it.
 
-### 4.12 Left for later
+### 4.12 Payouts
 
-These parts of the admin panel are outside this draft, because the screen or the data behind them is not ready.
+Tailors ask for withdrawals in the app (3.12). The admin sends the money by JazzCash, EasyPaisa or bank transfer, outside SewSmart, and then marks the withdrawal here.
 
-- An `image_url` on designs. The cards show a coloured placeholder.
-- Status dates for the order timeline. The dialog works them out from the current status and repeats the order date.
-- The change badges on the stat cards, such as +12%. They are fixed text.
-- The Export buttons. They only show a message.
-- A date picker for the Custom report range.
-- The search and notification icons in the top bar. Their handlers are empty.
-- The View button on the Tailors screen. Its handler is empty, and the list already returns what a detail dialog would show.
+**`GET /api/admin/withdrawals?status=`**
+
+`status` is `pending`, `paid` or `failed`. Newest request first.
+
+```json
+[
+  {
+    "id": "WD003",
+    "tailor_id": "T001",
+    "tailor_name": "Sana's Couture",
+    "owner_name": "Sana Fatima",
+    "phone": "0300-1234567",
+    "amount": 4200,
+    "status": "pending",
+    "requested_at": "2026-12-18T09:00:00.000Z",
+    "paid_at": null,
+    "failed_at": null,
+    "failure_reason": null,
+    "account": {
+      "id": "PA001",
+      "type": "bank",
+      "account_number": "0123-4567890",
+      "account_name": "Sana Fatima",
+      "bank_name": "HBL",
+      "iban": "PK36HABB0000123456789012",
+      "is_default": true
+    }
+  }
+]
+```
+
+`account` is where the tailor asked for the money to go, as in 3.12.
+
+**`PUT /api/admin/withdrawals/:id/pay`**
+
+No body. The admin has sent the money. Sets `paid` and `paid_at`, tells the tailor "Rs 4,200 was sent to your bank account 0123-4567890.", and returns the updated row. `409` when the withdrawal is not `pending`.
+
+**`PUT /api/admin/withdrawals/:id/fail`**
+
+Request `{ "reason": "The account number is wrong." }`. `reason` is optional and the tailor reads it. Sets `failed`, `failed_at` and `failure_reason`, so the amount is back in the tailor's available balance, tells the tailor, and returns the updated row. `409` when the withdrawal is not `pending`.
+
+### 4.13 Notification bell
+
+**`GET /api/admin/notifications`**
+
+What waits for the admin and what happened today, counted when asked. The panel asks when it opens and whenever the admin moves to another screen.
+
+```json
+{
+  "total": 9,
+  "items": [
+    { "type": "verifications", "count": 2 },
+    { "type": "disputes", "count": 3 },
+    { "type": "withdrawals", "count": 1, "amount": 4200 },
+    { "type": "new_orders", "count": 3 }
+  ]
+}
+```
+
+| `type` | Counts | Shown when |
+| --- | --- | --- |
+| `verifications` | Verification requests that are `pending` | `notify_new_verification` is on |
+| `disputes` | Disputes that are `open` | `notify_dispute` is on |
+| `withdrawals` | Withdrawals that are `pending`, with their total `amount` | Always |
+| `content_reports` | Content reports that are `pending` | Always |
+| `new_orders` | Orders placed today | `notify_new_order` is on |
+| `completed_orders` | Orders completed today | `notify_order_complete` is on |
+| `payments` | `completed` payments made today, with their total `amount` | `notify_payment` is on |
+| `live_streams` | Tailors who are live now | `notify_marketing` is on |
+
+Kinds with nothing to count are left out, and `total` adds up the counts. Today starts at midnight in Pakistan time.
+
+### 4.14 Coupons
+
+Customers type a coupon code when they place an order (3.5). The admin makes the codes.
+
+**`GET /api/admin/coupons`**
+
+Newest first. The demo coupons have no creation date and come last.
+
+```json
+[
+  {
+    "code": "EID20",
+    "percent": 20,
+    "tailor_id": null,
+    "tailor_name": null,
+    "min_amount": 2000,
+    "expires_at": "2027-01-19T19:00:00.000Z",
+    "active": true,
+    "status": "active",
+    "times_used": 3,
+    "created_at": "2026-12-20T10:00:00.000Z"
+  }
+]
+```
+
+`status` is `inactive` when the admin turned the coupon off, `expired` when it is on but past `expires_at`, and `active` otherwise. `tailor_id` limits a coupon to one tailor's orders, and `null` means every tailor. `times_used` counts the orders that used the code.
+
+**`POST /api/admin/coupons`**
+
+```json
+{
+  "code": "WINTER30",
+  "percent": 30,
+  "tailor_id": null,
+  "min_amount": 2500,
+  "expires_on": "2027-01-31"
+}
+```
+
+`code` is 3 to 20 letters or digits and is saved in capitals. `percent` is a whole number from 1 to 90. `tailor_id`, `min_amount` (default 0) and `expires_on`, the last day the code works, are optional. Returns `201` with the coupon. `400` when a field is not valid, `409` when the code already exists.
+
+**`PUT /api/admin/coupons/:code`**
+
+Request `{ "active": false }` turns the coupon off, and `true` turns it on again. Returns the coupon.
+
+**`DELETE /api/admin/coupons/:code`**
+
+Returns `204`. Orders that used the code keep it.
+
+### 4.15 Left for later
+
+- An `image_url` for most demo designs. Uploaded designs have one, and the cards show a coloured placeholder for the rest.
+- Uploading verification documents from the app. The admin dialogs show the uploaded files, and the demo requests have none.
 
 ## 5. Not designed yet
 
@@ -1886,8 +2090,6 @@ Every feature in both apps now has its endpoints, with their details. These part
 | Live video | Tailors and viewers have their endpoints (3.16 and 3.24). The video itself needs a streaming service (decision 12). |
 | Completing an order | The customer completes a delivered order with `PUT /api/orders/:id/status` (3.25), but the order tracking screen has no button for it yet. |
 | Saved try-on results | Results can be saved with `PUT /api/ai/try-on/:id/save`, but no endpoint lists them and no screen shows them. The try-on screen has to call `generateTryOn` first. |
-| Paying withdrawals | The mobile app can request a withdrawal, but no admin screen lists or pays them. Until one does, the server marks them paid on Monday (decision 21). |
-| Coupons | The app can validate a code, but no admin screen creates one. |
 | Live updates | Chat, notifications and stream numbers are read by asking again. Socket.IO can deliver them live later without changing these endpoints. |
 | Push notifications | Nothing registers a device for push yet. |
 
@@ -1917,5 +2119,5 @@ Each item states what this draft assumes. Change the draft if the team decides o
 18. **Reset code.** The reset email shows the token as a code as well as a link, because the app does not open links yet.
 19. **Rejected orders.** When a tailor rejects an order, its completed payment is refunded in full at once. An order cancelled by the admin is still not refunded by itself (decision 4).
 20. **Completing an order.** The customer completes a delivered order, which confirms receiving it. The tailor's earnings count an order only once it is completed.
-21. **Monday payouts.** Until an admin screen pays withdrawals, a pending withdrawal becomes paid at 11:00 on the first Monday after it was asked for.
+21. **Monday payouts.** The admin pays withdrawals by hand from the Payouts tab (4.12), and the app tells tailors this happens every Monday. Until 20 December 2026 the server marked them paid on Monday by itself.
 22. **Gift earnings.** Live stream gifts go to the tailor in full. No commission is taken from them.

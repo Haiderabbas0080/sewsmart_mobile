@@ -4,7 +4,14 @@
 // Ayesha (C001, as in the mobile mock), and a payout account and past
 // withdrawals for Sana's Couture (T001).
 
-const { payoutTime } = require('./settle');
+const { startOfWeek, DAY_MS } = require('../../common/time');
+
+// 11:00 on the first Monday after `requestedAt`, the day the admin pays out
+// withdrawals (docs/API.md 3.12).
+function nextPayout(requestedAt) {
+  const nextMonday = startOfWeek(new Date(requestedAt)).getTime() + 7 * DAY_MS;
+  return new Date(nextMonday + 11 * 60 * 60 * 1000);
+}
 
 module.exports = async ({ store, at }) => {
   await store.collection('payment_methods').insertMany([
@@ -19,10 +26,10 @@ module.exports = async ({ store, at }) => {
   };
   await store.collection('payout_accounts').insert({ ...account, user_id: 'T001', created_at: at(170) });
 
-  // Paid on the Monday after the request, as settle.js would.
+  // Paid by the admin on the Monday after the request.
   const paid = (id, amount, days) => ({
     id, user_id: 'T001', amount, status: 'paid', requested_at: at(days),
-    paid_at: payoutTime(at(days)).toISOString(), account,
+    paid_at: nextPayout(at(days)).toISOString(), paid_by: 'AD001', account,
   });
   await store.collection('withdrawals').insertMany([paid('WD001', 12400, 75), paid('WD002', 9800, 40)]);
 };

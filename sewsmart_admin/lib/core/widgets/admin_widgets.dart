@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../services/file_saver.dart';
 import '../theme/admin_theme.dart';
 
 // ─────────────────────────────────────────────────────────────
@@ -66,7 +67,11 @@ class StatCard extends StatelessWidget {
   final String value;
   final String label;
   final String? changeText;
+  // true: green with an up arrow. false: red with a down arrow. null: grey,
+  // for no change.
   final bool? isPositiveChange;
+  // Says what the change compares, shown when the pointer rests on it.
+  final String? changeTooltip;
 
   const StatCard({
     super.key,
@@ -76,6 +81,7 @@ class StatCard extends StatelessWidget {
     required this.label,
     this.changeText,
     this.isPositiveChange,
+    this.changeTooltip,
   });
 
   @override
@@ -97,9 +103,12 @@ class StatCard extends StatelessWidget {
                 child: Icon(icon, color: iconColor, size: 22),
               ),
               if (changeText != null)
-                _ChangeBadge(
-                  text: changeText!,
-                  isPositive: isPositiveChange ?? true,
+                Tooltip(
+                  message: changeTooltip ?? '',
+                  child: _ChangeBadge(
+                    text: changeText!,
+                    isPositive: isPositiveChange,
+                  ),
                 ),
             ],
           ),
@@ -130,25 +139,30 @@ class StatCard extends StatelessWidget {
 
 class _ChangeBadge extends StatelessWidget {
   final String text;
-  final bool isPositive;
+  // null for no change: grey, without an arrow.
+  final bool? isPositive;
 
   const _ChangeBadge({required this.text, required this.isPositive});
 
   @override
   Widget build(BuildContext context) {
-    final color = isPositive ? AdminColors.success : AdminColors.error;
-    final icon = isPositive ? Icons.arrow_upward : Icons.arrow_downward;
+    final positive = isPositive;
+    final color = positive == null
+        ? AdminColors.textSecondary
+        : (positive ? AdminColors.success : AdminColors.error);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 11, color: color),
-          const SizedBox(width: 2),
+          if (positive != null) ...[
+            Icon(positive ? Icons.arrow_upward : Icons.arrow_downward, size: 11, color: color),
+            const SizedBox(width: 2),
+          ],
           Text(
             text,
             style: GoogleFonts.poppins(
@@ -357,7 +371,8 @@ class AdminRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: List.generate(cells.length, (i) {
-              final flex = i < flexValues.length ? flexValues[i].toInt() : 1;
+              // Tenths, so 1.5 and 2.5 keep their proportions.
+              final flex = i < flexValues.length ? (flexValues[i] * 10).round() : 10;
               return Expanded(flex: flex, child: cells[i]);
             }),
           ),
@@ -480,6 +495,8 @@ class AdminTextField extends StatelessWidget {
   final IconData? suffixIcon;
   final VoidCallback? onSuffixTap;
   final ValueChanged<String>? onChanged;
+  // Called when Enter is pressed in the box.
+  final ValueChanged<String>? onSubmitted;
   final bool obscureText;
   final TextInputType? keyboardType;
   final String? label;
@@ -494,6 +511,7 @@ class AdminTextField extends StatelessWidget {
     this.suffixIcon,
     this.onSuffixTap,
     this.onChanged,
+    this.onSubmitted,
     this.obscureText = false,
     this.keyboardType,
     this.label,
@@ -521,6 +539,7 @@ class AdminTextField extends StatelessWidget {
         TextField(
           controller: controller,
           onChanged: onChanged,
+          onSubmitted: onSubmitted,
           obscureText: obscureText,
           keyboardType: keyboardType,
           maxLines: maxLines,
@@ -653,7 +672,8 @@ class TableHeader extends StatelessWidget {
       ),
       child: Row(
         children: List.generate(columns.length, (i) {
-          final flex = i < flexValues.length ? flexValues[i].toInt() : 1;
+          // Tenths, the same as AdminRow, so the headers sit above their cells.
+          final flex = i < flexValues.length ? (flexValues[i] * 10).round() : 10;
           return Expanded(
             flex: flex,
             child: Text(
@@ -827,6 +847,153 @@ class EmptyState extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// DocumentThumb — one uploaded verification document
+// ─────────────────────────────────────────────────────────────
+// Shows the picture when there is one, and a tap opens it large. A PDF opens
+// in a new browser tab. Without a file it says "Not uploaded".
+class DocumentThumb extends StatelessWidget {
+  final String label;
+  final String url;
+  final IconData icon;
+  final Color color;
+
+  const DocumentThumb({
+    super.key,
+    required this.label,
+    required this.url,
+    this.icon = Icons.badge_rounded,
+    this.color = AdminColors.info,
+  });
+
+  bool get _isPdf => url.toLowerCase().endsWith('.pdf');
+
+  @override
+  Widget build(BuildContext context) {
+    final hasFile = url.isNotEmpty;
+    final tint = hasFile ? color : AdminColors.textSecondary;
+    final box = Container(
+      width: 130,
+      height: 90,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tint.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tint.withValues(alpha: 0.3)),
+      ),
+      child: hasFile && !_isPdf
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) =>
+                      _note(Icons.broken_image_outlined, 'Cannot load', tint),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    color: Colors.black54,
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(fontSize: 10, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : _note(hasFile ? Icons.picture_as_pdf_rounded : icon, hasFile ? 'PDF · open' : 'Not uploaded', tint),
+    );
+    if (!hasFile) return box;
+    return Tooltip(
+      message: _isPdf ? 'Open $label in a new tab' : 'View $label',
+      child: InkWell(
+        onTap: () => _open(context),
+        borderRadius: BorderRadius.circular(10),
+        child: box,
+      ),
+    );
+  }
+
+  Widget _note(IconData iconData, String note, Color tint) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(iconData, color: tint, size: 24),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(fontSize: 11, color: tint, fontWeight: FontWeight.w500),
+        ),
+        Text(note, style: GoogleFonts.poppins(fontSize: 10, color: AdminColors.textSecondary)),
+      ],
+    );
+  }
+
+  void _open(BuildContext context) {
+    if (_isPdf) {
+      openInNewTab(url);
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(40),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(label, style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w600)),
+                  ),
+                  IconButton(
+                    tooltip: 'Open in a new tab',
+                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                    onPressed: () => openInNewTab(url),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: InteractiveViewer(
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) => Padding(
+                      padding: const EdgeInsets.all(40),
+                      child: Text(
+                        'The file could not be loaded.',
+                        style: GoogleFonts.poppins(color: AdminColors.textSecondary),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

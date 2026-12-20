@@ -6,7 +6,10 @@ import 'dart:math' as math;
 import '../../core/theme/admin_theme.dart';
 import '../../core/widgets/admin_widgets.dart';
 import '../../core/services/admin_service.dart';
+import '../../core/services/file_saver.dart';
 import '../../core/models/admin_models.dart';
+import '../../core/utils/formatting.dart';
+import 'report_pdf.dart';
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -23,6 +26,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   DateTimeRange? _customRange;
 
   final _ranges = ['Today', 'This Week', 'This Month', 'Custom'];
+  bool _exporting = false;
 
   @override
   void initState() {
@@ -63,6 +67,63 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _load();
   }
 
+  // What the change badges compare, for their tooltips.
+  String get _changeNote {
+    switch (_range) {
+      case 'Today':
+        return 'Against yesterday until this time';
+      case 'This Week':
+        return 'Against the same days of last week';
+      case 'This Month':
+        return 'Against the same days of last month';
+      default:
+        return 'Against the same number of days before the range';
+    }
+  }
+
+  // "This Month (1 Dec 2026 - 31 Dec 2026)" for the PDF. The end of the
+  // range is not included, so the last day is one before it.
+  String _rangeTitle(AdminReport report) {
+    final from = report.from;
+    final to = report.to;
+    if (from == null || to == null) return _chipLabel(_range);
+    final lastDay = to.subtract(const Duration(days: 1));
+    final days = from.year == lastDay.year && from.month == lastDay.month && from.day == lastDay.day
+        ? dayLabel(from)
+        : '${dayLabel(from)} - ${dayLabel(lastDay)}';
+    return _range == 'Custom' ? days : '$_range ($days)';
+  }
+
+  void _showMessage(String text, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text, style: GoogleFonts.poppins()), backgroundColor: color),
+    );
+  }
+
+  // Makes the PDF of the report on screen and downloads it.
+  Future<void> _exportPdf() async {
+    final report = _report;
+    if (report == null || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final bytes = await buildReportPdf(
+        report,
+        rangeLabel: _rangeTitle(report),
+        preparedBy: _service.adminName,
+      );
+      final saved = saveFile(bytes, datedFileName('sewsmart-report', 'pdf'), 'application/pdf');
+      if (!mounted) return;
+      _showMessage(
+        saved ? 'Report saved as a PDF in your Downloads folder.' : 'The PDF can only be saved from the browser.',
+        saved ? AdminColors.success : AdminColors.error,
+      );
+    } catch (e) {
+      if (mounted) _showMessage('The PDF could not be made: $e', AdminColors.error);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
   String _chipLabel(String range) {
     final custom = _customRange;
     if (range != 'Custom' || custom == null) return range;
@@ -97,12 +158,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
               label: 'Export PDF',
               icon: Icons.picture_as_pdf_rounded,
               isSmall: true,
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Report exported as PDF!', style: GoogleFonts.poppins()),
-                  backgroundColor: AdminColors.success,
-                ),
-              ),
+              isLoading: _exporting,
+              onPressed: _exportPdf,
             ),
           ),
           const SizedBox(height: 20),
@@ -139,17 +196,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
           const SizedBox(height: 24),
 
-          // 6 metric cards
+          // 6 metric cards. The badges compare the range with the same
+          // stretch of the period before it (docs/API.md 4.3).
           Row(
             children: [
               Expanded(
                 child: StatCard(
                   icon: Icons.people_rounded,
                   iconColor: AdminColors.customerColor,
-                  value: '${stats.totalUsers}',
+                  value: countLabel(stats.totalUsers),
                   label: 'Total Users',
-                  changeText: '+12%',
+                  changeText: stats.newUsers > 0 ? '+${stats.newUsers} new' : null,
                   isPositiveChange: true,
+                  changeTooltip: 'Accounts that joined in this range',
                 ),
               ),
               const SizedBox(width: 16),
@@ -157,10 +216,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: StatCard(
                   icon: Icons.receipt_long_rounded,
                   iconColor: AdminColors.info,
-                  value: '${stats.totalOrders}',
-                  label: 'Total Orders',
-                  changeText: '+8%',
-                  isPositiveChange: true,
+                  value: countLabel(stats.totalOrders),
+                  label: 'Orders in Range',
+                  changeText: stats.ordersChange == null ? null : percentLabel(stats.ordersChange!),
+                  isPositiveChange: stats.ordersChange == null ? null : changeDirection(stats.ordersChange!),
+                  changeTooltip: _changeNote,
                 ),
               ),
               const SizedBox(width: 16),
@@ -168,10 +228,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: StatCard(
                   icon: Icons.payments_rounded,
                   iconColor: AdminColors.success,
-                  value: 'Rs. ${(stats.totalRevenue / 1000000).toStringAsFixed(1)}M',
-                  label: 'Total Revenue',
-                  changeText: '+15%',
-                  isPositiveChange: true,
+                  value: compactRs(stats.totalRevenue),
+                  label: 'Revenue in Range',
+                  changeText: stats.revenueChange == null ? null : percentLabel(stats.revenueChange!),
+                  isPositiveChange: stats.revenueChange == null ? null : changeDirection(stats.revenueChange!),
+                  changeTooltip: _changeNote,
                 ),
               ),
             ],
@@ -183,10 +244,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: StatCard(
                   icon: Icons.design_services_rounded,
                   iconColor: AdminColors.tailorColor,
-                  value: '${stats.registeredTailors}',
-                  label: 'Active Tailors',
-                  changeText: '+5%',
+                  value: countLabel(stats.registeredTailors),
+                  label: 'Registered Tailors',
+                  changeText: stats.newTailors > 0 ? '+${stats.newTailors} new' : null,
                   isPositiveChange: true,
+                  changeTooltip: 'Tailors that joined in this range',
                 ),
               ),
               const SizedBox(width: 16),
@@ -194,7 +256,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 child: StatCard(
                   icon: Icons.gavel_rounded,
                   iconColor: AdminColors.error,
-                  value: '${stats.openDisputes}',
+                  value: countLabel(stats.openDisputes),
                   label: 'Open Disputes',
                 ),
               ),
@@ -205,8 +267,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   iconColor: AdminColors.warning,
                   value: stats.averageTailorRating.toStringAsFixed(1),
                   label: 'Avg. Rating',
-                  changeText: '+0.2',
-                  isPositiveChange: true,
                 ),
               ),
             ],
@@ -284,7 +344,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                   getTitlesWidget: (value, meta) {
                                     if (value == 0) return const SizedBox();
                                     return Text(
-                                      '${(value / 1000).toStringAsFixed(0)}K',
+                                      compactNumber(value),
                                       style: GoogleFonts.poppins(
                                           fontSize: 10, color: AdminColors.textSecondary),
                                     );
@@ -358,7 +418,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                   style: GoogleFonts.poppins(fontSize: 12)),
                             ),
                             Text(
-                              'Rs. ${(cat.amount / 1000).toStringAsFixed(0)}K',
+                              compactRs(cat.amount),
                               style: GoogleFonts.poppins(
                                   fontSize: 12, fontWeight: FontWeight.w600),
                             ),
@@ -422,7 +482,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           ]),
                           Text(e.value.city, style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary)),
                           Text('${e.value.orders}', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600)),
-                          Text('Rs. ${(e.value.revenue / 1000).toStringAsFixed(0)}K',
+                          Text(compactRs(e.value.revenue),
                               style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600)),
                           Row(children: [
                             const Icon(Icons.star_rounded, size: 13, color: AdminColors.warning),

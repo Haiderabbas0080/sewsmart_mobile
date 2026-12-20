@@ -7,12 +7,16 @@ const assert = require('node:assert/strict');
 
 const { request, store, createApp, freshData, tokenFor, bearer, ADMIN } = require('./helpers');
 const time = require('../src/common/time');
+const totp = require('../src/common/totp');
+const figures = require('../src/modules/admin/figures');
 
 const app = createApp();
 const asAdmin = () => bearer(tokenFor('AD001'));
 const get = (path) => request(app).get(path).set(asAdmin());
 const put = (path, body) => request(app).put(path).set(asAdmin()).send(body);
 const del = (path) => request(app).delete(path).set(asAdmin());
+const post = (path, body) => request(app).post(path).set(asAdmin()).send(body);
+const login = (body) => request(app).post('/api/admin/auth/login').send(body);
 
 const sum = (items) => items.reduce((total, item) => total + item.amount, 0);
 
@@ -76,8 +80,19 @@ describe('M2 dashboard', () => {
     const res = await get('/api/admin/stats');
     assert.equal(res.status, 200);
     const payments = await store.collection('payments').find({ status: 'completed' });
+    const users = (await store.collection('users').find()).filter((user) => !user.deleted_at);
+    const orders = await store.collection('orders').find();
+    const now = Date.now();
     const monthStart = time.startOfMonth(new Date()).getTime();
     const lastMonthStart = time.startOfMonth(new Date(), 1).getTime();
+    // This month so far, and the same stretch of last month.
+    const lastMonthCut = Math.min(lastMonthStart + (now - monthStart), monthStart);
+    const thisMonth = (iso) => Date.parse(iso) >= monthStart;
+    const lastMonth = (iso) => Date.parse(iso) >= lastMonthStart && Date.parse(iso) < monthStart;
+    const lastStretch = (iso) => Date.parse(iso) >= lastMonthStart && Date.parse(iso) < lastMonthCut;
+    const change = (current, previous) => (previous ? Math.round(((current - previous) / previous) * 1000) / 10 : null);
+    const ordersNow = orders.filter((order) => thisMonth(order.created_at)).length;
+    const revenueNow = sum(payments.filter((p) => thisMonth(p.created_at)));
     assert.deepEqual(res.body, {
       total_users: 16,
       total_orders: 24,
@@ -86,13 +101,38 @@ describe('M2 dashboard', () => {
       pending_verifications: 2,
       registered_tailors: 8,
       open_disputes: 3,
-      this_month_revenue: sum(payments.filter((p) => Date.parse(p.created_at) >= monthStart)),
-      last_month_revenue: sum(payments.filter((p) => {
-        const at = Date.parse(p.created_at);
-        return at >= lastMonthStart && at < monthStart;
-      })),
+      pending_withdrawals: 0,
+      pending_reports: 2,
+      this_month_revenue: revenueNow,
+      last_month_revenue: sum(payments.filter((p) => lastMonth(p.created_at))),
       average_tailor_rating: 3.6,
+      new_users: users.filter((user) => thisMonth(user.created_at)).length,
+      new_tailors: users.filter((user) => user.role === 'tailor' && thisMonth(user.created_at)).length,
+      new_orders: ordersNow,
+      orders_change: change(ordersNow, orders.filter((order) => lastStretch(order.created_at)).length),
+      revenue_change: change(revenueNow, sum(payments.filter((p) => lastStretch(p.created_at)))),
     });
+  });
+
+  it('compares a period with the same stretch of the period before', () => {
+    const now = new Date('2026-12-20T10:00:00Z'); // 15:00 in Pakistan
+    const iso = (range) => [range.from.toISOString(), range.to.toISOString()];
+    // 1 to 20 December so far, against 1 to 20 November until the same time.
+    assert.deepEqual(iso(figures.previousStretch(figures.thisMonth(now), now)), ['2026-10-31T19:00:00.000Z', '2026-11-20T10:00:00.000Z']);
+    // On 31 March, February ends first.
+    const march = new Date('2027-03-31T12:00:00Z');
+    assert.deepEqual(iso(figures.previousStretch(figures.thisMonth(march), march)), ['2027-01-31T19:00:00.000Z', '2027-02-28T19:00:00.000Z']);
+    // Today until now, against yesterday until the same time.
+    const today = figures.reportRange({ range: 'today' }, now);
+    assert.deepEqual(iso(figures.previousStretch(today, now)), ['2026-12-18T19:00:00.000Z', '2026-12-19T10:00:00.000Z']);
+    // A past custom range, against the same number of days right before it.
+    const november = figures.reportRange({ range: 'custom', from: '2026-11-01', to: '2026-11-30' }, now);
+    assert.deepEqual(iso(figures.previousStretch(november, now)), ['2026-10-01T19:00:00.000Z', '2026-10-31T19:00:00.000Z']);
+
+    assert.equal(figures.percentChange(150, 100), 50);
+    assert.equal(figures.percentChange(2, 3), -33.3);
+    assert.equal(figures.percentChange(0, 4), -100);
+    assert.equal(figures.percentChange(5, 0), null);
   });
 
   it('gives six months of revenue, oldest first, ending this month', async () => {
@@ -200,6 +240,20 @@ describe('M7 orders', () => {
     for (const key of ['customer_id', 'tailor_id', 'garment_type', 'amount', 'status', 'created_at', 'measurements']) {
       assert.ok(key in first, `missing ${key}`);
     }
+    for (const key of ['updated_at', 'accepted_at', 'started_at', 'checked_at', 'ready_at', 'delivered_at', 'completed_at']) {
+      assert.ok(res.body.every((row) => key in row), `missing ${key}`);
+    }
+    assert.equal(first.accepted_at, null, 'a pending order has no accepted time');
+  });
+
+  it('gives the times of the steps an order went through', async () => {
+    await store.collection('orders').updateById('ORD-1008', {
+      accepted_at: '2026-12-01T10:00:00.000Z',
+      delivery_schedule: { status: 'pending_reply', requested_at: '2026-12-05T10:00:00.000Z' },
+    });
+    const row = (await get('/api/admin/orders')).body.find((order) => order.id === 'ORD-1008');
+    assert.equal(row.accepted_at, '2026-12-01T10:00:00.000Z');
+    assert.equal(row.ready_at, '2026-12-05T10:00:00.000Z');
   });
 
   it('filters by status and limits', async () => {
@@ -250,7 +304,9 @@ describe('M8 payments', () => {
     assert.equal(res.body.total_revenue, 164900);
     assert.equal(res.body.pending, 11400);
     assert.equal(res.body.refunded, 1500);
-    assert.equal(res.body.this_month, (await get('/api/admin/stats')).body.this_month_revenue);
+    const stats = (await get('/api/admin/stats')).body;
+    assert.equal(res.body.this_month, stats.this_month_revenue);
+    assert.equal(res.body.this_month_change, stats.revenue_change);
   });
 });
 
@@ -275,6 +331,12 @@ describe('M10 reports', () => {
     assert.equal(res.body.order_status_distribution.completed, 14);
     assert.deepEqual(res.body.revenue_by_category.map((row) => row.category), ['Bridal', 'Eastern', 'Western', 'Casual']);
     assert.equal(res.body.revenue_by_category.reduce((total, row) => total + row.amount, 0), 164900);
+    // The period figures cover the range. Nothing came before it to compare with.
+    assert.equal(res.body.stats.new_users, 16);
+    assert.equal(res.body.stats.new_tailors, 8);
+    assert.equal(res.body.stats.new_orders, 24);
+    assert.equal(res.body.stats.orders_change, null);
+    assert.equal(res.body.stats.revenue_change, null);
   });
 
   it('checks the range', async () => {
@@ -370,5 +432,250 @@ describe('M12 settings', () => {
     assert.equal((await del('/api/admin/settings/categories/children')).status, 204);
     assert.equal((await del('/api/admin/settings/categories/Children')).status, 404);
     assert.deepEqual((await get('/api/admin/settings')).body.categories, ['Bridal', 'Eastern', 'Western', 'Casual']);
+  });
+});
+
+describe('M1 two-factor sign-in', () => {
+  // The code an authenticator app shows `steps` steps of 30 seconds from now.
+  const codeFor = (secret, steps = 0) => totp.codeAt(secret, totp.stepAt(Date.now()) + steps);
+
+  async function turnOn() {
+    const setup = await post('/api/admin/auth/2fa/setup');
+    assert.equal(setup.status, 200);
+    const enabled = await post('/api/admin/auth/2fa/enable', { code: codeFor(setup.body.secret) });
+    assert.equal(enabled.status, 200);
+    return setup.body.secret;
+  }
+
+  it('starts with a secret, a link and a QR code', async () => {
+    const res = await post('/api/admin/auth/2fa/setup');
+    assert.equal(res.status, 200);
+    assert.match(res.body.secret, /^[A-Z2-7]{32}$/);
+    assert.match(res.body.otpauth_url, /^otpauth:\/\/totp\/SewSmart%20Admin%3Aadmin%40sewsmart\.com\?secret=[A-Z2-7]{32}&issuer=SewSmart%20Admin/);
+    assert.match(res.body.qr_code, /^data:image\/gif;base64,/);
+    // Nothing changes until a code arrives.
+    assert.equal((await get('/api/admin/settings')).body.two_fa_enabled, false);
+    assert.equal((await login(ADMIN)).body.token !== undefined, true);
+  });
+
+  it('turns on only with a right code', async () => {
+    assert.equal((await post('/api/admin/auth/2fa/enable', { code: '123456' })).status, 409, 'setup comes first');
+    const { body } = await post('/api/admin/auth/2fa/setup');
+    const wrong = await post('/api/admin/auth/2fa/enable', { code: codeFor(body.secret, 5) });
+    assert.equal(wrong.status, 400);
+    assert.match(wrong.body.message, /wrong or has expired/);
+    const right = await post('/api/admin/auth/2fa/enable', { code: codeFor(body.secret) });
+    assert.deepEqual(right.body, { two_fa_enabled: true });
+    assert.equal((await get('/api/admin/settings')).body.two_fa_enabled, true);
+    assert.equal((await post('/api/admin/auth/2fa/setup')).status, 409);
+  });
+
+  it('asks for the code after the password, and takes each code once', async () => {
+    const secret = await turnOn();
+    const first = await login(ADMIN);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body, { two_factor_required: true });
+
+    assert.equal((await login({ ...ADMIN, password: 'wrong-pass' })).status, 401, 'the password is still checked first');
+    assert.equal((await login({ ...ADMIN, code: '000000' })).status, 401);
+    // The code used to turn it on was spent, so the next one signs in.
+    const next = codeFor(secret, 1);
+    const signedIn = await login({ ...ADMIN, code: next });
+    assert.equal(signedIn.status, 200);
+    assert.ok(signedIn.body.token);
+    assert.equal((await login({ ...ADMIN, code: next })).status, 401, 'a used code is refused');
+  });
+
+  it('locks the codes for a while after five wrong ones', async () => {
+    const secret = await turnOn();
+    for (let i = 0; i < 5; i += 1) assert.equal((await login({ ...ADMIN, code: '000000' })).status, 401);
+    const locked = await login({ ...ADMIN, code: codeFor(secret, 1) });
+    assert.equal(locked.status, 429);
+    assert.match(locked.body.message, /Too many wrong codes/);
+  });
+
+  it('turns off with the password, and settings cannot turn it off', async () => {
+    await turnOn();
+    const viaSettings = await put('/api/admin/settings', { two_fa_enabled: false, notify_payment: true });
+    assert.equal(viaSettings.status, 200);
+    assert.equal(viaSettings.body.two_fa_enabled, true);
+    assert.equal(viaSettings.body.notify_payment, true);
+
+    assert.equal((await post('/api/admin/auth/2fa/disable', { password: 'wrong-pass' })).status, 400);
+    const off = await post('/api/admin/auth/2fa/disable', { password: ADMIN.password });
+    assert.deepEqual(off.body, { two_fa_enabled: false });
+    assert.ok((await login(ADMIN)).body.token);
+  });
+});
+
+describe('M13 payouts', () => {
+  const asTailor = bearer(tokenFor('T001'));
+  const requestWithdrawal = (amount) => request(app).post('/api/withdrawals').set(asTailor).send({ amount });
+
+  it('lists withdrawals with the tailor and the payout account', async () => {
+    const res = await get('/api/admin/withdrawals');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.map((row) => [row.id, row.status]), [['WD002', 'paid'], ['WD001', 'paid']]);
+    assert.equal(res.body[0].tailor_name, "Sana's Couture");
+    assert.equal(res.body[0].account.bank_name, 'HBL');
+    assert.equal((await get('/api/admin/withdrawals?status=pending')).body.length, 0);
+    assert.equal((await get('/api/admin/withdrawals?status=sent')).status, 400);
+    assert.equal((await request(app).get('/api/admin/withdrawals').set(asTailor)).status, 403);
+  });
+
+  it('pays a pending withdrawal and tells the tailor', async () => {
+    const { body: asked } = await requestWithdrawal(4200);
+    assert.equal((await get('/api/admin/stats')).body.pending_withdrawals, 1);
+    const pending = await get('/api/admin/withdrawals?status=pending');
+    assert.deepEqual(pending.body.map((row) => [row.id, row.amount]), [[asked.id, 4200]]);
+
+    const paid = await put(`/api/admin/withdrawals/${asked.id}/pay`);
+    assert.equal(paid.status, 200);
+    assert.equal(paid.body.status, 'paid');
+    assert.ok(paid.body.paid_at);
+    const mine = (await request(app).get('/api/withdrawals').set(asTailor)).body.find((row) => row.id === asked.id);
+    assert.equal(mine.status, 'paid');
+    const [note] = await store.collection('notifications').find({ user_id: 'T001', title: 'Withdrawal paid' });
+    assert.equal(note.body, 'Rs 4,200 was sent to your bank account 0123-4567890.');
+    assert.equal((await put(`/api/admin/withdrawals/${asked.id}/pay`)).status, 409);
+    assert.equal((await put('/api/admin/withdrawals/WD999/pay')).status, 404);
+  });
+
+  it('marks a withdrawal failed and gives the money back to the balance', async () => {
+    const before = (await request(app).get('/api/tailors/T001/earnings').set(asTailor)).body.available;
+    const { body: asked } = await requestWithdrawal(1000);
+    const failed = await put(`/api/admin/withdrawals/${asked.id}/fail`, { reason: 'The account number is wrong.' });
+    assert.equal(failed.status, 200);
+    assert.equal(failed.body.status, 'failed');
+    assert.equal(failed.body.failure_reason, 'The account number is wrong.');
+    const after = (await request(app).get('/api/tailors/T001/earnings').set(asTailor)).body;
+    assert.equal(after.available, before);
+    assert.equal(after.requested, 0);
+    const [note] = await store.collection('notifications').find({ user_id: 'T001', title: 'Withdrawal failed' });
+    assert.equal(note.body, 'The account number is wrong. Rs 1,000 is back in your available balance, so you can withdraw it again.');
+    assert.equal((await put(`/api/admin/withdrawals/${asked.id}/fail`)).status, 409);
+  });
+
+  it('gives a general reason when none is sent', async () => {
+    const { body: asked } = await requestWithdrawal(800);
+    const failed = await put(`/api/admin/withdrawals/${asked.id}/fail`);
+    assert.equal(failed.body.failure_reason, 'The payout could not be sent to your payout account');
+  });
+});
+
+describe('M14 notification bell', () => {
+  const bell = async () => (await get('/api/admin/notifications')).body;
+  const types = (body) => body.items.map((item) => item.type);
+
+  it('shows what waits for the admin, as the settings allow', async () => {
+    const startOfToday = time.startOfDay(new Date()).getTime();
+    const newToday = (await store.collection('orders').find()).filter((o) => Date.parse(o.created_at) >= startOfToday).length;
+    const body = await bell();
+    const expected = { verifications: 2, disputes: 3, content_reports: 2 };
+    if (newToday) expected.new_orders = newToday;
+    for (const [type, count] of Object.entries(expected)) {
+      assert.equal(body.items.find((item) => item.type === type)?.count, count, type);
+    }
+    // Payments and live streams are switched off in the demo settings.
+    assert.ok(!types(body).includes('payments'));
+    assert.ok(!types(body).includes('live_streams'));
+    assert.ok(body.items.every((item) => item.count > 0));
+    assert.equal(body.total, body.items.reduce((total, item) => total + item.count, 0));
+  });
+
+  it('follows the notification settings', async () => {
+    await put('/api/admin/settings', { notify_dispute: false, notify_new_verification: false, notify_marketing: true });
+    const body = await bell();
+    assert.ok(!types(body).includes('disputes'));
+    assert.ok(!types(body).includes('verifications'));
+    assert.equal(body.items.find((item) => item.type === 'live_streams').count, 2);
+  });
+
+  it('always shows withdrawals to pay, with their total', async () => {
+    await request(app).post('/api/withdrawals').set(bearer(tokenFor('T001'))).send({ amount: 600 });
+    const item = (await bell()).items.find((entry) => entry.type === 'withdrawals');
+    assert.deepEqual(item, { type: 'withdrawals', count: 1, amount: 600 });
+  });
+
+  it('counts the payments of today when that setting is on', async () => {
+    await put('/api/admin/settings', { notify_payment: true });
+    await store.collection('payments').insert({
+      id: 'PAY900', order_id: 'ORD-1003', customer_id: 'C002', tailor_id: 'T001', amount: 2500,
+      method: 'jazzCash', status: 'completed', created_at: new Date().toISOString(),
+    });
+    const item = (await bell()).items.find((entry) => entry.type === 'payments');
+    assert.ok(item.count >= 1);
+    assert.ok(item.amount >= 2500);
+  });
+});
+
+describe('M15 coupons', () => {
+  const validate = (code, amount = 3000, tailorId = 'T001') => request(app)
+    .post('/api/coupons/validate').set(bearer(tokenFor('C001'))).send({ code, amount, tailor_id: tailorId });
+
+  it('lists the coupons with their status and use', async () => {
+    const res = await get('/api/admin/coupons');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.map((row) => row.code), ['EID20', 'SANA15', 'SUMMER25', 'WELCOME10']);
+    const sana = res.body.find((row) => row.code === 'SANA15');
+    assert.equal(sana.tailor_name, "Sana's Couture");
+    assert.equal(sana.status, 'active');
+    assert.equal(res.body.find((row) => row.code === 'SUMMER25').status, 'expired');
+    const used = (await store.collection('orders').find({ coupon_code: 'EID20' })).length;
+    assert.equal(res.body.find((row) => row.code === 'EID20').times_used, used);
+  });
+
+  it('creates a coupon that the app then accepts', async () => {
+    const res = await post('/api/admin/coupons', { code: ' winter30 ', percent: 30, min_amount: 2500, expires_on: '2100-01-31' });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.code, 'WINTER30');
+    assert.equal(res.body.status, 'active');
+    assert.equal(res.body.tailor_id, null);
+    assert.equal(res.body.expires_at, new Date(time.parseLocalDate('2100-01-31').getTime() + time.DAY_MS).toISOString());
+    assert.equal((await get('/api/admin/coupons')).body[0].code, 'WINTER30', 'newest first');
+
+    const applied = await validate('WINTER30', 3000);
+    assert.equal(applied.body.valid, true);
+    assert.equal(applied.body.discount_amount, 900);
+    assert.equal((await validate('WINTER30', 2000)).body.valid, false, 'below the smallest order');
+    assert.equal((await post('/api/admin/coupons', { code: 'WINTER30', percent: 5 })).status, 409);
+  });
+
+  it('limits a coupon to one tailor', async () => {
+    const res = await post('/api/admin/coupons', { code: 'RAZA10', percent: 10, tailor_id: 'T006' });
+    assert.equal(res.body.tailor_name, 'Raza Tailoring Works');
+    assert.equal((await validate('RAZA10', 3000, 'T001')).body.message, 'This coupon is for another tailor');
+    assert.equal((await post('/api/admin/coupons', { code: 'NOPE10', percent: 10, tailor_id: 'C001' })).status, 400);
+  });
+
+  it('checks the fields', async () => {
+    for (const body of [
+      { percent: 10 },
+      { code: 'AB', percent: 10 },
+      { code: 'HAS SPACE', percent: 10 },
+      { code: 'OK10' },
+      { code: 'OK10', percent: 0 },
+      { code: 'OK10', percent: 95 },
+      { code: 'OK10', percent: 12.5 },
+      { code: 'OK10', percent: 10, min_amount: -1 },
+      { code: 'OK10', percent: 10, expires_on: '31-01-2100' },
+      { code: 'OK10', percent: 10, expires_on: '2001-01-01' },
+    ]) {
+      assert.equal((await post('/api/admin/coupons', body)).status, 400, JSON.stringify(body));
+    }
+  });
+
+  it('turns a coupon off and on, and deletes it', async () => {
+    const off = await put('/api/admin/coupons/welcome10', { active: false });
+    assert.equal(off.status, 200);
+    assert.equal(off.body.status, 'inactive');
+    assert.equal((await validate('WELCOME10')).body.message, 'Invalid coupon code');
+    assert.equal((await put('/api/admin/coupons/WELCOME10', { active: true })).body.status, 'active');
+    assert.equal((await validate('WELCOME10')).body.valid, true);
+    assert.equal((await put('/api/admin/coupons/WELCOME10', { active: 'no' })).status, 400);
+
+    assert.equal((await del('/api/admin/coupons/WELCOME10')).status, 204);
+    assert.equal((await del('/api/admin/coupons/WELCOME10')).status, 404);
+    assert.equal((await validate('WELCOME10')).body.valid, false);
   });
 });

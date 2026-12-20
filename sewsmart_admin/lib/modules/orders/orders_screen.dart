@@ -4,9 +4,13 @@ import '../../core/theme/admin_theme.dart';
 import '../../core/widgets/admin_widgets.dart';
 import '../../core/services/admin_service.dart';
 import '../../core/models/admin_models.dart';
+import '../../core/utils/formatting.dart';
 
 class OrdersScreen extends StatefulWidget {
-  const OrdersScreen({super.key});
+  // Text for the search box, such as an order ID from the top bar search.
+  final String initialSearch;
+
+  const OrdersScreen({super.key, this.initialSearch = ''});
 
   @override
   State<OrdersScreen> createState() => _OrdersScreenState();
@@ -20,12 +24,16 @@ class _OrdersScreenState extends State<OrdersScreen>
   List<AdminOrder> _filtered = [];
   bool _loading = true;
   String _search = '';
+  // Today, This Week or This Month. null shows every date.
+  String? _dateFilter;
+  late final TextEditingController _searchCtrl = TextEditingController(text: widget.initialSearch);
 
   final _tabs = const ['All', 'Pending', 'In Progress', 'Completed', 'Cancelled'];
 
   @override
   void initState() {
     super.initState();
+    _search = widget.initialSearch;
     _tabController = TabController(length: _tabs.length, vsync: this);
     _tabController.addListener(_applyFilter);
     _load();
@@ -34,7 +42,30 @@ class _OrdersScreenState extends State<OrdersScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
+  }
+
+  // The first moment of the chosen date filter, in the computer's time zone.
+  DateTime? get _since {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (_dateFilter) {
+      case 'Today':
+        return today;
+      case 'This Week':
+        // Weeks start on Monday, as in the reports.
+        return today.subtract(Duration(days: today.weekday - DateTime.monday));
+      case 'This Month':
+        return DateTime(now.year, now.month);
+      default:
+        return null;
+    }
+  }
+
+  void _toggleDate(String filter) {
+    _dateFilter = _dateFilter == filter ? null : filter;
+    _applyFilter();
   }
 
   Future<void> _load() async {
@@ -52,15 +83,18 @@ class _OrdersScreenState extends State<OrdersScreen>
   void _applyFilter() {
     if (!mounted) return;
     final statusFilter = _tabs[_tabController.index];
+    final since = _since;
     setState(() {
       _filtered = _orders.where((o) {
+        final created = o.createdAt;
+        final matchDate = since == null || (created != null && !created.isBefore(since));
         final matchStatus = statusFilter == 'All' ||
             o.status.toLowerCase() == statusFilter.toLowerCase();
         final matchSearch = _search.isEmpty ||
             o.id.toLowerCase().contains(_search.toLowerCase()) ||
             o.customerName.toLowerCase().contains(_search.toLowerCase()) ||
             o.tailorName.toLowerCase().contains(_search.toLowerCase());
-        return matchStatus && matchSearch;
+        return matchStatus && matchSearch && matchDate;
       }).toList();
     });
   }
@@ -97,31 +131,20 @@ class _OrdersScreenState extends State<OrdersScreen>
                 _DetailSection(title: 'Customer', value: order.customerName),
                 _DetailSection(title: 'Tailor', value: order.tailorName),
                 _DetailSection(title: 'Garment', value: order.garment),
-                _DetailSection(title: 'Amount', value: 'Rs. ${order.amount.toStringAsFixed(0)}'),
-                _DetailSection(title: 'Date', value: order.date),
+                _DetailSection(title: 'Amount', value: fullRs(order.amount)),
+                _DetailSection(title: 'Placed', value: dayTimeLabel(order.createdAt)),
                 _DetailSection(title: 'City', value: order.city),
+                if (order.measurements.isNotEmpty)
+                  _DetailSection(title: 'Measurements', value: order.measurements),
+                if (order.notes != null && order.notes!.isNotEmpty)
+                  _DetailSection(title: 'Notes', value: order.notes!),
                 const SizedBox(height: 20),
-                // Timeline
+                // Timeline: each step with the time it happened, when known.
                 Text('Order Timeline',
                     style: GoogleFonts.poppins(
                         fontSize: 14, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 12),
-                _TimelineItem(label: 'Order Placed', date: order.date, isDone: true),
-                _TimelineItem(
-                  label: 'Payment Confirmed',
-                  date: order.date,
-                  isDone: order.status != 'Pending',
-                ),
-                _TimelineItem(
-                  label: 'In Production',
-                  date: order.status == 'Completed' ? order.date : '',
-                  isDone: order.status == 'Completed' || order.status == 'In Progress',
-                ),
-                _TimelineItem(
-                  label: 'Delivered',
-                  date: order.status == 'Completed' ? order.date : '',
-                  isDone: order.status == 'Completed',
-                ),
+                ..._timeline(order),
                 const SizedBox(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -131,18 +154,9 @@ class _OrdersScreenState extends State<OrdersScreen>
                         label: 'Cancel Order',
                         color: AdminColors.error,
                         icon: Icons.cancel_outlined,
-                        onPressed: () async {
+                        onPressed: () {
                           Navigator.pop(ctx);
-                          final ok = await _service.cancelOrder(order.id);
-                          _load();
-                          if (ok && mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Order cancelled.', style: GoogleFonts.poppins()),
-                                backgroundColor: AdminColors.error,
-                              ),
-                            );
-                          }
+                          _confirmCancel(order);
                         },
                       ),
                     const SizedBox(width: 12),
@@ -153,6 +167,87 @@ class _OrdersScreenState extends State<OrdersScreen>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  // The steps of an order (docs/API.md 4.6), each with the time it happened
+  // when the server knows it. A tailor may skip a working step, so a later
+  // step can be done while an earlier one has no time.
+  List<Widget> _timeline(AdminOrder order) {
+    const flow = ['pending', 'accepted', 'inProgress', 'qualityCheck', 'readyForDelivery', 'delivered', 'completed'];
+    final steps = <(String, DateTime?)>[
+      ('Order placed', order.createdAt),
+      ('Accepted by the tailor', order.acceptedAt),
+      ('Stitching', order.startedAt),
+      ('Quality check', order.checkedAt),
+      ('Ready for delivery', order.readyAt),
+      ('Delivered', order.deliveredAt),
+      ('Completed by the customer', order.completedAt),
+    ];
+    final stopped = order.statusValue == 'rejected' || order.statusValue == 'cancelled';
+    final reached = flow.indexOf(order.statusValue);
+    final items = <Widget>[];
+    for (var i = 0; i < steps.length; i++) {
+      final (label, time) = steps[i];
+      final done = i == 0 || time != null || (!stopped && reached >= i);
+      // A stopped order shows only the steps it reached.
+      if (stopped && !done) continue;
+      items.add(_TimelineItem(label: label, time: time, isDone: done));
+    }
+    if (stopped) {
+      final rejected = order.statusValue == 'rejected';
+      final reason = order.rejectionReason;
+      items.add(_TimelineItem(
+        label: rejected
+            ? 'Rejected by the tailor${reason == null || reason.isEmpty ? '' : ': $reason'}'
+            : (order.cancelledBy == 'admin' ? 'Cancelled by SewSmart support' : 'Cancelled'),
+        time: order.updatedAt,
+        isDone: false,
+        isStopped: true,
+      ));
+    }
+    return items;
+  }
+
+  void _confirmCancel(AdminOrder order) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text('Cancel order ${order.id}?', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+        content: Text(
+          'The customer and the tailor are told at once. A paid order is not refunded by this; '
+          'use a dispute refund for that.',
+          style: GoogleFonts.poppins(fontSize: 13, color: AdminColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Keep Order', style: GoogleFonts.poppins(color: AdminColors.textSecondary)),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              final ok = await _service.cancelOrder(order.id);
+              _load();
+              if (ok && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Order ${order.id} cancelled.', style: GoogleFonts.poppins()),
+                    backgroundColor: AdminColors.error,
+                  ),
+                );
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AdminColors.error,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            child: Text('Cancel Order', style: GoogleFonts.poppins()),
+          ),
+        ],
       ),
     );
   }
@@ -212,6 +307,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                 child: AdminTextField(
                   hint: 'Search by order ID, customer or tailor...',
                   prefixIcon: Icons.search_rounded,
+                  controller: _searchCtrl,
                   onChanged: (v) {
                     _search = v;
                     _applyFilter();
@@ -219,11 +315,14 @@ class _OrdersScreenState extends State<OrdersScreen>
                 ),
               ),
               const SizedBox(width: 12),
-              _FilterChip(label: 'Today'),
-              const SizedBox(width: 8),
-              _FilterChip(label: 'This Week'),
-              const SizedBox(width: 8),
-              _FilterChip(label: 'This Month'),
+              for (final filter in const ['Today', 'This Week', 'This Month']) ...[
+                _DateChip(
+                  label: filter,
+                  active: _dateFilter == filter,
+                  onTap: () => _toggleDate(filter),
+                ),
+                if (filter != 'This Month') const SizedBox(width: 8),
+              ],
             ],
           ),
           const SizedBox(height: 16),
@@ -268,7 +367,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                                 style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary),
                                 overflow: TextOverflow.ellipsis),
                             Text(o.garment, style: GoogleFonts.poppins(fontSize: 12), overflow: TextOverflow.ellipsis),
-                            Text('Rs. ${o.amount.toStringAsFixed(0)}',
+                            Text(fullRs(o.amount),
                                 style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600)),
                             statusBadge(o.status),
                             Text(o.date, style: GoogleFonts.poppins(fontSize: 11, color: AdminColors.textSecondary)),
@@ -280,10 +379,7 @@ class _OrdersScreenState extends State<OrdersScreen>
                                   icon: Icons.cancel_outlined,
                                   color: AdminColors.error,
                                   tooltip: 'Cancel',
-                                  onTap: () async {
-                                    await _service.cancelOrder(o.id);
-                                    _load();
-                                  },
+                                  onTap: () => _confirmCancel(o),
                                 ),
                             ]),
                           ],
@@ -302,37 +398,33 @@ class _OrdersScreenState extends State<OrdersScreen>
   }
 }
 
-class _FilterChip extends StatefulWidget {
+// A date filter of the orders list. A second tap on the active one turns it off.
+class _DateChip extends StatelessWidget {
   final String label;
-  const _FilterChip({required this.label});
-
-  @override
-  State<_FilterChip> createState() => _FilterChipState();
-}
-
-class _FilterChipState extends State<_FilterChip> {
-  bool _active = false;
+  final bool active;
+  final VoidCallback onTap;
+  const _DateChip({required this.label, required this.active, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => setState(() => _active = !_active),
+      onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: _active ? AdminColors.primary : Colors.white,
+          color: active ? AdminColors.primary : Colors.white,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: _active ? AdminColors.primary : AdminColors.border,
+            color: active ? AdminColors.primary : AdminColors.border,
           ),
         ),
         child: Text(
-          widget.label,
+          label,
           style: GoogleFonts.poppins(
             fontSize: 12,
             fontWeight: FontWeight.w500,
-            color: _active ? Colors.white : AdminColors.textSecondary,
+            color: active ? Colors.white : AdminColors.textSecondary,
           ),
         ),
       ),
@@ -356,22 +448,28 @@ class _DetailSection extends StatelessWidget {
             child: Text(title,
                 style: GoogleFonts.poppins(fontSize: 13, color: AdminColors.textSecondary)),
           ),
-          Text(value,
-              style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500)),
+          Expanded(
+            child: Text(value,
+                style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500)),
+          ),
         ],
       ),
     );
   }
 }
 
+// One step of the order timeline. A stopped step is the rejection or the
+// cancellation that ended the order.
 class _TimelineItem extends StatelessWidget {
   final String label;
-  final String date;
+  final DateTime? time;
   final bool isDone;
-  const _TimelineItem({required this.label, required this.date, required this.isDone});
+  final bool isStopped;
+  const _TimelineItem({required this.label, this.time, required this.isDone, this.isStopped = false});
 
   @override
   Widget build(BuildContext context) {
+    final color = isStopped ? AdminColors.error : (isDone ? AdminColors.success : AdminColors.border);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -380,23 +478,23 @@ class _TimelineItem extends StatelessWidget {
             width: 20,
             height: 20,
             decoration: BoxDecoration(
-              color: isDone ? AdminColors.success : AdminColors.border,
+              color: color,
               shape: BoxShape.circle,
             ),
-            child: isDone
-                ? const Icon(Icons.check_rounded, size: 12, color: Colors.white)
-                : null,
+            child: isStopped
+                ? const Icon(Icons.close_rounded, size: 12, color: Colors.white)
+                : (isDone ? const Icon(Icons.check_rounded, size: 12, color: Colors.white) : null),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(label,
                 style: GoogleFonts.poppins(
                     fontSize: 13,
-                    color: isDone ? AdminColors.text : AdminColors.textSecondary,
-                    fontWeight: isDone ? FontWeight.w500 : FontWeight.w400)),
+                    color: isDone || isStopped ? AdminColors.text : AdminColors.textSecondary,
+                    fontWeight: isDone || isStopped ? FontWeight.w500 : FontWeight.w400)),
           ),
-          if (date.isNotEmpty)
-            Text(date,
+          if (time != null)
+            Text(dayTimeLabel(time),
                 style: GoogleFonts.poppins(fontSize: 11, color: AdminColors.textSecondary)),
         ],
       ),

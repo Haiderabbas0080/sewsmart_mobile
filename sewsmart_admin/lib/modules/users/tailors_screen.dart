@@ -4,9 +4,14 @@ import '../../core/theme/admin_theme.dart';
 import '../../core/widgets/admin_widgets.dart';
 import '../../core/services/admin_service.dart';
 import '../../core/models/admin_models.dart';
+import '../../core/utils/formatting.dart';
+import '../../navigation/admin_nav.dart';
 
 class TailorsScreen extends StatefulWidget {
-  const TailorsScreen({super.key});
+  // Text for the search box, such as a shop name from the top bar search.
+  final String initialSearch;
+
+  const TailorsScreen({super.key, this.initialSearch = ''});
 
   @override
   State<TailorsScreen> createState() => _TailorsScreenState();
@@ -22,10 +27,12 @@ class _TailorsScreenState extends State<TailorsScreen>
   bool _loading = true;
   String _search = '';
   String _statusFilter = 'All';
+  late final TextEditingController _searchCtrl = TextEditingController(text: widget.initialSearch);
 
   @override
   void initState() {
     super.initState();
+    _search = widget.initialSearch;
     _tabController = TabController(length: 2, vsync: this);
     _load();
   }
@@ -33,6 +40,7 @@ class _TailorsScreenState extends State<TailorsScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -43,11 +51,15 @@ class _TailorsScreenState extends State<TailorsScreen>
     if (mounted) {
       setState(() {
         _tailors = tailors;
-        _filtered = tailors;
         _pending = pending.where((v) => v.role == 'tailor').toList();
         _loading = false;
       });
+      _applyFilters();
     }
+  }
+
+  void _showTailor(AdminTailor tailor) {
+    showDialog(context: context, builder: (_) => _TailorDetailDialog(tailor: tailor));
   }
 
   void _applyFilters() {
@@ -243,6 +255,8 @@ class _TailorsScreenState extends State<TailorsScreen>
                   tailors: _filtered,
                   loading: _loading,
                   search: _search,
+                  searchController: _searchCtrl,
+                  onView: _showTailor,
                   statusFilter: _statusFilter,
                   onSearchChanged: (v) {
                     _search = v;
@@ -279,15 +293,19 @@ class _AllTailorsTab extends StatelessWidget {
   final bool loading;
   final String search;
   final String statusFilter;
+  final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<String> onFilterChanged;
   final Future<void> Function(String) onSuspend;
   final void Function(String) onRemove;
+  final void Function(AdminTailor) onView;
 
   const _AllTailorsTab({
     required this.tailors,
     required this.loading,
     required this.search,
+    required this.searchController,
+    required this.onView,
     required this.statusFilter,
     required this.onSearchChanged,
     required this.onFilterChanged,
@@ -305,6 +323,7 @@ class _AllTailorsTab extends StatelessWidget {
               child: AdminTextField(
                 hint: 'Search tailors...',
                 prefixIcon: Icons.search_rounded,
+                controller: searchController,
                 onChanged: onSearchChanged,
               ),
             ),
@@ -400,7 +419,7 @@ class _AllTailorsTab extends StatelessWidget {
                                           style: GoogleFonts.poppins(fontSize: 12)),
                                     ]),
                                     Text(
-                                        'Rs. ${(t.revenue / 1000).toStringAsFixed(0)}K',
+                                        compactRs(t.revenue),
                                         style: GoogleFonts.poppins(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600)),
@@ -415,7 +434,7 @@ class _AllTailorsTab extends StatelessWidget {
                                         icon: Icons.visibility_rounded,
                                         color: AdminColors.info,
                                         tooltip: 'View',
-                                        onTap: () {},
+                                        onTap: () => onView(t),
                                       ),
                                       const SizedBox(width: 4),
                                       _ActionBtn(
@@ -546,17 +565,23 @@ class _PendingCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                _DocBox(label: 'CNIC Front', color: AdminColors.info),
+                DocumentThumb(label: 'CNIC Front', url: v.document('cnicFront')?.url ?? ''),
                 const SizedBox(width: 12),
-                _DocBox(label: 'CNIC Back', color: AdminColors.info),
+                DocumentThumb(label: 'CNIC Back', url: v.document('cnicBack')?.url ?? '', icon: Icons.badge_outlined),
                 const SizedBox(width: 12),
-                _DocBox(
-                    label: 'Business Proof',
-                    color: v.documentsSubmitted
-                        ? AdminColors.success
-                        : AdminColors.border),
+                DocumentThumb(
+                  label: 'Business Proof',
+                  url: v.document('businessProof')?.url ?? '',
+                  icon: Icons.storefront_rounded,
+                  color: AdminColors.success,
+                ),
               ],
             ),
+            if (v.cnicNumber.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('CNIC number: ${v.cnicNumber}',
+                  style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary)),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [
@@ -588,35 +613,6 @@ class _PendingCard extends StatelessWidget {
   }
 }
 
-class _DocBox extends StatelessWidget {
-  final String label;
-  final Color color;
-  const _DocBox({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 120,
-      height: 80,
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.image_outlined, color: color, size: 28),
-          const SizedBox(height: 6),
-          Text(label,
-              style: GoogleFonts.poppins(
-                  fontSize: 10, color: color, fontWeight: FontWeight.w500)),
-        ],
-      ),
-    );
-  }
-}
-
 class _ActionBtn extends StatelessWidget {
   final IconData icon;
   final Color color;
@@ -643,6 +639,221 @@ class _ActionBtn extends StatelessWidget {
           ),
           child: Icon(icon, size: 14, color: color),
         ),
+      ),
+    );
+  }
+}
+
+// The View button of a tailor: the profile, the payouts and the latest orders.
+class _TailorDetailDialog extends StatefulWidget {
+  final AdminTailor tailor;
+  const _TailorDetailDialog({required this.tailor});
+
+  @override
+  State<_TailorDetailDialog> createState() => _TailorDetailDialogState();
+}
+
+class _TailorDetailDialogState extends State<_TailorDetailDialog> {
+  final _service = AdminService();
+  List<AdminOrder> _orders = [];
+  List<AdminWithdrawal> _withdrawals = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final ordersFuture = _service.getAllOrders();
+    final withdrawalsFuture = _service.getWithdrawals();
+    final orders = await ordersFuture;
+    final withdrawals = await withdrawalsFuture;
+    if (!mounted) return;
+    setState(() {
+      _orders = orders.where((o) => o.tailorId == widget.tailor.id).toList();
+      _withdrawals = withdrawals.where((w) => w.tailorId == widget.tailor.id).toList();
+      _loading = false;
+    });
+  }
+
+  double _sum(String status) =>
+      _withdrawals.where((w) => w.status == status).fold<double>(0, (total, w) => total + w.amount);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tailor;
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: SizedBox(
+        width: 640,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  AdminAvatar(name: t.name, size: 56, color: AdminColors.tailorColor),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(t.name,
+                                  style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w700),
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message: t.isVerified ? 'Verified tailor' : 'Not verified yet',
+                              child: Icon(
+                                t.isVerified ? Icons.verified_rounded : Icons.pending_outlined,
+                                size: 18,
+                                color: t.isVerified ? AdminColors.success : AdminColors.warning,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Text('${t.category} tailor · ${t.city}',
+                            style: GoogleFonts.poppins(fontSize: 13, color: AdminColors.textSecondary)),
+                      ],
+                    ),
+                  ),
+                  statusBadge(t.status),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  _Figure(label: 'Orders', value: countLabel(t.totalOrders)),
+                  _Figure(label: 'Rating', value: t.rating.toStringAsFixed(1)),
+                  _Figure(label: 'Revenue', value: compactRs(t.revenue)),
+                  _Figure(label: 'Paid out', value: _loading ? '...' : compactRs(_sum('Paid'))),
+                  _Figure(label: 'Waiting', value: _loading ? '...' : compactRs(_sum('Pending'))),
+                ],
+              ),
+              const SizedBox(height: 18),
+              const Divider(color: AdminColors.border),
+              const SizedBox(height: 8),
+              _Line(label: 'Tailor ID', value: t.id),
+              _Line(label: 'Email', value: t.email),
+              _Line(label: 'Phone', value: t.phone),
+              _Line(label: 'Joined', value: t.joinDate),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Latest Orders',
+                        style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w600)),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      AdminNav.open(AdminSection.orders, search: t.name);
+                    },
+                    child: Text('All orders of this tailor',
+                        style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.primary)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              if (_loading)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_orders.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('No orders yet.',
+                      style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary)),
+                )
+              else
+                ..._orders.take(5).map(
+                      (o) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 90,
+                              child: Text(o.id,
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 12, fontWeight: FontWeight.w600, color: AdminColors.primary)),
+                            ),
+                            Expanded(
+                              child: Text('${o.garment} · ${o.customerName}',
+                                  style: GoogleFonts.poppins(fontSize: 12), overflow: TextOverflow.ellipsis),
+                            ),
+                            SizedBox(
+                              width: 90,
+                              child: Text(fullRs(o.amount),
+                                  textAlign: TextAlign.right,
+                                  style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600)),
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(width: 100, child: statusBadge(o.status)),
+                          ],
+                        ),
+                      ),
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Figure extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Figure({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(value, style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w700)),
+          Text(label, style: GoogleFonts.poppins(fontSize: 11, color: AdminColors.textSecondary)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Line extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Line({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(label, style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary)),
+          ),
+          Expanded(
+            child: SelectableText(value.isEmpty ? '-' : value, style: GoogleFonts.poppins(fontSize: 13)),
+          ),
+        ],
       ),
     );
   }

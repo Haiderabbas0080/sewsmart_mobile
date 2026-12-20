@@ -6,7 +6,6 @@ const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { request, store, createApp, freshData, tokenFor, bearer } = require('./helpers');
-const { payoutTime } = require('../src/modules/payments/settle');
 
 const app = createApp();
 const as = (id) => bearer(tokenFor(id));
@@ -209,15 +208,14 @@ describe('P6 withdrawals', () => {
     assert.equal(none.body.message, 'Add a payout account first');
   });
 
-  it('pays a pending withdrawal on the Monday after the request', async () => {
+  it('keeps a withdrawal pending until the admin pays it', async () => {
     const requested = new Date(Date.now() - 10 * DAY_MS).toISOString();
     await store.collection('withdrawals').insert({
       id: 'WD050', user_id: 'T001', amount: 1000, status: 'pending', requested_at: requested, paid_at: null, account: null,
     });
-    const res = await get('/api/withdrawals', 'T001');
-    const item = res.body.find((w) => w.id === 'WD050');
-    assert.equal(item.status, 'paid');
-    assert.equal(item.paid_at, payoutTime(requested).toISOString());
-    assert.equal(new Date(item.paid_at).getUTCDay(), 1, '11:00 in Pakistan is still Monday in UTC');
+    const item = (await get('/api/withdrawals', 'T001')).body.find((w) => w.id === 'WD050');
+    assert.equal(item.status, 'pending');
+    assert.equal(item.paid_at, null);
+    assert.equal((await get('/api/tailors/T001/earnings', 'T001')).body.requested, 1000);
   });
 });

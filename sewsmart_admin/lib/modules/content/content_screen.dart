@@ -6,7 +6,10 @@ import '../../core/services/admin_service.dart';
 import '../../core/models/admin_models.dart';
 
 class ContentScreen extends StatefulWidget {
-  const ContentScreen({super.key});
+  // 0 opens Designs, 1 Reviews and 2 Reports, such as from the notification bell.
+  final int initialTab;
+
+  const ContentScreen({super.key, this.initialTab = 0});
 
   @override
   State<ContentScreen> createState() => _ContentScreenState();
@@ -24,7 +27,7 @@ class _ContentScreenState extends State<ContentScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 3, vsync: this, initialIndex: widget.initialTab.clamp(0, 2));
     _load();
   }
 
@@ -205,9 +208,11 @@ class _ContentScreenState extends State<ContentScreen>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // Design placeholder
+                                // The design's picture, or a coloured placeholder
+                                // for the demo designs that have none.
                                 Expanded(
                                   child: Container(
+                                    clipBehavior: Clip.antiAlias,
                                     decoration: BoxDecoration(
                                       color: _designColors[idx],
                                       borderRadius: const BorderRadius.only(
@@ -215,15 +220,26 @@ class _ContentScreenState extends State<ContentScreen>
                                         topRight: Radius.circular(12),
                                       ),
                                     ),
-                                    child: Center(
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        if (d.imageUrl.isNotEmpty)
+                                          Image.network(
+                                            d.imageUrl,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (context, error, stackTrace) => Icon(
+                                                Icons.design_services_rounded,
+                                                size: 40,
+                                                color: _designAccents[idx]),
+                                          )
+                                        else
                                           Icon(Icons.design_services_rounded,
                                               size: 40, color: _designAccents[idx]),
-                                          const SizedBox(height: 8),
-                                          if (d.status == 'Flagged')
-                                            Container(
+                                        if (d.status == 'Flagged')
+                                          Positioned(
+                                            top: 8,
+                                            right: 8,
+                                            child: Container(
                                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                               decoration: BoxDecoration(
                                                 color: AdminColors.error,
@@ -233,8 +249,8 @@ class _ContentScreenState extends State<ContentScreen>
                                                   style: GoogleFonts.poppins(
                                                       fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600)),
                                             ),
-                                        ],
-                                      ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                 ),

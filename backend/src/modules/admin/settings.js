@@ -3,12 +3,18 @@
 // M12 Platform settings (docs/API.md 4.11). One document with the ID
 // "platform". The garment categories change only through their own two
 // endpoints. GET /api/categories (T1) reads them from here.
+//
+// two_fa_enabled tells whether the signed-in admin has two-factor sign-in on.
+// It belongs to the admin's account, so it changes only through
+// /api/admin/auth/2fa (4.2). PUT still accepts it, as older panels send every
+// field, and leaves it as it is.
 
 const store = require('../../db/store');
 const { badRequest, conflict, notFound } = require('../../common/errors');
 const validate = require('../../common/validate');
 
 const settings = store.collection('settings');
+const admins = store.collection('admins');
 const SETTINGS_ID = 'platform';
 const SESSION_TIMEOUTS = [15, 30, 60, 120];
 
@@ -35,13 +41,20 @@ const FIELDS = {
 };
 
 async function current() {
-  const { id, ...values } = await settings.findById(SETTINGS_ID);
+  // A two_fa_enabled left over from an older seed is not a setting any more.
+  const { id, two_fa_enabled: unused, ...values } = await settings.findById(SETTINGS_ID);
   return values;
+}
+
+// The settings as the signed-in admin sees them.
+async function forAdmin(adminId) {
+  const [values, admin] = await Promise.all([current(), admins.findById(adminId)]);
+  return { ...values, two_fa_enabled: Boolean(admin && admin.two_fa_enabled) };
 }
 
 // GET /api/admin/settings
 async function getSettings(req, res) {
-  res.json(await current());
+  res.json(await forAdmin(req.user.id));
 }
 
 // PUT /api/admin/settings
@@ -54,10 +67,11 @@ async function updateSettings(req, res) {
       throw badRequest('Change categories with POST and DELETE /api/admin/settings/categories');
     }
     if (!FIELDS[field]) throw badRequest(`Unknown setting: ${field}`);
-    changes[field] = FIELDS[field](value);
+    const checked = FIELDS[field](value);
+    if (field !== 'two_fa_enabled') changes[field] = checked;
   }
   await settings.updateById(SETTINGS_ID, changes);
-  res.json(await current());
+  res.json(await forAdmin(req.user.id));
 }
 
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
