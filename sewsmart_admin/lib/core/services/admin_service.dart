@@ -445,7 +445,7 @@ class AdminService {
       _ask(() => _api.post('/admin/coupons', {
             'code': code.trim(),
             'percent': percent,
-            if (tailorId != null) 'tailor_id': tailorId,
+            'tailor_id': ?tailorId,
             'min_amount': minAmount,
             if (expiresOn != null) 'expires_on': _day(expiresOn),
           }));
