@@ -1,6 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../core/theme/admin_theme.dart';
+import '../core/utils/formatting.dart';
 import '../core/widgets/admin_widgets.dart';
 import '../core/models/admin_models.dart';
 import '../core/services/admin_service.dart';
@@ -9,18 +14,15 @@ import '../modules/users/customers_screen.dart';
 import '../modules/users/tailors_screen.dart';
 import '../modules/orders/orders_screen.dart';
 import '../modules/payments/payments_screen.dart';
+import '../modules/coupons/coupons_screen.dart';
 import '../modules/verifications/verifications_screen.dart';
 import '../modules/reports/reports_screen.dart';
 import '../modules/disputes/disputes_screen.dart';
 import '../modules/content/content_screen.dart';
 import '../modules/settings/settings_screen.dart';
 import '../modules/auth/admin_login_screen.dart';
-
-class _NavItem {
-  final IconData icon;
-  final String label;
-  const _NavItem({required this.icon, required this.label});
-}
+import 'admin_nav.dart';
+import 'global_search_dialog.dart';
 
 class AdminShell extends StatefulWidget {
   const AdminShell({super.key});
@@ -30,44 +32,119 @@ class AdminShell extends StatefulWidget {
 }
 
 class _AdminShellState extends State<AdminShell> {
-  int _selectedIndex = 0;
+  AdminSection _section = AdminSection.dashboard;
+  // A section opened by a link or a search result gets a new key, so it
+  // starts again with the search text and the tab of the request.
+  int _visit = 0;
+  String _search = '';
+  int _tab = 0;
 
-  final List<_NavItem> _navItems = const [
-    _NavItem(icon: Icons.dashboard_rounded, label: 'Dashboard'),
-    _NavItem(icon: Icons.people_rounded, label: 'Customers'),
-    _NavItem(icon: Icons.design_services_rounded, label: 'Tailors'),
-    _NavItem(icon: Icons.receipt_long_rounded, label: 'Orders'),
-    _NavItem(icon: Icons.payments_rounded, label: 'Payments'),
-    _NavItem(icon: Icons.verified_user_rounded, label: 'Verifications'),
-    _NavItem(icon: Icons.bar_chart_rounded, label: 'Reports'),
-    _NavItem(icon: Icons.gavel_rounded, label: 'Disputes'),
-    _NavItem(icon: Icons.article_rounded, label: 'Content'),
-    _NavItem(icon: Icons.settings_rounded, label: 'Settings'),
-  ];
-
-  // Sidebar badges use the same counts as the dashboard.
+  // Sidebar badges use the same counts as the dashboard. The bell has its own.
   PlatformStats? _stats;
+  AdminNotifications _notifications = AdminNotifications.empty;
+
+  // Auto sign-out after the Session Timeout setting without a click, key or
+  // scroll anywhere in the panel, dialogs included.
+  DateTime _lastActivity = DateTime.now();
+  Timer? _idleCheck;
 
   @override
   void initState() {
     super.initState();
-    _loadBadges();
+    _refreshCounts();
+    AdminNav.requests.addListener(_onNavRequest);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    // Loads the saved Session Timeout into AdminService().sessionTimeout.
+    AdminService().getSettings();
+    _idleCheck = Timer.periodic(const Duration(seconds: 15), (_) => _checkIdle());
   }
 
-  Future<void> _loadBadges() async {
-    final stats = await AdminService().getStats();
-    if (mounted) setState(() => _stats = stats);
+  @override
+  void dispose() {
+    _idleCheck?.cancel();
+    AdminNav.requests.removeListener(_onNavRequest);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
   }
 
-  int? _badgeFor(String label) {
-    switch (label) {
-      case 'Verifications':
+  // ── Counts ────────────────────────────────────────────────
+  Future<void> _refreshCounts() async {
+    final statsFuture = AdminService().getStats();
+    final bellFuture = AdminService().getNotifications();
+    final stats = await statsFuture;
+    final bell = await bellFuture;
+    if (mounted) {
+      setState(() {
+        _stats = stats;
+        _notifications = bell;
+      });
+    }
+  }
+
+  int? _badgeFor(AdminSection section) {
+    switch (section) {
+      case AdminSection.payments:
+        return _stats?.pendingWithdrawals;
+      case AdminSection.verifications:
         return _stats?.pendingVerifications;
-      case 'Disputes':
+      case AdminSection.disputes:
         return _stats?.openDisputes;
+      case AdminSection.content:
+        return _stats?.pendingReports;
       default:
         return null;
     }
+  }
+
+  // ── Moving between sections ───────────────────────────────
+  void _select(AdminSection section) {
+    setState(() {
+      if (section != _section) {
+        _search = '';
+        _tab = 0;
+      }
+      _section = section;
+    });
+    // The counts change while the admin works, so they reload on every move.
+    _refreshCounts();
+  }
+
+  void _onNavRequest() {
+    final request = AdminNav.requests.value;
+    if (request == null || !mounted) return;
+    setState(() {
+      _section = request.section;
+      _search = request.search;
+      _tab = request.tab;
+      _visit++;
+    });
+    _refreshCounts();
+  }
+
+  // ── Session timeout ───────────────────────────────────────
+  void _onPointer(PointerEvent event) => _lastActivity = DateTime.now();
+
+  bool _onKey(KeyEvent event) {
+    _lastActivity = DateTime.now();
+    return false;
+  }
+
+  void _checkIdle() {
+    final minutes = AdminService().sessionTimeout.value;
+    if (!mounted || DateTime.now().difference(_lastActivity) < Duration(minutes: minutes)) return;
+    _idleCheck?.cancel();
+    // The session is cleared at once. The server call finishes on its own.
+    AdminService().logout();
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(
+        builder: (_) => AdminLoginScreen(
+          notice: 'You were signed out after $minutes minutes without activity. Sign in again to continue.',
+        ),
+      ),
+      (route) => false,
+    );
   }
 
   bool get _isNarrow {
@@ -171,21 +248,17 @@ class _AdminShellState extends State<AdminShell> {
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    children: List.generate(_navItems.length, (i) {
-                      final item = _navItems[i];
-                      return SidebarItem(
-                        icon: item.icon,
-                        label: item.label,
-                        isActive: _selectedIndex == i,
-                        isCollapsed: collapsed,
-                        badgeCount: _badgeFor(item.label),
-                        onTap: () {
-                          setState(() => _selectedIndex = i);
-                          // The counts change while the admin works, so they reload on every move.
-                          _loadBadges();
-                        },
-                      );
-                    }),
+                    children: [
+                      for (final section in AdminSection.values)
+                        SidebarItem(
+                          icon: section.icon,
+                          label: section.label,
+                          isActive: _section == section,
+                          isCollapsed: collapsed,
+                          badgeCount: _badgeFor(section),
+                          onTap: () => _select(section),
+                        ),
+                    ],
                   ),
                 ),
 
@@ -209,13 +282,16 @@ class _AdminShellState extends State<AdminShell> {
           Expanded(
             child: Column(
               children: [
-                // Top bar
                 _TopBar(
-                  title: _navItems[_selectedIndex].label,
-                  onMenuTap: () {},
+                  title: _section.label,
+                  notifications: _notifications,
+                  onSearch: () => showDialog(
+                    context: context,
+                    builder: (_) => const GlobalSearchDialog(),
+                  ),
                 ),
                 // Screen content — only the selected screen is in the tree
-                Expanded(child: _screen(_selectedIndex)),
+                Expanded(child: _screen()),
               ],
             ),
           ),
@@ -224,20 +300,21 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  Widget _screen(int index) {
-    switch (index) {
-      case 0:  return const DashboardScreen();
-      case 1:  return const CustomersScreen();
-      case 2:  return const TailorsScreen();
-      case 3:  return const OrdersScreen();
-      case 4:  return const PaymentsScreen();
-      case 5:  return const VerificationsScreen();
-      case 6:  return const ReportsScreen();
-      case 7:  return const DisputesScreen();
-      case 8:  return const ContentScreen();
-      case 9:  return const SettingsScreen();
-      default: return const DashboardScreen();
-    }
+  Widget _screen() {
+    final key = ValueKey('${_section.name}-$_visit');
+    return switch (_section) {
+      AdminSection.dashboard => DashboardScreen(key: key),
+      AdminSection.customers => CustomersScreen(key: key, initialSearch: _search),
+      AdminSection.tailors => TailorsScreen(key: key, initialSearch: _search),
+      AdminSection.orders => OrdersScreen(key: key, initialSearch: _search),
+      AdminSection.payments => PaymentsScreen(key: key, initialTab: _tab),
+      AdminSection.coupons => CouponsScreen(key: key),
+      AdminSection.verifications => VerificationsScreen(key: key),
+      AdminSection.reports => ReportsScreen(key: key),
+      AdminSection.disputes => DisputesScreen(key: key),
+      AdminSection.content => ContentScreen(key: key, initialTab: _tab),
+      AdminSection.settings => SettingsScreen(key: key),
+    };
   }
 
   void _confirmLogout(BuildContext context) {
@@ -284,11 +361,102 @@ class _AdminShellState extends State<AdminShell> {
   }
 }
 
+// One line of the notification bell, and where a click on it goes.
+class _BellEntry {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final AdminSection? section;
+  final int tab;
+
+  const _BellEntry({
+    required this.icon,
+    required this.color,
+    required this.title,
+    this.subtitle,
+    this.section,
+    this.tab = 0,
+  });
+}
+
+String _plural(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+
+_BellEntry _bellEntry(AdminNotificationItem item) {
+  final n = item.count;
+  final amount = item.amount;
+  switch (item.type) {
+    case 'verifications':
+      return _BellEntry(
+        icon: Icons.verified_user_rounded,
+        color: AdminColors.warning,
+        title: '${_plural(n, 'tailor is', 'tailors are')} waiting for verification',
+        section: AdminSection.verifications,
+      );
+    case 'disputes':
+      return _BellEntry(
+        icon: Icons.gavel_rounded,
+        color: AdminColors.error,
+        title: '${_plural(n, 'dispute is', 'disputes are')} open',
+        section: AdminSection.disputes,
+      );
+    case 'withdrawals':
+      return _BellEntry(
+        icon: Icons.account_balance_wallet_rounded,
+        color: AdminColors.success,
+        title: '${_plural(n, 'withdrawal', 'withdrawals')} to pay',
+        subtitle: amount == null ? null : '${fullRs(amount)} in total',
+        section: AdminSection.payments,
+        tab: 1,
+      );
+    case 'content_reports':
+      return _BellEntry(
+        icon: Icons.flag_rounded,
+        color: AdminColors.error,
+        title: '${_plural(n, 'content report', 'content reports')} to review',
+        section: AdminSection.content,
+        tab: 2,
+      );
+    case 'new_orders':
+      return _BellEntry(
+        icon: Icons.receipt_long_rounded,
+        color: AdminColors.info,
+        title: '${_plural(n, 'new order', 'new orders')} today',
+        section: AdminSection.orders,
+      );
+    case 'completed_orders':
+      return _BellEntry(
+        icon: Icons.check_circle_rounded,
+        color: AdminColors.success,
+        title: '${_plural(n, 'order', 'orders')} completed today',
+        section: AdminSection.orders,
+      );
+    case 'payments':
+      return _BellEntry(
+        icon: Icons.payments_rounded,
+        color: AdminColors.primary,
+        title: '${_plural(n, 'payment', 'payments')} received today',
+        subtitle: amount == null ? null : fullRs(amount),
+        section: AdminSection.payments,
+      );
+    case 'live_streams':
+      return _BellEntry(
+        icon: Icons.live_tv_rounded,
+        color: AdminColors.error,
+        title: '${_plural(n, 'tailor is', 'tailors are')} live now',
+        subtitle: 'Watch in the SewSmart app',
+      );
+    default:
+      return _BellEntry(icon: Icons.notifications_rounded, color: AdminColors.textSecondary, title: '$n ${item.type}');
+  }
+}
+
 class _TopBar extends StatelessWidget {
   final String title;
-  final VoidCallback? onMenuTap;
+  final AdminNotifications notifications;
+  final VoidCallback onSearch;
 
-  const _TopBar({required this.title, this.onMenuTap});
+  const _TopBar({required this.title, required this.notifications, required this.onSearch});
 
   @override
   Widget build(BuildContext context) {
@@ -310,42 +478,21 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          // Search icon
+          // Search customers, tailors and orders
           IconButton(
             icon: const Icon(Icons.search_rounded, color: AdminColors.textSecondary),
-            onPressed: () {},
-            tooltip: 'Search',
+            onPressed: onSearch,
+            tooltip: 'Search customers, tailors and orders',
           ),
           // Notifications
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.notifications_outlined, color: AdminColors.textSecondary),
-                onPressed: () {},
-                tooltip: 'Notifications',
-              ),
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: const BoxDecoration(
-                    color: AdminColors.error,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          _bell(),
           const SizedBox(width: 8),
           // Admin avatar
           Container(
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AdminColors.primary.withOpacity(0.12),
+              color: AdminColors.primary.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(18),
             ),
             child: const Icon(Icons.person, color: AdminColors.primary, size: 20),
@@ -373,6 +520,111 @@ class _TopBar extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _bell() {
+    final total = notifications.total;
+    final entries = notifications.items.map(_bellEntry).toList();
+    return PopupMenuButton<_BellEntry>(
+      tooltip: 'Notifications',
+      offset: const Offset(0, 48),
+      constraints: const BoxConstraints(minWidth: 320, maxWidth: 360),
+      onSelected: (entry) {
+        final section = entry.section;
+        if (section != null) AdminNav.open(section, tab: entry.tab);
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem<_BellEntry>(
+          enabled: false,
+          child: Text(
+            'Notifications',
+            style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w700, color: AdminColors.text),
+          ),
+        ),
+        if (entries.isEmpty)
+          PopupMenuItem<_BellEntry>(
+            enabled: false,
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle_outline_rounded, color: AdminColors.success, size: 20),
+                const SizedBox(width: 10),
+                Text('You are all caught up', style: GoogleFonts.poppins(fontSize: 13, color: AdminColors.textSecondary)),
+              ],
+            ),
+          ),
+        for (final entry in entries)
+          PopupMenuItem<_BellEntry>(
+            value: entry,
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: entry.color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(entry.icon, color: entry.color, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(entry.title, style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500, color: AdminColors.text)),
+                      if (entry.subtitle != null)
+                        Text(entry.subtitle!, style: GoogleFonts.poppins(fontSize: 11, color: AdminColors.textSecondary)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const PopupMenuDivider(),
+        PopupMenuItem<_BellEntry>(
+          value: const _BellEntry(
+            icon: Icons.tune_rounded,
+            color: AdminColors.textSecondary,
+            title: 'Notification settings',
+            section: AdminSection.settings,
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.tune_rounded, color: AdminColors.textSecondary, size: 18),
+              const SizedBox(width: 10),
+              Text('Choose what shows here', style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary)),
+            ],
+          ),
+        ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            const Icon(Icons.notifications_outlined, color: AdminColors.textSecondary),
+            if (total > 0)
+              Positioned(
+                top: -6,
+                right: -8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  constraints: const BoxConstraints(minWidth: 18),
+                  decoration: BoxDecoration(
+                    color: AdminColors.error,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    total > 99 ? '99+' : '$total',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

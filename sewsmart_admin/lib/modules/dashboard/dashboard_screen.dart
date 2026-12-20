@@ -5,6 +5,8 @@ import '../../core/theme/admin_theme.dart';
 import '../../core/widgets/admin_widgets.dart';
 import '../../core/services/admin_service.dart';
 import '../../core/models/admin_models.dart';
+import '../../core/utils/formatting.dart';
+import '../../navigation/admin_nav.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -46,12 +48,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  String _fmt(double v) {
-    if (v >= 1000000) return '${(v / 1000000).toStringAsFixed(1)}M';
-    if (v >= 1000) return '${(v / 1000).toStringAsFixed(0)}K';
-    return v.toStringAsFixed(0);
-  }
-
   @override
   Widget build(BuildContext context) {
     final stats = _stats;
@@ -67,7 +63,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // Header
           PageHeader(
             title: 'Dashboard',
-            subtitle: 'Welcome back, Admin! Here\'s what\'s happening today.',
+            subtitle: 'Welcome back, ${_service.adminName}! Here\'s what\'s happening today.',
             action: AdminButton(
               label: 'Refresh',
               icon: Icons.refresh_rounded,
@@ -78,7 +74,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 24),
 
           // Row 1: 4 stat cards
-          _StatsRow1(stats: stats, fmt: _fmt),
+          _StatsRow1(stats: stats),
           const SizedBox(height: 16),
 
           // Row 2: 3 more stat cards
@@ -109,23 +105,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
+// "+3 this month" next to a total, or nothing when the month added none.
+String? _addedThisMonth(int added) => added > 0 ? '+$added this month' : null;
+
 class _StatsRow1 extends StatelessWidget {
   final PlatformStats stats;
-  final String Function(double) fmt;
-  const _StatsRow1({required this.stats, required this.fmt});
+  const _StatsRow1({required this.stats});
 
   @override
   Widget build(BuildContext context) {
+    final revenueChange = stats.revenueChange;
     return Row(
       children: [
         Expanded(
           child: StatCard(
             icon: Icons.people_rounded,
             iconColor: AdminColors.customerColor,
-            value: '${stats.totalUsers}',
+            value: countLabel(stats.totalUsers),
             label: 'Total Users',
-            changeText: '+12%',
+            changeText: _addedThisMonth(stats.newUsers),
             isPositiveChange: true,
+            changeTooltip: 'Customer and tailor accounts that joined this month',
           ),
         ),
         const SizedBox(width: 16),
@@ -133,10 +133,8 @@ class _StatsRow1 extends StatelessWidget {
           child: StatCard(
             icon: Icons.receipt_long_rounded,
             iconColor: AdminColors.info,
-            value: '${stats.activeOrders}',
+            value: countLabel(stats.activeOrders),
             label: 'Active Orders',
-            changeText: '+8%',
-            isPositiveChange: true,
           ),
         ),
         const SizedBox(width: 16),
@@ -144,10 +142,11 @@ class _StatsRow1 extends StatelessWidget {
           child: StatCard(
             icon: Icons.payments_rounded,
             iconColor: AdminColors.success,
-            value: 'Rs. ${fmt(stats.thisMonthRevenue)}',
+            value: compactRs(stats.thisMonthRevenue),
             label: 'Revenue This Month',
-            changeText: '+13%',
-            isPositiveChange: true,
+            changeText: revenueChange == null ? null : percentLabel(revenueChange),
+            isPositiveChange: revenueChange == null ? null : changeDirection(revenueChange),
+            changeTooltip: 'Against the same days of last month',
           ),
         ),
         const SizedBox(width: 16),
@@ -155,10 +154,8 @@ class _StatsRow1 extends StatelessWidget {
           child: StatCard(
             icon: Icons.pending_actions_rounded,
             iconColor: AdminColors.warning,
-            value: '${stats.pendingVerifications}',
+            value: countLabel(stats.pendingVerifications),
             label: 'Pending Verifications',
-            changeText: '+2',
-            isPositiveChange: false,
           ),
         ),
       ],
@@ -178,10 +175,11 @@ class _StatsRow2 extends StatelessWidget {
           child: StatCard(
             icon: Icons.design_services_rounded,
             iconColor: AdminColors.tailorColor,
-            value: '${stats.registeredTailors}',
+            value: countLabel(stats.registeredTailors),
             label: 'Registered Tailors',
-            changeText: '+5%',
+            changeText: _addedThisMonth(stats.newTailors),
             isPositiveChange: true,
+            changeTooltip: 'Tailors that joined this month',
           ),
         ),
         const SizedBox(width: 16),
@@ -189,8 +187,11 @@ class _StatsRow2 extends StatelessWidget {
           child: StatCard(
             icon: Icons.checkroom_rounded,
             iconColor: AdminColors.orange,
-            value: '${stats.totalOrders}',
+            value: countLabel(stats.totalOrders),
             label: 'Total Orders',
+            changeText: _addedThisMonth(stats.newOrders),
+            isPositiveChange: true,
+            changeTooltip: 'Orders placed this month',
           ),
         ),
         const SizedBox(width: 16),
@@ -198,10 +199,8 @@ class _StatsRow2 extends StatelessWidget {
           child: StatCard(
             icon: Icons.gavel_rounded,
             iconColor: AdminColors.error,
-            value: '${stats.openDisputes}',
+            value: countLabel(stats.openDisputes),
             label: 'Open Disputes',
-            changeText: '-1',
-            isPositiveChange: true,
           ),
         ),
         const SizedBox(width: 16),
@@ -211,8 +210,6 @@ class _StatsRow2 extends StatelessWidget {
             iconColor: AdminColors.warning,
             value: stats.averageTailorRating.toStringAsFixed(1),
             label: 'Avg. Tailor Rating',
-            changeText: '+0.2',
-            isPositiveChange: true,
           ),
         ),
       ],
@@ -365,7 +362,7 @@ class _RecentOrdersCard extends StatelessWidget {
             child: SectionTitle(
               title: 'Recent Orders',
               action: TextButton(
-                onPressed: () {},
+                onPressed: () => AdminNav.open(AdminSection.orders),
                 child: Text(
                   'View All',
                   style: GoogleFonts.poppins(
@@ -397,7 +394,7 @@ class _RecentOrdersCard extends StatelessWidget {
                         style: GoogleFonts.poppins(
                             fontSize: 12, color: AdminColors.textSecondary),
                         overflow: TextOverflow.ellipsis),
-                    Text('Rs. ${o.amount.toStringAsFixed(0)}',
+                    Text(fullRs(o.amount),
                         style: GoogleFonts.poppins(
                             fontSize: 12, fontWeight: FontWeight.w600)),
                     statusBadge(o.status),
@@ -493,7 +490,7 @@ class _TopTailorsCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            'Rs. ${(e.value.revenue / 1000).toStringAsFixed(0)}K',
+                            compactRs(e.value.revenue),
                             style: GoogleFonts.poppins(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -538,6 +535,8 @@ class _PendingVerificationsCard extends StatefulWidget {
 class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
   final _service = AdminService();
   List<PendingVerification> _items = [];
+  // All pending requests. The card shows the first three.
+  int _total = 0;
   bool _loading = true;
   final Set<String> _processing = {};
 
@@ -552,6 +551,7 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
     if (mounted) {
       setState(() {
         _items = pending.take(3).toList();
+        _total = pending.length;
         _loading = false;
       });
     }
@@ -563,9 +563,9 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
     if (mounted) {
       setState(() {
         _processing.remove(id);
-        if (ok) _items.removeWhere((v) => v.id == id);
       });
       if (!ok) return;
+      _load();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Account activated successfully!',
@@ -582,9 +582,9 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
     if (mounted) {
       setState(() {
         _processing.remove(id);
-        if (ok) _items.removeWhere((v) => v.id == id);
       });
       if (!ok) return;
+      _load();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Application rejected.', style: GoogleFonts.poppins()),
@@ -605,12 +605,24 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
             padding: const EdgeInsets.all(20),
             child: SectionTitle(
               title: 'Pending Verifications',
-              action: _items.isNotEmpty
-                  ? AdminBadge(
-                      label: '${_items.length} pending',
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_total > 0)
+                    AdminBadge(
+                      label: '$_total pending',
                       color: AdminColors.warning,
-                    )
-                  : null,
+                    ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => AdminNav.open(AdminSection.verifications),
+                    child: Text(
+                      'View All',
+                      style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.primary),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const Divider(height: 1, color: AdminColors.border),

@@ -49,6 +49,8 @@ flutter run -d chrome
 
 Sign in with `admin@sewsmart.com` and the `SEED_ADMIN_PASSWORD` from `backend/.env`. `--dart-define=API_URL=...` works here too.
 
+Every screen of the panel works against the API: the dashboard and reports with their change figures, customers, tailors, orders, payments with the Payouts tab where tailors' withdrawals are paid, coupons, verifications, disputes, content and settings. The top bar searches customers, tailors and orders, and its bell shows what waits for the admin. Exports download as CSV, and the report as a PDF. [sewsmart_admin/README.md](sewsmart_admin/README.md) has the details, including two-factor sign-in.
+
 ## Working on this project
 
 All work goes through issues, short-lived branches and pull requests into `develop`. Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first commit.

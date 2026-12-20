@@ -36,6 +36,10 @@ dependencies:
   intl: ^0.19.0
   shared_preferences: ^2.3.2
   http: ^1.2.2
+  # The Export PDF button of Reports builds the PDF in the browser.
+  pdf: ^3.11.0
+  # Saving exports and opening documents in the browser (file_saver_web.dart).
+  web: ^1.1.0
 
 dev_dependencies:
   flutter_test:

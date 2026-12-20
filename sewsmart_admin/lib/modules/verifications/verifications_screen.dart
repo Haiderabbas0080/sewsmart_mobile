@@ -284,18 +284,23 @@ class _VerificationCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              _DocCard(label: 'CNIC Front', icon: Icons.badge_rounded, color: AdminColors.info, submitted: true),
+              DocumentThumb(label: 'CNIC Front', url: v.document('cnicFront')?.url ?? ''),
               const SizedBox(width: 12),
-              _DocCard(label: 'CNIC Back', icon: Icons.badge_outlined, color: AdminColors.info, submitted: true),
+              DocumentThumb(label: 'CNIC Back', url: v.document('cnicBack')?.url ?? '', icon: Icons.badge_outlined),
               const SizedBox(width: 12),
-              _DocCard(
-                label: v.role == 'tailor' ? 'Business Proof' : 'Driving License',
-                icon: v.role == 'tailor' ? Icons.storefront_rounded : Icons.drive_eta_rounded,
-                color: v.documentsSubmitted ? color : AdminColors.border,
-                submitted: v.documentsSubmitted,
+              DocumentThumb(
+                label: 'Business Proof',
+                url: v.document('businessProof')?.url ?? '',
+                icon: Icons.storefront_rounded,
+                color: color,
               ),
             ],
           ),
+          if (v.cnicNumber.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('CNIC number: ${v.cnicNumber}',
+                style: GoogleFonts.poppins(fontSize: 12, color: AdminColors.textSecondary)),
+          ],
 
           // Show resolution info if not pending
           if (!isPending) ...[
@@ -391,58 +396,3 @@ class _VerificationCard extends StatelessWidget {
   }
 }
 
-class _DocCard extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
-  final bool submitted;
-
-  const _DocCard({
-    required this.label,
-    required this.icon,
-    required this.color,
-    required this.submitted,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 130,
-      height: 90,
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withOpacity(0.25)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 6),
-          Text(label,
-              style: GoogleFonts.poppins(
-                  fontSize: 11, color: color, fontWeight: FontWeight.w500),
-              textAlign: TextAlign.center),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                submitted ? Icons.check_circle_rounded : Icons.help_outline_rounded,
-                size: 12,
-                color: submitted ? AdminColors.success : AdminColors.warning,
-              ),
-              const SizedBox(width: 3),
-              Text(
-                submitted ? 'Submitted' : 'Missing',
-                style: GoogleFonts.poppins(
-                    fontSize: 9,
-                    color: submitted ? AdminColors.success : AdminColors.warning),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}

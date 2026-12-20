@@ -11,6 +11,8 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../models/admin_models.dart';
 import 'api_client.dart';
 
@@ -44,6 +46,21 @@ class AdminService {
         return true;
       }, false);
 
+  // Runs a call from a dialog that shows its own error: null when it worked,
+  // otherwise the server's message. An ended session still goes to [errors],
+  // so the sign-in screen opens.
+  Future<String?> _ask(Future<void> Function() call) async {
+    try {
+      await call();
+      return null;
+    } on ApiException catch (e) {
+      if (e.status == 401) _errors.add(e);
+      return e.message;
+    } catch (_) {
+      return 'The server sent an answer the panel cannot read.';
+    }
+  }
+
   List<T> _listOf<T>(List<Map<String, dynamic>> rows, T Function(Map<String, dynamic>) fromJson) =>
       [for (final row in rows) fromJson(row)];
 
@@ -57,6 +74,10 @@ class AdminService {
   String get adminName => _session?.name ?? 'Admin';
   String get adminEmail => _session?.email ?? '';
 
+  // Minutes without a click, key press or scroll before the panel signs out
+  // (the Session Timeout setting). The settings calls keep it up to date.
+  final ValueNotifier<int> sessionTimeout = ValueNotifier<int>(30);
+
   // Forgets the session without telling the server, when the server has
   // already ended it.
   void clearSession() {
@@ -66,13 +87,19 @@ class AdminService {
 
   // ── Auth ──────────────────────────────────────────────────
   // POST /api/admin/auth/login
-  // The sign-in screen shows its own error, so nothing goes to [errors].
-  Future<AdminAuthResult> login(String email, String password) async {
+  // The sign-in screen shows its own error, so nothing goes to [errors]. With
+  // two-factor sign-in on, the first answer asks for the code
+  // (twoFactorRequired), and the screen calls again with [code].
+  Future<AdminAuthResult> login(String email, String password, {String? code}) async {
     try {
       final data = await _api.post('/admin/auth/login', {
         'email': email.trim(),
         'password': password,
+        if (code != null && code.trim().isNotEmpty) 'code': code.replaceAll(' ', ''),
       }) as Map;
+      if (data['two_factor_required'] == true) {
+        return const AdminAuthResult(success: false, twoFactorRequired: true);
+      }
       final admin = Map<String, dynamic>.from(data['admin'] as Map);
       final result = AdminAuthResult(
         success: true,
@@ -108,6 +135,26 @@ class AdminService {
             'current_password': currentPassword,
             'new_password': newPassword,
           }));
+
+  // ── Two-factor sign-in ────────────────────────────────────
+  // POST /api/admin/auth/2fa/setup: the QR code and the secret for the
+  // authenticator app. null when it fails.
+  Future<TwoFactorSetup?> startTwoFactor() => _try<TwoFactorSetup?>(
+        () async => TwoFactorSetup.fromJson(
+          Map<String, dynamic>.from(await _api.post('/admin/auth/2fa/setup') as Map),
+        ),
+        null,
+      );
+
+  // POST /api/admin/auth/2fa/enable. null when it worked, otherwise the
+  // message to show, such as a wrong code.
+  Future<String?> enableTwoFactor(String code) =>
+      _ask(() => _api.post('/admin/auth/2fa/enable', {'code': code.replaceAll(' ', '')}));
+
+  // POST /api/admin/auth/2fa/disable. null when it worked, otherwise the
+  // message to show, such as a wrong password.
+  Future<String?> disableTwoFactor(String password) =>
+      _ask(() => _api.post('/admin/auth/2fa/disable', {'password': password}));
 
   // ── Dashboard ─────────────────────────────────────────────
   static const _noStats = PlatformStats(
@@ -260,6 +307,27 @@ class AdminService {
         <AdminPayment>[],
       );
 
+  // ── Payouts ───────────────────────────────────────────────
+  // GET /api/admin/withdrawals?status=
+  // status is Pending, Paid, Failed or All.
+  Future<List<AdminWithdrawal>> getWithdrawals({String? status}) => _try(
+        () async => _listOf(
+          await _api.getList('/admin/withdrawals', query: {'status': _lower(status)}),
+          AdminWithdrawal.fromJson,
+        ),
+        <AdminWithdrawal>[],
+      );
+
+  // PUT /api/admin/withdrawals/:id/pay, after the admin has sent the money.
+  Future<bool> payWithdrawal(String id) => _do(() => _api.put('/admin/withdrawals/${_path(id)}/pay'));
+
+  // PUT /api/admin/withdrawals/:id/fail. The tailor reads the reason. An
+  // empty box sends none, and the server gives a general one.
+  Future<bool> failWithdrawal(String id, String reason) => _do(() => _api.put(
+        '/admin/withdrawals/${_path(id)}/fail',
+        {if (reason.trim().isNotEmpty) 'reason': reason.trim()},
+      ));
+
   // GET /api/admin/payments/summary. Zeros when it fails.
   Future<PaymentSummary> getPaymentSummary() => _try(
         () async => PaymentSummary.fromJson(await _api.getMap('/admin/payments/summary')),
@@ -357,19 +425,84 @@ class AdminService {
         {'action': _actionValues[action] ?? action.toLowerCase()},
       ));
 
+  // ── Coupons ───────────────────────────────────────────────
+  // GET /api/admin/coupons
+  Future<List<AdminCoupon>> getCoupons() => _try(
+        () async => _listOf(await _api.getList('/admin/coupons'), AdminCoupon.fromJson),
+        <AdminCoupon>[],
+      );
+
+  // POST /api/admin/coupons. null when it worked, otherwise the message for
+  // the dialog, such as a code that already exists. [expiresOn] is the last
+  // day the code works.
+  Future<String?> createCoupon({
+    required String code,
+    required int percent,
+    String? tailorId,
+    int minAmount = 0,
+    DateTime? expiresOn,
+  }) =>
+      _ask(() => _api.post('/admin/coupons', {
+            'code': code.trim(),
+            'percent': percent,
+            if (tailorId != null) 'tailor_id': tailorId,
+            'min_amount': minAmount,
+            if (expiresOn != null) 'expires_on': _day(expiresOn),
+          }));
+
+  // PUT /api/admin/coupons/:code
+  Future<bool> setCouponActive(String code, bool active) =>
+      _do(() => _api.put('/admin/coupons/${_path(code)}', {'active': active}));
+
+  // DELETE /api/admin/coupons/:code
+  Future<bool> deleteCoupon(String code) => _do(() => _api.delete('/admin/coupons/${_path(code)}'));
+
+  // ── Notification bell ─────────────────────────────────────
+  // GET /api/admin/notifications. Nothing when it fails, without a message:
+  // the other calls already report a server that cannot be reached, and the
+  // bell asks again on the next move.
+  Future<AdminNotifications> getNotifications() async {
+    try {
+      return AdminNotifications.fromJson(await _api.getMap('/admin/notifications'));
+    } on ApiException catch (e) {
+      if (e.status == 401) _errors.add(e);
+      return AdminNotifications.empty;
+    } catch (_) {
+      return AdminNotifications.empty;
+    }
+  }
+
+  // ── Server health ─────────────────────────────────────────
+  // GET /api/health, for the About box. null when the server cannot be
+  // reached, which the box shows itself.
+  Future<ServerHealth?> getHealth() async {
+    try {
+      return ServerHealth.fromJson(await _api.getMap('/health'));
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ── Settings ──────────────────────────────────────────────
   // GET /api/admin/settings. null when it fails, so the screen never shows
   // stand-in values that a change would then save.
-  Future<AdminSettings?> getSettings() => _try<AdminSettings?>(
-        () async => AdminSettings.fromJson(await _api.getMap('/admin/settings')),
-        null,
-      );
+  Future<AdminSettings?> getSettings() async {
+    final settings = await _try<AdminSettings?>(
+      () async => AdminSettings.fromJson(await _api.getMap('/admin/settings')),
+      null,
+    );
+    if (settings != null) sessionTimeout.value = settings.sessionTimeout;
+    return settings;
+  }
 
   // PUT /api/admin/settings
   // Categories are not part of this call. They change through the two
   // category endpoints below.
-  Future<bool> updateSettings(AdminSettings settings) =>
-      _do(() => _api.put('/admin/settings', settings.toJson()));
+  Future<bool> updateSettings(AdminSettings settings) async {
+    final saved = await _do(() => _api.put('/admin/settings', settings.toJson()));
+    if (saved) sessionTimeout.value = settings.sessionTimeout;
+    return saved;
+  }
 
   // POST /api/admin/settings/categories
   Future<bool> addCategory(String name) =>

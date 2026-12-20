@@ -15,6 +15,18 @@ class PlatformStats {
   final double thisMonthRevenue;
   final double lastMonthRevenue;
   final double averageTailorRating;
+  // Withdrawals waiting to be paid, and content reports waiting for review.
+  final int pendingWithdrawals;
+  final int pendingReports;
+  // The period: this month on the dashboard, the chosen range in a report.
+  // newUsers, newTailors and newOrders joined or were placed in it.
+  final int newUsers;
+  final int newTailors;
+  final int newOrders;
+  // Percent against the same stretch of the period before. null when there is
+  // nothing to compare with (docs/API.md 4.3).
+  final double? ordersChange;
+  final double? revenueChange;
 
   const PlatformStats({
     required this.totalUsers,
@@ -27,6 +39,13 @@ class PlatformStats {
     required this.thisMonthRevenue,
     required this.lastMonthRevenue,
     required this.averageTailorRating,
+    this.pendingWithdrawals = 0,
+    this.pendingReports = 0,
+    this.newUsers = 0,
+    this.newTailors = 0,
+    this.newOrders = 0,
+    this.ordersChange,
+    this.revenueChange,
   });
 
   factory PlatformStats.fromJson(Map<String, dynamic> j) => PlatformStats(
@@ -40,6 +59,13 @@ class PlatformStats {
     thisMonthRevenue: money(j['this_month_revenue']),
     lastMonthRevenue: money(j['last_month_revenue']),
     averageTailorRating: money(j['average_tailor_rating']),
+    pendingWithdrawals: j['pending_withdrawals'] ?? 0,
+    pendingReports: j['pending_reports'] ?? 0,
+    newUsers: j['new_users'] ?? 0,
+    newTailors: j['new_tailors'] ?? 0,
+    newOrders: j['new_orders'] ?? 0,
+    ordersChange: changeOf(j['orders_change']),
+    revenueChange: changeOf(j['revenue_change']),
   );
 }
 
@@ -171,6 +197,8 @@ class PendingVerification {
   final String submittedDate;
   String status;
   final bool documentsSubmitted;
+  final String cnicNumber;
+  final List<VerificationDocument> documents;
 
   PendingVerification({
     required this.id,
@@ -181,7 +209,17 @@ class PendingVerification {
     required this.submittedDate,
     required this.status,
     required this.documentsSubmitted,
+    this.cnicNumber = '',
+    this.documents = const [],
   });
+
+  // The uploaded file of one document type, or null.
+  VerificationDocument? document(String type) {
+    for (final d in documents) {
+      if (d.type == type && d.url.isNotEmpty) return d;
+    }
+    return null;
+  }
 
   factory PendingVerification.fromJson(Map<String, dynamic> j) => PendingVerification(
     id: j['id'],
@@ -192,7 +230,26 @@ class PendingVerification {
     submittedDate: dateLabel(j['submitted_at']),
     status: titleCase(j['status'] ?? 'pending'),
     documentsSubmitted: j['documents_submitted'] ?? false,
+    cnicNumber: j['cnic_number'] ?? '',
+    documents: [
+      for (final d in (j['documents'] ?? const []) as List)
+        VerificationDocument.fromJson(Map<String, dynamic>.from(d as Map)),
+    ],
   );
+}
+
+// One verification document: cnicFront, cnicBack or businessProof, and the
+// address of its file. The demo requests have no files, so url is empty.
+class VerificationDocument {
+  final String type;
+  final String url;
+
+  const VerificationDocument({required this.type, required this.url});
+
+  factory VerificationDocument.fromJson(Map<String, dynamic> j) =>
+      VerificationDocument(type: j['type'] ?? '', url: j['url'] ?? '');
+
+  bool get isPdf => url.toLowerCase().endsWith('.pdf');
 }
 
 class AdminOrder {
@@ -206,6 +263,21 @@ class AdminOrder {
   String status;
   final String date;
   final String city;
+  // The API status, such as qualityCheck, for the timeline.
+  final String statusValue;
+  final String measurements;
+  final String? notes;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+  // When each step happened. null for a step not reached or skipped.
+  final DateTime? acceptedAt;
+  final DateTime? startedAt;
+  final DateTime? checkedAt;
+  final DateTime? readyAt;
+  final DateTime? deliveredAt;
+  final DateTime? completedAt;
+  final String? rejectionReason;
+  final String? cancelledBy;
 
   AdminOrder({
     required this.id,
@@ -218,6 +290,19 @@ class AdminOrder {
     required this.status,
     required this.date,
     required this.city,
+    this.statusValue = '',
+    this.measurements = '',
+    this.notes,
+    this.createdAt,
+    this.updatedAt,
+    this.acceptedAt,
+    this.startedAt,
+    this.checkedAt,
+    this.readyAt,
+    this.deliveredAt,
+    this.completedAt,
+    this.rejectionReason,
+    this.cancelledBy,
   });
 
   factory AdminOrder.fromJson(Map<String, dynamic> j) => AdminOrder(
@@ -231,11 +316,26 @@ class AdminOrder {
     status: orderStatusLabel(j['status'] ?? ''),
     date: dateLabel(j['created_at']),
     city: j['city'] ?? '',
+    statusValue: j['status'] ?? '',
+    measurements: j['measurements'] ?? '',
+    notes: j['notes'] as String?,
+    createdAt: parseDate(j['created_at']),
+    updatedAt: parseDate(j['updated_at']),
+    acceptedAt: parseDate(j['accepted_at']),
+    startedAt: parseDate(j['started_at']),
+    checkedAt: parseDate(j['checked_at']),
+    readyAt: parseDate(j['ready_at']),
+    deliveredAt: parseDate(j['delivered_at']),
+    completedAt: parseDate(j['completed_at']),
+    rejectionReason: j['rejection_reason'] as String?,
+    cancelledBy: j['cancelled_by'] as String?,
   );
 }
 
 class AdminPayment {
   final String id;
+  // The payment provider's reference, such as TXN-8001.
+  final String transactionId;
   final String orderId;
   final String customerName;
   final String tailorName;
@@ -246,6 +346,7 @@ class AdminPayment {
 
   const AdminPayment({
     required this.id,
+    this.transactionId = '',
     required this.orderId,
     required this.customerName,
     required this.tailorName,
@@ -257,6 +358,7 @@ class AdminPayment {
 
   factory AdminPayment.fromJson(Map<String, dynamic> j) => AdminPayment(
     id: j['id'],
+    transactionId: j['transaction_id'] ?? '',
     orderId: j['order_id'] ?? '',
     customerName: j['customer_name'] ?? '',
     tailorName: j['tailor_name'] ?? '',
@@ -346,6 +448,7 @@ class ContentItem {
   final String type;
   String status;
   final String date;
+  final String imageUrl;
 
   ContentItem({
     required this.id,
@@ -354,6 +457,7 @@ class ContentItem {
     required this.type,
     required this.status,
     required this.date,
+    this.imageUrl = '',
   });
 
   factory ContentItem.fromJson(Map<String, dynamic> j) => ContentItem(
@@ -363,6 +467,7 @@ class ContentItem {
     type: j['type'] ?? 'design',
     status: titleCase(j['status'] ?? 'active'),
     date: dateLabel(j['created_at']),
+    imageUrl: j['image_url'] ?? '',
   );
 }
 
@@ -429,6 +534,9 @@ class AdminAuthResult {
   final String? name;
   final String? email;
   final String? error;
+  // The password was right and two-factor sign-in is on, so the code from
+  // the authenticator app is needed too.
+  final bool twoFactorRequired;
 
   const AdminAuthResult({
     required this.success,
@@ -436,6 +544,7 @@ class AdminAuthResult {
     this.name,
     this.email,
     this.error,
+    this.twoFactorRequired = false,
   });
 }
 
@@ -444,12 +553,16 @@ class PaymentSummary {
   final double thisMonth;
   final double pending;
   final double refunded;
+  // This month against the same days of last month, in percent. null when
+  // there is nothing to compare with.
+  final double? thisMonthChange;
 
   const PaymentSummary({
     required this.totalRevenue,
     required this.thisMonth,
     required this.pending,
     required this.refunded,
+    this.thisMonthChange,
   });
 
   factory PaymentSummary.fromJson(Map<String, dynamic> j) => PaymentSummary(
@@ -457,11 +570,15 @@ class PaymentSummary {
     thisMonth: money(j['this_month']),
     pending: money(j['pending']),
     refunded: money(j['refunded']),
+    thisMonthChange: changeOf(j['this_month_change']),
   );
 }
 
 class AdminReport {
   final String range;
+  // The first moment of the range and the end, which is not included.
+  final DateTime? from;
+  final DateTime? to;
   final PlatformStats stats;
   final List<MonthlyRevenue> monthlyRevenue;
   final List<CategoryRevenue> revenueByCategory;
@@ -470,6 +587,8 @@ class AdminReport {
 
   const AdminReport({
     required this.range,
+    this.from,
+    this.to,
     required this.stats,
     required this.monthlyRevenue,
     required this.revenueByCategory,
@@ -489,6 +608,8 @@ class AdminReport {
     final categories = (j['revenue_by_category'] ?? []) as List;
     return AdminReport(
       range: rangeLabel,
+      from: parseDate(j['from']),
+      to: parseDate(j['to']),
       stats: PlatformStats.fromJson(Map<String, dynamic>.from(j['stats'] as Map)),
       monthlyRevenue: [
         for (final m in (j['monthly_revenue'] ?? []) as List)
@@ -545,7 +666,8 @@ class AdminSettings {
     sessionTimeout: j['session_timeout'] ?? 30,
   );
 
-  // Categories are not sent: they change through their own two calls.
+  // Categories are not sent: they change through their own two calls. Nor
+  // is two_fa_enabled, which changes through the two-factor calls.
   Map<String, dynamic> toJson() => {
     'commission_rate': commissionRate,
     'notify_new_order': notifyNewOrder,
@@ -554,15 +676,209 @@ class AdminSettings {
     'notify_dispute': notifyDispute,
     'notify_payment': notifyPayment,
     'notify_marketing': notifyMarketing,
-    'two_fa_enabled': twoFaEnabled,
     'session_timeout': sessionTimeout,
   };
+}
+
+// ── Payouts (docs/API.md 4.12) ────────────────────────────────────────────────
+
+// Where a tailor wants the money: a JazzCash or EasyPaisa wallet, or a bank account.
+class PayoutAccountInfo {
+  final String type;
+  final String accountNumber;
+  final String accountName;
+  final String? bankName;
+  final String? iban;
+
+  const PayoutAccountInfo({
+    required this.type,
+    required this.accountNumber,
+    required this.accountName,
+    this.bankName,
+    this.iban,
+  });
+
+  factory PayoutAccountInfo.fromJson(Map<String, dynamic> j) => PayoutAccountInfo(
+    type: j['type'] ?? '',
+    accountNumber: j['account_number'] ?? '',
+    accountName: j['account_name'] ?? '',
+    bankName: j['bank_name'] as String?,
+    iban: j['iban'] as String?,
+  );
+
+  // JazzCash, EasyPaisa, or the bank's name.
+  String get label => type == 'bank' ? (bankName ?? 'Bank') : (paymentMethodLabels[type] ?? titleCase(type));
+}
+
+class AdminWithdrawal {
+  final String id;
+  final String tailorId;
+  final String tailorName;
+  final String ownerName;
+  final String phone;
+  final double amount;
+  // Pending, Paid or Failed.
+  String status;
+  final DateTime? requestedAt;
+  final DateTime? paidAt;
+  final DateTime? failedAt;
+  final String? failureReason;
+  final PayoutAccountInfo? account;
+
+  AdminWithdrawal({
+    required this.id,
+    required this.tailorId,
+    required this.tailorName,
+    required this.ownerName,
+    required this.phone,
+    required this.amount,
+    required this.status,
+    this.requestedAt,
+    this.paidAt,
+    this.failedAt,
+    this.failureReason,
+    this.account,
+  });
+
+  factory AdminWithdrawal.fromJson(Map<String, dynamic> j) => AdminWithdrawal(
+    id: j['id'],
+    tailorId: j['tailor_id'] ?? '',
+    tailorName: j['tailor_name'] ?? '',
+    ownerName: j['owner_name'] ?? '',
+    phone: j['phone'] ?? '',
+    amount: money(j['amount']),
+    status: titleCase(j['status'] ?? 'pending'),
+    requestedAt: parseDate(j['requested_at']),
+    paidAt: parseDate(j['paid_at']),
+    failedAt: parseDate(j['failed_at']),
+    failureReason: j['failure_reason'] as String?,
+    account: j['account'] == null ? null : PayoutAccountInfo.fromJson(Map<String, dynamic>.from(j['account'] as Map)),
+  );
+}
+
+// ── Notification bell (docs/API.md 4.13) ──────────────────────────────────────
+
+class AdminNotificationItem {
+  // verifications, disputes, withdrawals, content_reports, new_orders,
+  // completed_orders, payments or live_streams.
+  final String type;
+  final int count;
+  final double? amount;
+
+  const AdminNotificationItem({required this.type, required this.count, this.amount});
+
+  factory AdminNotificationItem.fromJson(Map<String, dynamic> j) => AdminNotificationItem(
+    type: j['type'] ?? '',
+    count: (j['count'] as num? ?? 0).toInt(),
+    amount: j['amount'] == null ? null : money(j['amount']),
+  );
+}
+
+class AdminNotifications {
+  final int total;
+  final List<AdminNotificationItem> items;
+
+  const AdminNotifications({required this.total, required this.items});
+
+  static const empty = AdminNotifications(total: 0, items: []);
+
+  factory AdminNotifications.fromJson(Map<String, dynamic> j) => AdminNotifications(
+    total: (j['total'] as num? ?? 0).toInt(),
+    items: [
+      for (final item in (j['items'] ?? const []) as List)
+        AdminNotificationItem.fromJson(Map<String, dynamic>.from(item as Map)),
+    ],
+  );
+}
+
+// ── Coupons (docs/API.md 4.14) ────────────────────────────────────────────────
+
+class AdminCoupon {
+  final String code;
+  final int percent;
+  final String? tailorId;
+  final String? tailorName;
+  final double minAmount;
+  final DateTime? expiresAt;
+  bool active;
+  // Active, Inactive or Expired.
+  String status;
+  final int timesUsed;
+
+  AdminCoupon({
+    required this.code,
+    required this.percent,
+    this.tailorId,
+    this.tailorName,
+    required this.minAmount,
+    this.expiresAt,
+    required this.active,
+    required this.status,
+    required this.timesUsed,
+  });
+
+  factory AdminCoupon.fromJson(Map<String, dynamic> j) => AdminCoupon(
+    code: j['code'] ?? '',
+    percent: (j['percent'] as num? ?? 0).toInt(),
+    tailorId: j['tailor_id'] as String?,
+    tailorName: j['tailor_name'] as String?,
+    minAmount: money(j['min_amount']),
+    expiresAt: parseDate(j['expires_at']),
+    active: j['active'] ?? false,
+    status: titleCase(j['status'] ?? 'active'),
+    timesUsed: (j['times_used'] as num? ?? 0).toInt(),
+  );
+}
+
+// ── Server health (GET /api/health) ───────────────────────────────────────────
+
+class ServerHealth {
+  final String version;
+  // mongodb or memory.
+  final String database;
+  final String? databaseName;
+  final DateTime? startedAt;
+
+  const ServerHealth({required this.version, required this.database, this.databaseName, this.startedAt});
+
+  bool get usesMongo => database == 'mongodb';
+
+  factory ServerHealth.fromJson(Map<String, dynamic> j) => ServerHealth(
+    version: j['version'] ?? '',
+    database: j['database'] ?? 'memory',
+    databaseName: j['database_name'] as String?,
+    startedAt: parseDate(j['started_at']),
+  );
+}
+
+// ── Two-factor sign-in (docs/API.md 4.2) ──────────────────────────────────────
+
+class TwoFactorSetup {
+  // For typing into the authenticator app by hand.
+  final String secret;
+  final String otpauthUrl;
+  // The QR code as a data: URL of a GIF image.
+  final String qrCode;
+
+  const TwoFactorSetup({required this.secret, required this.otpauthUrl, required this.qrCode});
+
+  factory TwoFactorSetup.fromJson(Map<String, dynamic> j) => TwoFactorSetup(
+    secret: j['secret'] ?? '',
+    otpauthUrl: j['otpauth_url'] ?? '',
+    qrCode: j['qr_code'] ?? '',
+  );
 }
 
 // ── Values and labels ─────────────────────────────────────────────────────────
 
 // A JSON number as a double. Whole numbers arrive as int.
 double money(dynamic value) => value == null ? 0 : (value as num).toDouble();
+
+// A change in percent, or null when the API has nothing to compare with.
+double? changeOf(dynamic value) => value == null ? null : (value as num).toDouble();
+
+// An ISO date as a DateTime in the computer's time zone, or null.
+DateTime? parseDate(dynamic iso) => iso is String && iso.isNotEmpty ? DateTime.tryParse(iso)?.toLocal() : null;
 
 // active -> Active
 String titleCase(String value) =>
