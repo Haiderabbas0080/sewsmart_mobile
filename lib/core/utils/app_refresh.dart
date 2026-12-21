@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-// Tells open screens that orders or saved designs changed, so they load their
-// data again.
+// Tells open screens that orders, saved designs or chats changed, so they load
+// their data again.
 //
 // The bottom navigation keeps every tab alive in an IndexedStack. A tab that
 // loads its list once in initState would otherwise keep showing old data after
@@ -17,4 +17,10 @@ class AppRefresh {
   static final ValueNotifier<int> wishlist = ValueNotifier<int>(0);
 
   static void wishlistChanged() => wishlist.value++;
+
+  // A chat got a new message or was read, so the chat lists' last messages and
+  // new-message counts change.
+  static final ValueNotifier<int> chats = ValueNotifier<int>(0);
+
+  static void chatsChanged() => chats.value++;
 }

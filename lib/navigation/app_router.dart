@@ -78,11 +78,12 @@ class _MainNavigationCustomerState extends State<MainNavigationCustomer> {
 class _CustomerChatListScreen extends StatelessWidget {
   const _CustomerChatListScreen();
 
-  // Rebuild when an order is placed, so its conversation appears in the list.
+  // Rebuild when an order is placed, so its conversation appears in the list,
+  // and when a chat is read or sent to, so its last message and count update.
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable: AppRefresh.orders,
-        builder: (context, _, _) => _buildList(context),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([AppRefresh.orders, AppRefresh.chats]),
+        builder: (context, _) => _buildList(context),
       );
 
   // GET /api/conversations: one per order of the signed-in customer.
@@ -248,11 +249,12 @@ class _MainNavigationTailorState extends State<MainNavigationTailor> {
 class _TailorChatListScreen extends StatelessWidget {
   const _TailorChatListScreen();
 
-  // Rebuild when a customer places an order, so the new conversation appears.
+  // Rebuild when a customer places an order, so the new conversation appears,
+  // and when a chat is read or sent to, so its last message and count update.
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable: AppRefresh.orders,
-        builder: (context, _, _) => _buildList(context),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([AppRefresh.orders, AppRefresh.chats]),
+        builder: (context, _) => _buildList(context),
       );
 
   // GET /api/conversations: one per order of the signed-in tailor.

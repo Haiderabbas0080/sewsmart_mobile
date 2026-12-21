@@ -3,7 +3,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/services/support_service.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../support/screens/raise_dispute_screen.dart';
@@ -29,8 +28,9 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   bool _savingSchedule = false;
 
   final List<DateTime> _futureDates = List.generate(7, (i) => DateTime.now().add(Duration(days: i + 1)));
-  // The five slots the API accepts (docs/API.md 3.26).
-  final List<String> _timeSlots = MockData.timeSlots;
+  // The slots the API accepts (GET /api/delivery-slots, docs/API.md 3.26).
+  List<String> _timeSlots = const [];
+  bool _slotsLoaded = false;
 
   // The customer's review of this order and a dispute about it, if any.
   ReviewModel? _review;
@@ -49,6 +49,16 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       _selectedTimeSlot = _order.deliverySlot;
     }
     _loadReviewAndDispute();
+    _loadTimeSlots();
+  }
+
+  Future<void> _loadTimeSlots() async {
+    final slots = await CustomerService().getDeliverySlots();
+    if (!mounted) return;
+    setState(() {
+      _timeSlots = slots;
+      _slotsLoaded = true;
+    });
   }
 
   // PUT /api/orders/:id/status with completed (decision 20).
@@ -394,6 +404,25 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
         const SizedBox(height: 16),
         Text('Select Time Slot', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
         const SizedBox(height: 8),
+        if (_timeSlots.isEmpty)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _slotsLoaded ? 'The time slots could not be loaded.' : 'Loading the time slots...',
+                  style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12),
+                ),
+              ),
+              if (_slotsLoaded)
+                TextButton(
+                  onPressed: () {
+                    setState(() => _slotsLoaded = false);
+                    _loadTimeSlots();
+                  },
+                  child: Text('Try again', style: GoogleFonts.poppins(color: AppColors.primaryLight, fontSize: 12)),
+                ),
+            ],
+          ),
         Wrap(
           spacing: 8,
           runSpacing: 8,

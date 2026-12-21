@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../../../core/widgets/network_picture.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/support_service.dart';
 import '../../../core/utils/app_refresh.dart';
@@ -235,7 +236,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       _buildMeasurements(),
                       if (order.hasDesignRef) ...[
                         const SizedBox(height: 20),
-                        _buildDesignRef(),
+                        _buildDesignRef(order),
                       ],
                       const SizedBox(height: 20),
                       _buildStatusUpdate(),
@@ -387,7 +388,32 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
-  Widget _buildDesignRef() {
+  // The picture the customer sent with the order. Tap it to see it closely.
+  Widget _buildDesignRef(OrderModel order) {
+    final url = order.designRefUrl;
+    final placeholder = Container(
+      color: AppColors.card,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.image_rounded, color: AppColors.primaryLight, size: 28),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            url == null ? 'The customer has a design picture. Ask for it in the chat.' : 'Design Reference Image',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
+          ),
+        ],
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -400,34 +426,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           ),
         ),
         const SizedBox(height: 10),
-        Container(
-          height: 160,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.divider),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.image_rounded, color: AppColors.primaryLight, size: 28),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Design Reference Image',
-                style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
-              ),
-            ],
+        GestureDetector(
+          onTap: url == null ? null : () => showPictureViewer(context, url, title: 'Design for ${order.id}'),
+          child: Container(
+            height: 200,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.divider),
+            ),
+            child: NetworkPicture(url: url, radius: 14, placeholder: placeholder),
           ),
         ),
+        if (url != null) ...[
+          const SizedBox(height: 6),
+          Text('Tap the picture to see it full size.', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+        ],
       ],
     );
   }

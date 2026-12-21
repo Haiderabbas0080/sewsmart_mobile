@@ -1,19 +1,20 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/models/user_model.dart';
+import '../../../core/models/app_models.dart';
+import '../../../core/services/api_client.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/chat_service.dart';
+import '../../../core/services/upload_picker.dart';
+import '../../../core/utils/app_refresh.dart';
+import '../../../core/widgets/network_picture.dart';
 import '../../../core/widgets/shared_widgets.dart';
 
-class _ChatMessage {
-  final String text;
-  final bool fromCustomer;
-  final DateTime time;
-  const _ChatMessage({required this.text, required this.fromCustomer, required this.time});
-}
-
-// The chat for one order. Customers and tailors both open this screen, so a
-// message counts as "mine" when it comes from the signed-in user's side.
+// The chat for one order (docs/API.md 3.13). Customers and tailors both open
+// this screen, and a message is "mine" when the signed-in user sent it. New
+// messages come from the API every 4 seconds while the chat is open.
 class TailorChatScreen extends StatefulWidget {
   // The other person in the chat: the tailor for a customer, the customer for a tailor.
   final String contactName;
@@ -29,78 +30,169 @@ class TailorChatScreen extends StatefulWidget {
 }
 
 class _TailorChatScreenState extends State<TailorChatScreen> {
+  final _chat = ChatService();
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
 
-  late List<_ChatMessage> _messages;
+  final List<MessageModel> _messages = [];
+  bool _loading = true;
+  bool _sending = false;
+  bool _sendingPhoto = false;
+  bool _refreshing = false;
+  Timer? _refreshTimer;
 
   final UserModel? _me = AuthService().currentUser;
-  bool get _iAmTailor => _me?.role == UserRole.tailor;
-  bool _isMine(_ChatMessage m) => _iAmTailor ? !m.fromCustomer : m.fromCustomer;
+  bool _isMine(MessageModel m) => m.senderId == _me?.id;
 
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
-    _messages = [
-      _ChatMessage(
-        text: 'Hello! I wanted to check on my order ${widget.orderId}.',
-        fromCustomer: true,
-        time: now.subtract(const Duration(hours: 2, minutes: 30)),
-      ),
-      _ChatMessage(
-        text: 'Hi! Yes, I have started working on your ${widget.orderId}. The fabric is cut and initial stitching is done.',
-        fromCustomer: false,
-        time: now.subtract(const Duration(hours: 2, minutes: 20)),
-      ),
-      _ChatMessage(
-        text: 'That sounds great! When do you think it will be ready?',
-        fromCustomer: true,
-        time: now.subtract(const Duration(hours: 2)),
-      ),
-      _ChatMessage(
-        text: 'I estimate 3-4 more days. I will send you pictures once the main fitting is done.',
-        fromCustomer: false,
-        time: now.subtract(const Duration(hours: 1, minutes: 50)),
-      ),
-      _ChatMessage(
-        text: 'Perfect, thank you so much!',
-        fromCustomer: true,
-        time: now.subtract(const Duration(hours: 1, minutes: 45)),
-      ),
-    ];
+    _load();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 4), (_) => _refresh());
   }
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     _msgCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
 
-  void _sendMessage() {
-    final text = _msgCtrl.text.trim();
-    if (text.isEmpty) return;
+  // GET /api/orders/:id/messages, oldest first.
+  Future<void> _load() async {
+    final messages = await _chat.getMessages(widget.orderId);
+    if (!mounted) return;
     setState(() {
-      _messages.add(_ChatMessage(text: text, fromCustomer: !_iAmTailor, time: DateTime.now()));
-      _msgCtrl.clear();
+      _messages
+        ..clear()
+        ..addAll(messages);
+      _loading = false;
     });
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
+    _scrollToEnd(animate: false);
+    _markRead(messages);
+  }
+
+  // Adds the messages that arrived since the last look.
+  Future<void> _refresh() async {
+    if (_loading || _refreshing) return;
+    _refreshing = true;
+    final messages = await _chat.getMessages(widget.orderId);
+    _refreshing = false;
+    if (!mounted) return;
+    final known = _messages.map((m) => m.id).toSet();
+    final fresh = messages.where((m) => !known.contains(m.id)).toList();
+    if (fresh.isEmpty) return;
+    setState(() => _messages.addAll(fresh));
+    _scrollToEnd();
+    _markRead(fresh);
+  }
+
+  // PUT /api/orders/:id/messages/read when the other side wrote something new,
+  // so the chat list stops counting it as new.
+  void _markRead(List<MessageModel> messages) {
+    if (!messages.any((m) => m.receiverId == _me?.id && !m.isRead)) return;
+    _chat.markMessagesRead(widget.orderId).then((ok) {
+      if (ok) AppRefresh.chatsChanged();
+    });
+  }
+
+  // A message this screen sent. A refresh may have shown it already.
+  void _addSent(MessageModel message) {
+    if (_messages.any((m) => m.id == message.id)) return;
+    setState(() => _messages.add(message));
+    _scrollToEnd();
+    AppRefresh.chatsChanged();
+  }
+
+  void _showError(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text, style: GoogleFonts.poppins()), backgroundColor: AppColors.error));
+  }
+
+  // POST /api/orders/:id/messages. The text stays in the box until it is sent.
+  Future<void> _sendMessage() async {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    final sent = await _chat.sendMessage(widget.orderId, text);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (sent == null) {
+      _showError(_chat.lastError ?? 'Your message was not sent. Try again.');
+      return;
+    }
+    _msgCtrl.clear();
+    _addSent(sent);
+  }
+
+  // A photo from the phone or the computer, sent as its own message.
+  Future<void> _sendPhoto() async {
+    if (_sendingPhoto) return;
+    final UploadFile? photo;
+    try {
+      photo = await UploadPicker.pickPicture();
+    } on UploadProblem catch (problem) {
+      if (mounted) _showError(problem.message);
+      return;
+    }
+    if (photo == null || !mounted) return;
+    setState(() => _sendingPhoto = true);
+    final sent = await _chat.sendFile(widget.orderId, photo);
+    if (!mounted) return;
+    setState(() => _sendingPhoto = false);
+    if (sent == null) {
+      _showError(_chat.lastError ?? 'The photo was not sent. Try again.');
+      return;
+    }
+    _addSent(sent);
+  }
+
+  // Shows a photo full screen. A PDF cannot be opened inside the app, so its
+  // link is copied.
+  void _openFile(MessageModel message) {
+    final url = message.fileUrl;
+    if (url == null) return;
+    if (message.type == MessageType.document) {
+      _copyLink(url);
+    } else {
+      showPictureViewer(context, url);
+    }
+  }
+
+  Future<void> _copyLink(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('Link copied. Paste it in a browser to open the PDF.', style: GoogleFonts.poppins()),
+        backgroundColor: AppColors.info,
+      ));
+  }
+
+  void _scrollToEnd({bool animate = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollCtrl.hasClients) return;
+      final end = _scrollCtrl.position.maxScrollExtent;
+      if (animate) {
+        _scrollCtrl.animateTo(end, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      } else {
+        _scrollCtrl.jumpTo(end);
       }
     });
   }
 
-  String _formatTime(DateTime t) {
+  // 4:05 PM today, 18/12 4:05 PM before that.
+  String _formatTime(DateTime time) {
+    final t = time.toLocal();
     final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
     final m = t.minute.toString().padLeft(2, '0');
     final period = t.hour >= 12 ? 'PM' : 'AM';
-    return '$h:$m $period';
+    final now = DateTime.now();
+    final today = t.year == now.year && t.month == now.month && t.day == now.day;
+    return today ? '$h:$m $period' : '${t.day}/${t.month} $h:$m $period';
   }
 
   @override
@@ -173,18 +265,36 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
   }
 
   Widget _buildMessageList() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_messages.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: Text(
+            'No messages yet. Say hello to ${widget.contactName} about order ${widget.orderId}.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+          ),
+        ),
+      );
+    }
     return ListView.builder(
       controller: _scrollCtrl,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       itemCount: _messages.length,
-      itemBuilder: (_, i) => _MessageBubble(
-        message: _messages[i],
-        isMe: _isMine(_messages[i]),
-        initial: _isMine(_messages[i])
-            ? initialsOf(_me?.name ?? '', max: 1)
-            : initialsOf(widget.contactName, max: 1),
-        timeStr: _formatTime(_messages[i].time),
-      ),
+      itemBuilder: (_, i) {
+        final message = _messages[i];
+        final mine = _isMine(message);
+        return _MessageBubble(
+          message: message,
+          isMe: mine,
+          initial: mine ? initialsOf(_me?.name ?? '', max: 1) : initialsOf(widget.contactName, max: 1),
+          timeStr: _formatTime(message.time),
+          onOpenFile: message.fileUrl == null ? null : () => _openFile(message),
+        );
+      },
     );
   }
 
@@ -198,7 +308,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
       child: Row(
         children: [
           GestureDetector(
-            onTap: () => showComingSoon(context, 'Sending photos in chat'),
+            onTap: _sendingPhoto ? null : _sendPhoto,
             child: Container(
               width: 42,
               height: 42,
@@ -208,7 +318,12 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: AppColors.divider),
               ),
-              child: Icon(Icons.attach_file_rounded, color: AppColors.textMuted, size: 18),
+              child: _sendingPhoto
+                  ? Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.tealLight),
+                    )
+                  : Icon(Icons.add_photo_alternate_outlined, color: AppColors.textMuted, size: 19),
             ),
           ),
           Expanded(
@@ -236,7 +351,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
           ),
           const SizedBox(width: 10),
           GestureDetector(
-            onTap: _sendMessage,
+            onTap: _sending ? null : _sendMessage,
             child: Container(
               width: 42,
               height: 42,
@@ -261,20 +376,35 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
 }
 
 class _MessageBubble extends StatelessWidget {
-  final _ChatMessage message;
+  final MessageModel message;
   final bool isMe;
   // The avatar letter of whoever sent this message.
   final String initial;
   final String timeStr;
+  // Opens the photo, or copies the PDF's link.
+  final VoidCallback? onOpenFile;
   const _MessageBubble({
     required this.message,
     required this.isMe,
     required this.initial,
     required this.timeStr,
+    this.onOpenFile,
   });
+
+  Widget _avatar(List<Color> colors) => Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: colors)),
+        child: Center(
+          child: Text(initial, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
+    final textColor = isMe ? Colors.white : AppColors.textPrimary;
+    final width = MediaQuery.of(context).size.width * 0.70;
+    final hasText = message.text.trim().isNotEmpty;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
@@ -282,17 +412,7 @@ class _MessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMe) ...[
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [AppColors.primary, AppColors.teal]),
-              ),
-              child: Center(
-                child: Text(initial, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
-              ),
-            ),
+            _avatar([AppColors.primary, AppColors.teal]),
             const SizedBox(width: 8),
           ],
           Flexible(
@@ -300,10 +420,10 @@ class _MessageBubble extends StatelessWidget {
               crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
                 Container(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.of(context).size.width * 0.70,
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  constraints: BoxConstraints(maxWidth: width),
+                  padding: message.type == MessageType.image
+                      ? const EdgeInsets.all(4)
+                      : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     gradient: isMe
                         ? LinearGradient(colors: [AppColors.teal, AppColors.tealLight])
@@ -317,12 +437,46 @@ class _MessageBubble extends StatelessWidget {
                     ),
                     border: isMe ? null : Border.all(color: AppColors.divider),
                   ),
-                  child: Text(
-                    message.text,
-                    style: GoogleFonts.poppins(
-                      color: isMe ? Colors.white : AppColors.textPrimary,
-                      fontSize: 13,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (message.type == MessageType.image)
+                        GestureDetector(
+                          onTap: onOpenFile,
+                          child: SizedBox(
+                            width: width,
+                            height: 200,
+                            child: NetworkPicture(url: message.fileUrl, radius: 13),
+                          ),
+                        )
+                      else if (message.type == MessageType.document)
+                        GestureDetector(
+                          onTap: onOpenFile,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.picture_as_pdf_rounded, color: isMe ? Colors.white : AppColors.error, size: 22),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'PDF document. Tap to copy its link.',
+                                  style: GoogleFonts.poppins(color: textColor, fontSize: 12, fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (hasText)
+                        Padding(
+                          padding: message.type == MessageType.image
+                              ? const EdgeInsets.fromLTRB(10, 6, 10, 4)
+                              : message.type == MessageType.document
+                                  ? const EdgeInsets.only(top: 6)
+                                  : EdgeInsets.zero,
+                          child: Text(message.text, style: GoogleFonts.poppins(color: textColor, fontSize: 13)),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -335,17 +489,7 @@ class _MessageBubble extends StatelessWidget {
           ),
           if (isMe) ...[
             const SizedBox(width: 8),
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(colors: [AppColors.teal, AppColors.tealLight]),
-              ),
-              child: Center(
-                child: Text(initial, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11)),
-              ),
-            ),
+            _avatar([AppColors.teal, AppColors.tealLight]),
           ],
         ],
       ),

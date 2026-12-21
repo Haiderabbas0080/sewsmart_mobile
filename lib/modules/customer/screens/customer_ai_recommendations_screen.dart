@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
-import '../../../core/data/mock_data.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/app_refresh.dart';
@@ -28,6 +27,8 @@ class _CustomerAiRecommendationsScreenState
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
   List<_DesignCard> _liveResults = [];
+  // True while the results of the words typed are on their way.
+  bool _resultsLoading = false;
   Timer? _recordTimer;
   Timer? _resultsTimer;
   // Ids of the designs already in the wishlist, so the sheet can say so.
@@ -39,6 +40,10 @@ class _CustomerAiRecommendationsScreenState
   List<_DesignCard> _youMayLikeList = [];
   // Catalogue ids of the designs the API sent, by name.
   final Map<String, String> _idsByName = {};
+  // The designs the API recommends for each recent search, by the search's
+  // words in lower case. Only the latest searches get a block.
+  final Map<String, List<_DesignCard>> _searchPicks = {};
+  static const _searchBlocks = 5;
 
   @override
   void initState() {
@@ -58,9 +63,12 @@ class _CustomerAiRecommendationsScreenState
     final searches = results[0] as List<SearchEntry>;
     final trending = results[1] as List<TrendingSearch>;
     final picks = results[2] as List<DesignModel>;
+    // The latest searches, each once, newest first.
+    final seen = <String>{};
+    final latest = searches.where((e) => seen.add(e.query.trim().toLowerCase())).take(_searchBlocks).toList();
     setState(() {
       _mySearchList = [
-        for (final e in searches)
+        for (final e in latest)
           {
             'query': e.query,
             'category': e.category,
@@ -69,6 +77,21 @@ class _CustomerAiRecommendationsScreenState
       ];
       _trendingList = [for (final t in trending) MapEntry(_cap(t.query), t.count)];
       _youMayLikeList = picks.map(_cardFor).toList();
+    });
+    _loadSearchPicks(latest.map((e) => e.query).toList());
+  }
+
+  // GET /api/ai/recommendations?query= for each of the latest searches.
+  Future<void> _loadSearchPicks(List<String> queries) async {
+    final picks = await Future.wait(
+      queries.map((q) => CustomerService().getRecommendations(query: q, limit: 4)),
+    );
+    if (!mounted) return;
+    setState(() {
+      _searchPicks.clear();
+      for (var i = 0; i < queries.length; i++) {
+        _searchPicks[queries[i].trim().toLowerCase()] = picks[i].map(_cardFor).toList();
+      }
     });
   }
 
@@ -114,11 +137,8 @@ class _CustomerAiRecommendationsScreenState
       ..addAll(saved.map((d) => d.id)));
   }
 
-  // The catalogue id of a card: from the API's designs, or, for the cards of
-  // the "Based on Your Searches" blocks, from the same catalogue by name.
-  String? _designIdFor(_DesignCard card) =>
-      _idsByName[card.name] ??
-      MockData.designs.where((d) => d.name == card.name).firstOrNull?.id;
+  // The catalogue id of a card. Every card comes from the API's designs.
+  String? _designIdFor(_DesignCard card) => _idsByName[card.name];
 
   Future<void> _saveDesign(_DesignCard card) async {
     final id = _designIdFor(card) ?? '';
@@ -200,7 +220,6 @@ class _CustomerAiRecommendationsScreenState
   // so "vel", "velv" and "velve" are not saved as separate searches.
   void _onSearch(String q, {bool save = false}) {
     final trimmed = q.trim();
-    final results = trimmed.isEmpty ? <_DesignCard>[] : _similarFor(trimmed);
 
     _recordTimer?.cancel();
     if (trimmed.length >= 3) {
@@ -212,10 +231,11 @@ class _CustomerAiRecommendationsScreenState
     }
     setState(() {
       _searchQuery = trimmed;
-      _liveResults = results;
+      if (trimmed.isEmpty) _liveResults = [];
+      _resultsLoading = trimmed.isNotEmpty;
     });
-    // The local matches show at once. The API's recommendations replace them
-    // when typing pauses.
+    // The API's recommendations come when typing pauses. The last results stay
+    // until then.
     _resultsTimer?.cancel();
     if (trimmed.isNotEmpty) {
       _resultsTimer = Timer(const Duration(milliseconds: 400), () => _loadResults(trimmed));
@@ -225,8 +245,11 @@ class _CustomerAiRecommendationsScreenState
   // GET /api/ai/recommendations?query=
   Future<void> _loadResults(String query) async {
     final designs = await CustomerService().getRecommendations(query: query, limit: 8);
-    if (!mounted || _searchQuery != query || designs.isEmpty) return;
-    setState(() => _liveResults = designs.map(_cardFor).toList());
+    if (!mounted || _searchQuery != query) return;
+    setState(() {
+      _liveResults = designs.map(_cardFor).toList();
+      _resultsLoading = false;
+    });
   }
 
   // POST /api/searches, then the history, trends and picks again.
@@ -248,73 +271,10 @@ class _CustomerAiRecommendationsScreenState
     });
   }
 
-  // ── Similar-design lookup ─────────────────────────────────────────────────────
-  List<_DesignCard> _similarFor(String query) {
-    final q = query.toLowerCase();
-    if (q.contains('bridal') || q.contains('wedding') ||
-        q.contains('lehenga') || q.contains('nikkah')) {
-      return _kSimilar['bridal']!;
-    } else if (q.contains('shalwar') || q.contains('kameez') ||
-        q.contains('kurta') || q.contains('formal')) {
-      return _kSimilar['formal']!;
-    } else if (q.contains('anarkali') || q.contains('eastern') ||
-        q.contains('suit') || q.contains('maxi')) {
-      return _kSimilar['eastern']!;
-    } else if (q.contains('casual') || q.contains('lawn') ||
-        q.contains('summer') || q.contains('kids')) {
-      return _kSimilar['casual']!;
-    } else if (q.contains('party') || q.contains('western') ||
-        q.contains('dress') || q.contains('short')) {
-      return _kSimilar['western']!;
-    }
-    return _kSimilar['general']!;
-  }
-
-  // ── Static catalogue ──────────────────────────────────────────────────────────
-  static Map<String, List<_DesignCard>> get _kSimilar => <String, List<_DesignCard>>{
-    'bridal': [
-      _DesignCard('Heavy Bridal Lehenga',    'Rs 4,500 – 8,000',  AppColors.secondary, Icons.diamond_rounded,             'Bridal'),
-      _DesignCard('Embroidered Bridal Set',   'Rs 5,000 – 9,000',  AppColors.primary,   Icons.auto_awesome_rounded,        'Bridal'),
-      _DesignCard('Silk Wedding Gown',        'Rs 6,000 – 12,000', AppColors.gold,      Icons.star_rounded,                'Bridal'),
-      _DesignCard('Golden Nikkah Dress',      'Rs 3,500 – 6,000',  AppColors.warning,   Icons.brightness_5_rounded,        'Bridal'),
-    ],
-    'formal': [
-      _DesignCard('Formal Shalwar Kameez',    'Rs 1,800 – 3,200',  AppColors.info,      Icons.business_center_rounded,     'Formal'),
-      _DesignCard('Linen Executive Suit',     'Rs 2,200 – 4,000',  AppColors.teal,      Icons.checkroom_rounded,           'Formal'),
-      _DesignCard('Classic Kurta Pajama',     'Rs 1,500 – 2,800',  AppColors.primary,   Icons.style_rounded,               'Formal'),
-      _DesignCard('Sherwani Set',             'Rs 4,000 – 8,000',  AppColors.secondary, Icons.military_tech_rounded,       'Formal'),
-    ],
-    'eastern': [
-      _DesignCard('Long Anarkali Frock',      'Rs 2,500 – 4,500',  AppColors.teal,      Icons.layers_rounded,              'Eastern'),
-      _DesignCard('Printed Georgette Suit',   'Rs 1,800 – 3,000',  AppColors.secondary, Icons.palette_rounded,             'Eastern'),
-      _DesignCard('Floor-length Maxi',        'Rs 2,000 – 3,800',  AppColors.primary,   Icons.view_day_rounded,            'Eastern'),
-      _DesignCard('Cotton Palazzo Set',       'Rs 1,500 – 2,500',  AppColors.info,      Icons.air_rounded,                 'Eastern'),
-    ],
-    'casual': [
-      _DesignCard('Lawn Summer Suit',         'Rs 1,200 – 2,000',  AppColors.warning,   Icons.wb_sunny_rounded,            'Casual'),
-      _DesignCard('Casual Cotton Kameez',     'Rs 900 – 1,500',    AppColors.success,   Icons.dry_cleaning_rounded,        'Casual'),
-      _DesignCard('Kids Party Frock',         'Rs 800 – 1,400',    AppColors.secondary, Icons.child_care_rounded,          'Casual'),
-      _DesignCard('Comfy Loungewear Set',     'Rs 1,100 – 1,800',  AppColors.teal,      Icons.self_improvement_rounded,    'Casual'),
-    ],
-    'western': [
-      _DesignCard('Party Wear Short Dress',   'Rs 2,000 – 4,000',  AppColors.primary,   Icons.nightlife_rounded,           'Western'),
-      _DesignCard('Formal Blazer & Trousers', 'Rs 3,500 – 6,000',  AppColors.info,      Icons.work_rounded,                'Western'),
-      _DesignCard('Flared Midi Dress',        'Rs 2,200 – 3,800',  AppColors.secondary, Icons.accessibility_rounded,       'Western'),
-      _DesignCard('Denim Jacket Set',         'Rs 1,800 – 3,000',  AppColors.teal,      Icons.grid_on_rounded,             'Western'),
-    ],
-    'general': [
-      _DesignCard('Embroidered Suit',         'Rs 2,000 – 4,000',  AppColors.primary,   Icons.auto_fix_high_rounded,       'General'),
-      _DesignCard('Printed Lawn Pair',        'Rs 1,200 – 2,200',  AppColors.teal,      Icons.texture_rounded,             'General'),
-      _DesignCard('Festive Sharara',          'Rs 3,000 – 5,500',  AppColors.secondary, Icons.celebration_rounded,         'General'),
-      _DesignCard('Classic Kameez',           'Rs 1,000 – 1,800',  AppColors.warning,   Icons.checkroom_rounded,           'General'),
-    ],
-  };
-
   // ── "You May Also Like" picks ─────────────────────────────────────────────────
   // From GET /api/ai/recommendations without a query: the API picks designs
   // from the customer's own searches.
-  List<_DesignCard> get _youMayLike =>
-      _youMayLikeList.isNotEmpty ? _youMayLikeList : _kSimilar['general']!;
+  List<_DesignCard> get _youMayLike => _youMayLikeList;
 
   // ═══════════════════════════════════════════════════════════════════════════
   // BUILD
@@ -357,8 +317,7 @@ class _CustomerAiRecommendationsScreenState
                           ),
                           ...mySearches.map((s) => _SearchBlock(
                                 search: s,
-                                suggestions:
-                                    _similarFor(s['query'] as String),
+                                suggestions: _searchPicks[(s['query'] as String).trim().toLowerCase()] ?? const [],
                                 timeLabel: _timeLabel(s['hoursAgo'] as int),
                                 catColor:
                                     _catColor(s['category'] as String),
@@ -366,14 +325,16 @@ class _CustomerAiRecommendationsScreenState
                                     _showDesignSheet(card),
                               )),
                         ],
-                        _sectionHead(
-                          'You May Also Like',
-                          Icons.auto_awesome_rounded,
-                          AppColors.gold,
-                          top: 24,
-                          bottom: 12,
-                        ),
-                        _buildGrid(_youMayLike),
+                        if (_youMayLike.isNotEmpty) ...[
+                          _sectionHead(
+                            'You May Also Like',
+                            Icons.auto_awesome_rounded,
+                            AppColors.gold,
+                            top: 24,
+                            bottom: 12,
+                          ),
+                          _buildGrid(_youMayLike),
+                        ],
                       ] else ...[
                         // ── Live search results ──────────────────────────────
                         _buildSearchResultsSection(),
@@ -552,7 +513,10 @@ class _CustomerAiRecommendationsScreenState
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-          child: Text('${_liveResults.length} similar designs found',
+          child: Text(
+              _resultsLoading && _liveResults.isEmpty
+                  ? 'Finding similar designs...'
+                  : '${_liveResults.length} similar designs found',
               style: GoogleFonts.poppins(
                   color: AppColors.textMuted, fontSize: 11)),
         ),

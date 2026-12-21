@@ -1,10 +1,18 @@
 // ignore_for_file: use_build_context_synchronously
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import '../../../core/models/app_models.dart';
+import '../../../core/services/auth_service.dart';
+import '../../../core/services/payout_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../services/tailor_service.dart';
 
+// The tailor's payout accounts, earnings and payout history, all from the API
+// (docs/API.md 3.12 and 3.28). The admin pays withdrawals from the Payouts
+// tab of the admin panel, so a withdrawal shows as pending, paid or failed.
 class TailorPaymentScreen extends StatefulWidget {
   const TailorPaymentScreen({super.key});
   @override
@@ -12,48 +20,61 @@ class TailorPaymentScreen extends StatefulWidget {
 }
 
 class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
-  // ── Payout methods ────────────────────────────────────────────────────────
-  // ignore: prefer_final_fields
-  List<_PayoutMethod> _methods = [
-    _PayoutMethod(
-      type: 'Bank Account',
-      label: 'HBL — 0123-4567890',
-      name: 'Shahid Tailor',
-      icon: Icons.account_balance_rounded,
-      color: AppColors.info,
-      isDefault: true,
-    ),
-  ];
+  final _payouts = PayoutService();
+  List<PayoutAccount> _accounts = [];
+  List<WithdrawalModel> _withdrawals = [];
+  Map<String, dynamic>? _earnings;
+  bool _loading = true;
 
-  // ── Mock earnings data ────────────────────────────────────────────────────
-  static List<_Payout> get _kHistory => <_Payout>[
-    _Payout('May 2026', 'Rs 12,400', AppColors.success, true),
-    _Payout('Apr 2026', 'Rs 9,800',  AppColors.success, true),
-    _Payout('Mar 2026', 'Rs 15,200', AppColors.success, true),
-    _Payout('Feb 2026', 'Rs 7,600',  AppColors.success, true),
-  ];
+  static final _money = NumberFormat('#,##0', 'en_US');
+  static final _day = DateFormat('d MMM yyyy');
 
-  // ── Actions ───────────────────────────────────────────────────────────────
-  void _setDefault(int i) {
+  static String _rs(num amount) => 'Rs ${_money.format(amount)}';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final accountsFuture = _payouts.getPayoutAccounts();
+    final withdrawalsFuture = _payouts.getWithdrawals();
+    final earningsFuture = TailorService().getEarnings(AuthService().currentUser?.id ?? '');
+    final accounts = await accountsFuture;
+    final withdrawals = await withdrawalsFuture;
+    final earnings = await earningsFuture;
+    if (!mounted) return;
     setState(() {
-      for (int j = 0; j < _methods.length; j++) {
-        _methods[j] = _methods[j].copyWith(isDefault: j == i);
-      }
+      _accounts = accounts;
+      _withdrawals = withdrawals;
+      _earnings = earnings;
+      _loading = false;
     });
+  }
+
+  void _showMessage(String text, Color color) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${_methods[i].type} set as default payout',
-          style: GoogleFonts.poppins()),
-      backgroundColor: AppColors.success,
+      content: Text(text, style: GoogleFonts.poppins()),
+      backgroundColor: color,
     ));
   }
 
-  void _removeMethod(int i) {
-    if (_methods[i].isDefault) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Cannot remove the default payout method',
-            style: GoogleFonts.poppins()),
-        backgroundColor: AppColors.warning,
-      ));
+  // ── Actions ───────────────────────────────────────────────────────────────
+  Future<void> _setDefault(PayoutAccount account) async {
+    final ok = await _payouts.setDefaultPayoutAccount(account.id);
+    if (!mounted) return;
+    if (ok) {
+      _showMessage('${_typeName(account.type)} set as default payout', AppColors.success);
+      _load();
+    } else {
+      _showMessage(_payouts.lastError ?? 'Could not change the default account', AppColors.error);
+    }
+  }
+
+  void _removeAccount(PayoutAccount account) {
+    if (account.isDefault && _accounts.length > 1) {
+      _showMessage('Choose another default account before removing this one', AppColors.warning);
       return;
     }
     showDialog(
@@ -65,7 +86,7 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
             style: GoogleFonts.poppins(
                 color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
         content: Text(
-          'Remove "${_methods[i].type}" from your payout accounts?',
+          'Remove "${_typeName(account.type)} ${account.accountNumber}" from your payout accounts?',
           style: GoogleFonts.poppins(
               color: AppColors.textSecondary, fontSize: 13),
         ),
@@ -76,13 +97,16 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                 style: GoogleFonts.poppins(color: AppColors.textMuted)),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              setState(() => _methods.removeAt(i));
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                content: Text('Account removed', style: GoogleFonts.poppins()),
-                backgroundColor: AppColors.error,
-              ));
+              final ok = await _payouts.removePayoutAccount(account.id);
+              if (!mounted) return;
+              if (ok) {
+                _showMessage('Account removed', AppColors.error);
+                _load();
+              } else {
+                _showMessage(_payouts.lastError ?? 'Could not remove the account', AppColors.error);
+              }
             },
             child: Text('Remove',
                 style: GoogleFonts.poppins(
@@ -93,23 +117,23 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
     );
   }
 
-  void _openAddSheet() {
-    showModalBottomSheet(
+  Future<void> _openAddSheet() async {
+    final added = await showModalBottomSheet<PayoutAccount>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       isScrollControlled: true,
-      builder: (ctx) => _AddPayoutSheet(
-        onAdd: (m) {
-          setState(() => _methods.add(m));
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('${m.type} added!', style: GoogleFonts.poppins()),
-            backgroundColor: AppColors.success,
-          ));
-        },
-      ),
+      builder: (ctx) => const _AddPayoutSheet(),
     );
+    if (added == null || !mounted) return;
+    _showMessage(
+      added.isDefault
+          ? '${_typeName(added.type)} added. Withdrawals are paid to it.'
+          : '${_typeName(added.type)} added!',
+      AppColors.success,
+    );
+    _load();
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -153,6 +177,13 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
     );
   }
 
+  // The platform's commission from the API, such as 8.5%.
+  String _feeLabel() {
+    final rate = (_earnings?['commissionRate'] as num?)?.toDouble() ?? 0;
+    if (rate == 0) return 'a small fee';
+    return '${rate == rate.roundToDouble() ? rate.toStringAsFixed(0) : rate.toStringAsFixed(1)}%';
+  }
+
   // ── App bar ───────────────────────────────────────────────────────────────
   Widget _buildAppBar() {
     return Padding(
@@ -184,13 +215,16 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
 
   // ── Earnings summary ──────────────────────────────────────────────────────
   Widget _buildEarningsSummary() {
+    final earnings = _earnings ?? const <String, dynamic>{};
+    double figure(String key) => (earnings[key] as num?)?.toDouble() ?? 0;
+    final lastPaid = _withdrawals.where((w) => w.status == 'paid').firstOrNull;
     final cards = [
-      _EarnCard('Total Earned', 'Rs 44,000', AppColors.success,
+      _EarnCard('Total Earned', _loading ? '...' : _rs(figure('total')), AppColors.success,
           Icons.payments_rounded),
-      _EarnCard('Pending Payout', 'Rs 4,200', AppColors.warning,
+      _EarnCard('Waiting for Payout', _loading ? '...' : _rs(figure('requested')), AppColors.warning,
           Icons.hourglass_top_rounded),
-      _EarnCard('Last Payout', 'Rs 12,400', AppColors.info,
-          Icons.check_circle_rounded),
+      _EarnCard('Last Payout', _loading ? '...' : (lastPaid == null ? 'None yet' : _rs(lastPaid.amount)),
+          AppColors.info, Icons.check_circle_rounded),
     ];
 
     return Column(
@@ -263,9 +297,27 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                   letterSpacing: 0.8)),
         ]),
         const SizedBox(height: 10),
-        ..._methods.asMap().entries.map((entry) {
-          final i = entry.key;
-          final m = entry.value;
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_accounts.isEmpty)
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.warning.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+            ),
+            child: Text(
+              'Add a payout account first. Withdrawals are sent to your default account.',
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
+            ),
+          ),
+        ..._accounts.map((m) {
+          final style = _typeStyle(m.type);
           return Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(14),
@@ -283,10 +335,10 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                 Container(
                   width: 46, height: 46,
                   decoration: BoxDecoration(
-                    color: m.color.withValues(alpha: 0.12),
+                    color: style.color.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(m.icon, color: m.color, size: 22),
+                  child: Icon(style.icon, color: style.color, size: 22),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -294,7 +346,7 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(children: [
-                        Text(m.type,
+                        Text(_typeName(m.type),
                             style: GoogleFonts.poppins(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,
@@ -316,7 +368,10 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                           ),
                         ],
                       ]),
-                      Text('${m.label}  ·  ${m.name}',
+                      Text(
+                          m.type == 'bank'
+                              ? '${m.bankName ?? 'Bank'} — ${m.accountNumber}  ·  ${m.accountName}'
+                              : '${m.accountNumber}  ·  ${m.accountName}',
                           style: GoogleFonts.poppins(
                               color: AppColors.textMuted, fontSize: 11)),
                     ],
@@ -329,8 +384,8 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                   onSelected: (v) {
-                    if (v == 'default') _setDefault(i);
-                    if (v == 'remove') _removeMethod(i);
+                    if (v == 'default') _setDefault(m);
+                    if (v == 'remove') _removeAccount(m);
                   },
                   itemBuilder: (_) => [
                     if (!m.isDefault)
@@ -470,47 +525,72 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                   letterSpacing: 0.8)),
         ]),
         const SizedBox(height: 12),
-        ..._kHistory.map((p) => Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.divider),
-          ),
-          child: Row(children: [
-            Container(
-              width: 38, height: 38,
-              decoration: BoxDecoration(
-                color: p.color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.check_circle_rounded,
-                  color: AppColors.success, size: 18),
+        if (!_loading && _withdrawals.isEmpty)
+          Text('No withdrawals yet. Use Withdraw on the Earnings screen.',
+              style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12)),
+        ..._withdrawals.map((w) {
+          final paid = w.status == 'paid';
+          final failed = w.status == 'failed';
+          final color = paid ? AppColors.success : (failed ? AppColors.error : AppColors.warning);
+          final icon = paid
+              ? Icons.check_circle_rounded
+              : (failed ? Icons.cancel_rounded : Icons.hourglass_top_rounded);
+          final account = w.account;
+          final to = account == null
+              ? 'your default account'
+              : (account.type == 'bank'
+                  ? '${account.bankName ?? 'Bank'} ${account.accountNumber}'
+                  : '${_typeName(account.type)} ${account.accountNumber}');
+          final String detail;
+          if (paid) {
+            detail = 'Paid ${_day.format((w.paidAt ?? w.requestedAt).toLocal())} to $to';
+          } else if (failed) {
+            detail = 'Failed: ${w.failureReason ?? 'the payout could not be sent'}. The amount is back in your balance.';
+          } else {
+            detail = 'Asked ${_day.format(w.requestedAt.toLocal())}. Paid on Monday to $to';
+          }
+          return Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.divider),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(p.month,
-                      style: GoogleFonts.poppins(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13)),
-                  Text('Paid out to default account',
-                      style: GoogleFonts.poppins(
-                          color: AppColors.textMuted, fontSize: 11)),
-                ],
+            child: Row(children: [
+              Container(
+                width: 38, height: 38,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 18),
               ),
-            ),
-            Text(p.amount,
-                style: GoogleFonts.poppins(
-                    color: AppColors.success,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13)),
-          ]),
-        )),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(paid ? 'Paid' : (failed ? 'Failed' : 'Pending'),
+                        style: GoogleFonts.poppins(
+                            color: AppColors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13)),
+                    Text(detail,
+                        style: GoogleFonts.poppins(
+                            color: AppColors.textMuted, fontSize: 11)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(_rs(w.amount),
+                  style: GoogleFonts.poppins(
+                      color: color,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13)),
+            ]),
+          );
+        }),
       ],
     );
   }
@@ -542,8 +622,8 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
             padding: const EdgeInsets.only(left: 24),
             child: Text(
               '• Payouts are processed every Monday\n'
-              '• Minimum payout amount: Rs 500\n'
-              '• Platform fee: 5% per completed order\n'
+              '• Minimum payout amount: Rs ${PayoutService.minimumWithdrawal.toStringAsFixed(0)}\n'
+              '• Platform fee: ${_feeLabel()} per completed order\n'
               '• Transfers take 1–2 business days',
               style: GoogleFonts.poppins(
                   color: AppColors.textSecondary,
@@ -560,9 +640,10 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
 // ═══════════════════════════════════════════════════════════════════════════
 // Add payout sheet
 // ═══════════════════════════════════════════════════════════════════════════
+// Closes with the new account once the server has saved it. The first
+// account becomes the default.
 class _AddPayoutSheet extends StatefulWidget {
-  final void Function(_PayoutMethod) onAdd;
-  const _AddPayoutSheet({required this.onAdd});
+  const _AddPayoutSheet();
   @override
   State<_AddPayoutSheet> createState() => _AddPayoutSheetState();
 }
@@ -574,6 +655,7 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
   final _bankCtrl     = TextEditingController();
   final _ibanCtrl     = TextEditingController();
   String? _error;
+  bool _saving = false;
 
   static List<_SupportItem> get _types => <_SupportItem>[
     _SupportItem('JazzCash',     Icons.account_balance_wallet_rounded, AppColors.warning),
@@ -586,6 +668,43 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
     _numCtrl.dispose(); _nameCtrl.dispose();
     _bankCtrl.dispose(); _ibanCtrl.dispose();
     super.dispose();
+  }
+
+  // POST /api/payout-accounts. The server checks the number again.
+  Future<void> _save(bool isBank) async {
+    if (_saving) return;
+    final problem = Validators.payoutAccountProblem(
+      isBank: isBank,
+      number: _numCtrl.text,
+      holderName: _nameCtrl.text,
+      bankName: _bankCtrl.text,
+      iban: _ibanCtrl.text,
+    );
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final service = PayoutService();
+    final account = await service.addPayoutAccount(
+      type: _apiType(_type),
+      accountNumber: _numCtrl.text.trim(),
+      accountName: _nameCtrl.text.trim(),
+      bankName: isBank ? _bankCtrl.text.trim() : null,
+      iban: isBank ? _ibanCtrl.text.trim() : null,
+    );
+    if (!mounted) return;
+    if (account != null) {
+      Navigator.pop(context, account);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _error = service.lastError ?? 'The account could not be saved. Try again.';
+    });
   }
 
   @override
@@ -721,36 +840,8 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
             GradientButton(
               text: 'Add Account',
               colors: [AppColors.teal, AppColors.tealLight],
-              onTap: () {
-                final problem = Validators.payoutAccountProblem(
-                  isBank: isBank,
-                  number: _numCtrl.text,
-                  holderName: _nameCtrl.text,
-                  bankName: _bankCtrl.text,
-                  iban: _ibanCtrl.text,
-                );
-                if (problem != null) {
-                  setState(() => _error = problem);
-                  return;
-                }
-                final t = _types.firstWhere((x) => x.name == _type);
-                final label = isBank
-                    ? '${_bankCtrl.text.isNotEmpty ? _bankCtrl.text : "Bank"} — ${_numCtrl.text.isNotEmpty ? _numCtrl.text : "—"}'
-                    : _numCtrl.text.isNotEmpty
-                        ? _numCtrl.text
-                        : '—';
-                Navigator.pop(context);
-                widget.onAdd(_PayoutMethod(
-                  type: _type,
-                  label: label,
-                  name: _nameCtrl.text.isNotEmpty
-                      ? _nameCtrl.text
-                      : 'Account Holder',
-                  icon: t.icon,
-                  color: t.color,
-                  isDefault: false,
-                ));
-              },
+              loading: _saving,
+              onTap: () => _save(isBank),
             ),
           ],
         ),
@@ -762,28 +853,6 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
 // ─────────────────────────────────────────────────────────────────────────────
 // Data models
 // ─────────────────────────────────────────────────────────────────────────────
-
-class _PayoutMethod {
-  final String type, label, name;
-  final IconData icon;
-  final Color color;
-  final bool isDefault;
-
-  const _PayoutMethod({
-    required this.type,
-    required this.label,
-    required this.name,
-    required this.icon,
-    required this.color,
-    required this.isDefault,
-  });
-
-  _PayoutMethod copyWith({bool? isDefault}) => _PayoutMethod(
-        type: type, label: label, name: name,
-        icon: icon, color: color,
-        isDefault: isDefault ?? this.isDefault,
-      );
-}
 
 class _SupportItem {
   final String name;
@@ -799,9 +868,39 @@ class _EarnCard {
   const _EarnCard(this.label, this.amount, this.color, this.icon);
 }
 
-class _Payout {
-  final String month, amount;
-  final Color color;
-  final bool paid;
-  const _Payout(this.month, this.amount, this.color, this.paid);
+// ─────────────────────────────────────────────────────────────────────────────
+// Account types: the API's values and the names and icons the screen shows
+// ─────────────────────────────────────────────────────────────────────────────
+
+String _typeName(String apiType) {
+  switch (apiType) {
+    case 'jazzCash':
+      return 'JazzCash';
+    case 'easyPaisa':
+      return 'EasyPaisa';
+    default:
+      return 'Bank Account';
+  }
+}
+
+String _apiType(String name) {
+  switch (name) {
+    case 'JazzCash':
+      return 'jazzCash';
+    case 'EasyPaisa':
+      return 'easyPaisa';
+    default:
+      return 'bank';
+  }
+}
+
+_SupportItem _typeStyle(String apiType) {
+  switch (apiType) {
+    case 'jazzCash':
+      return _SupportItem('JazzCash', Icons.account_balance_wallet_rounded, AppColors.warning);
+    case 'easyPaisa':
+      return _SupportItem('EasyPaisa', Icons.mobile_friendly_rounded, AppColors.success);
+    default:
+      return _SupportItem('Bank Account', Icons.account_balance_rounded, AppColors.info);
+  }
 }

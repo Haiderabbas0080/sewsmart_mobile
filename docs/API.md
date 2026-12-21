@@ -102,6 +102,7 @@ Service: `lib/modules/customer/services/customer_service.dart`
 | `GET /api/tailors/:id` | `getTailorById` | One tailor's public profile. |
 | `GET /api/orders?customerId=` | `getMyOrders` | The customer's orders. |
 | `POST /api/orders` | `placeOrder` | Place an order. |
+| `GET /api/delivery-slots` | `getDeliverySlots` | The time slots to choose from. |
 | `PUT /api/orders/:id/delivery-schedule` | `setDeliverySchedule` | Choose pickup and delivery dates and time slots. |
 | `POST /api/payments` | `makePayment` | Pay for an order. |
 | `POST /api/reviews` | `submitReview` | Rate a tailor. |
@@ -131,7 +132,7 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `GET /api/users/me` | `AuthService.getProfile` | Customer profile |
 | `PUT /api/users/me` | `AuthService.updateProfile` | Customer profile |
 | `PUT /api/tailors/:id` | `TailorService.updateProfile` | Tailor profile |
-| `GET /api/tailors/:id/portfolio` | `TailorService.getPortfolio` | Tailor profile |
+| `GET /api/tailors/:id/portfolio` | `TailorService.getPortfolio`, `CustomerService.getTailorPortfolio` | Tailor profile, tailor public profile |
 | `POST /api/tailors/:id/portfolio` | `TailorService.addPortfolioSample` | Tailor profile |
 | `DELETE /api/tailors/:id/portfolio/:itemId` | `TailorService.removePortfolioSample` | Tailor profile |
 | `GET /api/tailors/:id/garments` | `TailorService.getGarments`, `CustomerService.getTailorGarments` | Tailor profile, place order, tailor public profile |
@@ -164,7 +165,7 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `POST /api/withdrawals` | `PayoutService.requestWithdrawal` | Tailor earnings, live stream |
 | `GET /api/conversations` | `ChatService.getConversations` | Chat tab for customers and tailors |
 | `GET /api/orders/:id/messages` | `ChatService.getMessages` | Chat |
-| `POST /api/orders/:id/messages` | `ChatService.sendMessage` | Chat |
+| `POST /api/orders/:id/messages` | `ChatService.sendMessage`, `ChatService.sendFile` | Chat |
 | `PUT /api/orders/:id/messages/read` | `ChatService.markMessagesRead` | Chat |
 | `PUT /api/notifications/:id/read` | `NotificationService.markRead` | Tailor notifications |
 | `PUT /api/notifications/read-all` | `NotificationService.markAllRead` | Both notification screens |
@@ -703,6 +704,8 @@ The user's withdrawals, newest first. The payout history on the tailor payment s
     "status": "paid",
     "requested_at": "2026-05-20T09:00:00.000Z",
     "paid_at": "2026-05-25T06:00:00.000Z",
+    "failed_at": null,
+    "failure_reason": null,
     "account": {
       "id": "PA001",
       "type": "bank",
@@ -716,7 +719,7 @@ The user's withdrawals, newest first. The payout history on the tailor payment s
 ]
 ```
 
-`account` is the payout account the withdrawal is paid to, as it was when the tailor asked.
+`account` is the payout account the withdrawal is paid to, as it was when the tailor asked. `failed_at` and `failure_reason` are set when the admin could not send the money (4.12).
 
 **`POST /api/withdrawals`**
 
@@ -857,11 +860,25 @@ These endpoints cover the tailor's side. The customer's side is in 3.24. Every s
   "pinned_garment": null,
   "started_at": "2026-10-07T18:00:00.000Z",
   "ended_at": null,
-  "gifts": []
+  "gifts": [],
+  "recent_gifts": []
 }
 ```
 
-`tailor_name` is the business name. `gifts` lists the gifts received so far, one entry per gift type.
+`tailor_name` is the business name. `gifts` lists the gifts received so far, one entry per gift type. `recent_gifts` holds the latest five gifts, oldest first, each with who sent it, for the pop-ups on the host's and the viewers' screens:
+
+```json
+{
+  "id": "SG004",
+  "viewer_name": "Fatima K.",
+  "gift": "Rose",
+  "amount": 50,
+  "mine": false,
+  "created_at": "2026-10-07T18:05:31.000Z"
+}
+```
+
+`mine` is `true` for the caller's own gifts, so the app does not pop up their own gift a second time.
 
 `category` is the text the tailor picks: Bridal Work, Stitching Tutorial, Design Showcase or Q&A Session.
 
@@ -879,10 +896,13 @@ The latest 40 chat lines, oldest first.
     "id": "LM001",
     "viewer_name": "Fatima K.",
     "text": "Can you make this for me?",
+    "mine": false,
     "created_at": "2026-10-07T18:02:10.000Z"
   }
 ]
 ```
+
+`mine` is `true` for the lines the caller wrote, which the app shows as "You".
 
 **`PUT /api/streams/:id/pin`**
 
@@ -1058,7 +1078,7 @@ The signed-in user's latest request. `404` when they have not sent one.
 
 **`POST /api/verifications`**
 
-Multipart form data: `cnic_number`, plus one file for each document type, named `cnicFront`, `cnicBack` and `businessProof`. Returns `201` with the new request as `pending`. A new request replaces an open one. `400` when the CNIC is not 13 digits, a document is missing or another file field is sent. The app has no image picker yet, so the mock sends file names only.
+Multipart form data: `cnic_number`, plus one file for each document type, named `cnicFront`, `cnicBack` and `businessProof`. Returns `201` with the new request as `pending`. A new request replaces an open one. `400` when the CNIC is not 13 digits, a document is missing or another file field is sent.
 
 ### 3.23 Disputes and content reports
 
@@ -1284,6 +1304,14 @@ No body. For the order's tailor. Moves an `accepted`, `inProgress` or `qualityCh
 ```
 
 For the order's customer while the order is `readyForDelivery`, so the time can change until the tailor marks the order delivered. Dates are calendar days in Pakistan time, from today up to 30 days ahead, and the delivery date cannot be before the pickup date. The slots are the five the order tracking screen offers: `9:00 AM - 11:00 AM`, `11:00 AM - 1:00 PM`, `2:00 PM - 4:00 PM`, `4:00 PM - 6:00 PM` and `6:00 PM - 8:00 PM`. `address_id` is optional and picks one of the customer's addresses (3.20). Without it the default address is used. Returns the order, and the tailor gets a `delivery` notification. `409` when the order is in another status or the customer has no address. `404` for an address that is not the customer's.
+
+**`GET /api/delivery-slots`**
+
+The five slots above, in the order the app shows them, for any signed-in customer or tailor.
+
+```json
+["9:00 AM - 11:00 AM", "11:00 AM - 1:00 PM", "2:00 PM - 4:00 PM", "4:00 PM - 6:00 PM", "6:00 PM - 8:00 PM"]
+```
 
 ### 3.27 Order payment
 
@@ -2078,7 +2106,7 @@ Returns `204`. Orders that used the code keep it.
 ### 4.15 Left for later
 
 - An `image_url` for most demo designs. Uploaded designs have one, and the cards show a coloured placeholder for the rest.
-- Uploading verification documents from the app. The admin dialogs show the uploaded files, and the demo requests have none.
+- Files for the demo verification requests. Requests sent from the app have them, and the admin dialogs show them.
 
 ## 5. Not designed yet
 
@@ -2086,7 +2114,7 @@ Every feature in both apps now has its endpoints, with their details. These part
 
 | Open part | Why |
 | --- | --- |
-| File uploads | The portfolio, verification, try-on and chat endpoints take multipart form data, and so does an order with a design picture. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents, up to 5 MB each. The app has no image picker yet. |
+| File uploads | The portfolio, verification, try-on and chat endpoints take multipart form data, and so does an order with a design picture. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents and chat, up to 5 MB each. The app picks files with the `file_picker` package and sends each with its content type, which the API checks against the file's first bytes. |
 | Live video | Tailors and viewers have their endpoints (3.16 and 3.24). The video itself needs a streaming service (decision 12). |
 | Completing an order | The customer completes a delivered order with `PUT /api/orders/:id/status` (3.25), but the order tracking screen has no button for it yet. |
 | Saved try-on results | Results can be saved with `PUT /api/ai/try-on/:id/save`, but no endpoint lists them and no screen shows them. The try-on screen has to call `generateTryOn` first. |

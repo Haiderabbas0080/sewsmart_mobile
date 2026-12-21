@@ -45,12 +45,27 @@ const CATEGORIES = ['Bridal Work', 'Stitching Tutorial', 'Design Showcase', 'Q&A
 // The gifts the app offers, in rupees.
 const GIFTS = { Star: 10, Rose: 50, Diamond: 100, Crown: 500 };
 const CHAT_LINES = 40;
+// The gifts named in recent_gifts, so the host and the viewers see who sent what.
+const RECENT_GIFTS = 5;
 
-async function streamView(stream, usersById) {
+// userId is the caller, so each recent gift says whether it is their own
+// (mine), and the app does not show their own gift twice.
+async function streamView(stream, usersById, userId) {
   const received = await gifts.find({ stream_id: stream.id });
   const summary = Object.entries(GIFTS)
     .map(([name, amount]) => ({ name, amount, count: received.filter((gift) => gift.gift === name).length }))
     .filter((gift) => gift.count > 0);
+  const recent = [...received]
+    .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id, 'en', { numeric: true }))
+    .slice(-RECENT_GIFTS)
+    .map((gift) => ({
+      id: gift.id,
+      viewer_name: shortName(usersById.get(gift.viewer_id)),
+      gift: gift.gift,
+      amount: gift.amount,
+      mine: gift.viewer_id === userId,
+      created_at: gift.created_at,
+    }));
   const pinned = stream.pinned_garment_id ? await garments.findById(stream.pinned_garment_id) : null;
   const end = stream.ended_at ? Date.parse(stream.ended_at) : Date.now();
   return {
@@ -71,11 +86,13 @@ async function streamView(stream, usersById) {
     started_at: stream.started_at,
     ended_at: stream.ended_at ?? null,
     gifts: summary,
+    // The latest gifts, oldest first, for the gift pop-ups.
+    recent_gifts: recent,
   };
 }
 
-async function sendStream(res, stream, status = 200) {
-  res.status(status).json(await streamView(stream, await loadUsers()));
+async function sendStream(req, res, stream, status = 200) {
+  res.status(status).json(await streamView(stream, await loadUsers(), req.user.id));
 }
 
 async function findStream(id) {
@@ -97,8 +114,9 @@ async function liveStream(id) {
   return stream;
 }
 
-function lineView(line) {
-  return { id: line.id, viewer_name: line.viewer_name, text: line.text, created_at: line.created_at };
+// mine says whether the caller wrote the line, so the app shows it as "You".
+function lineView(line, userId) {
+  return { id: line.id, viewer_name: line.viewer_name, text: line.text, mine: line.user_id === userId, created_at: line.created_at };
 }
 
 // POST /api/streams
@@ -125,7 +143,7 @@ router.post('/streams', tailorsOnly, async (req, res) => {
     started_at: nowIso(),
     ended_at: null,
   });
-  await sendStream(res, stream, 201);
+  await sendStream(req, res, stream, 201);
 });
 
 // GET /api/streams?status=live
@@ -133,12 +151,12 @@ router.get('/streams', signedIn, async (req, res) => {
   const status = validate.oneOf(req.query.status, 'status', ['live', 'ended'], { required: false, fallback: 'live' });
   const list = (await streams.find({ status })).sort((a, b) => b.viewers - a.viewers || b.started_at.localeCompare(a.started_at));
   const usersById = await loadUsers();
-  res.json(await Promise.all(list.map((stream) => streamView(stream, usersById))));
+  res.json(await Promise.all(list.map((stream) => streamView(stream, usersById, req.user.id))));
 });
 
 // GET /api/streams/:id
 router.get('/streams/:id', signedIn, async (req, res) => {
-  await sendStream(res, await findStream(req.params.id));
+  await sendStream(req, res, await findStream(req.params.id));
 });
 
 // PUT /api/streams/:id/pin
@@ -151,21 +169,21 @@ router.put('/streams/:id/pin', tailorsOnly, async (req, res) => {
     const garment = await garments.findById(garmentId);
     if (!garment || garment.tailor_id !== req.user.id) throw notFound('This garment is not in your price list');
   }
-  await sendStream(res, await streams.updateById(stream.id, { pinned_garment_id: garmentId }));
+  await sendStream(req, res, await streams.updateById(stream.id, { pinned_garment_id: garmentId }));
 });
 
 // PUT /api/streams/:id/end — the viewers leave with it.
 router.put('/streams/:id/end', tailorsOnly, async (req, res) => {
   const stream = await ownLiveStream(req);
   await viewers.deleteMany({ stream_id: stream.id });
-  await sendStream(res, await streams.updateById(stream.id, { status: 'ended', viewers: 0, ended_at: nowIso() }));
+  await sendStream(req, res, await streams.updateById(stream.id, { status: 'ended', viewers: 0, ended_at: nowIso() }));
 });
 
 // GET /api/streams/:id/messages
 router.get('/streams/:id/messages', signedIn, async (req, res) => {
   const stream = await findStream(req.params.id);
   const lines = (await chat.find({ stream_id: stream.id })).sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id, 'en', { numeric: true }));
-  res.json(lines.slice(-CHAT_LINES).map(lineView));
+  res.json(lines.slice(-CHAT_LINES).map((line) => lineView(line, req.user.id)));
 });
 
 // POST /api/streams/:id/messages — a customer shows as "Fatima K.", the
@@ -184,7 +202,7 @@ router.post('/streams/:id/messages', signedIn, async (req, res) => {
     text,
     created_at: nowIso(),
   });
-  res.status(201).json(lineView(line));
+  res.status(201).json(lineView(line, req.user.id));
 });
 
 // POST /api/streams/:id/join — an ended stream comes back with status ended
@@ -197,7 +215,7 @@ router.post('/streams/:id/join', customersOnly, async (req, res) => {
     const count = stream.viewers + 1;
     stream = await streams.updateById(stream.id, { viewers: count, peak_viewers: Math.max(stream.peak_viewers, count) });
   }
-  await sendStream(res, stream);
+  await sendStream(req, res, stream);
 });
 
 // POST /api/streams/:id/leave

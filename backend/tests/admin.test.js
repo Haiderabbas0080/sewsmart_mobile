@@ -553,6 +553,11 @@ describe('M13 payouts', () => {
     assert.equal(after.requested, 0);
     const [note] = await store.collection('notifications').find({ user_id: 'T001', title: 'Withdrawal failed' });
     assert.equal(note.body, 'The account number is wrong. Rs 1,000 is back in your available balance, so you can withdraw it again.');
+    // The tailor's own list shows why.
+    const mine = (await request(app).get('/api/withdrawals').set(asTailor)).body.find((row) => row.id === asked.id);
+    assert.equal(mine.status, 'failed');
+    assert.equal(mine.failure_reason, 'The account number is wrong.');
+    assert.ok(mine.failed_at);
     assert.equal((await put(`/api/admin/withdrawals/${asked.id}/fail`)).status, 409);
   });
 

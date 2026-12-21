@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../../../core/widgets/network_picture.dart';
 import '../../../core/models/app_models.dart';
+import '../../../core/services/api_client.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/upload_picker.dart';
 import '../../../core/utils/validators.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../auth/screens/verification_screen.dart';
@@ -32,6 +35,9 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
 
   // The tailor's own price list (GET /api/tailors/:id/garments).
   final List<GarmentPricing> _pricing = [];
+  // The tailor's design samples, newest first (GET /api/tailors/:id/portfolio).
+  final List<PortfolioItem> _portfolio = [];
+  bool _addingSample = false;
 
   String get _me => AuthService().currentUser?.id ?? '';
 
@@ -39,10 +45,12 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     final results = await Future.wait([
       TailorService().getMyProfile(),
       TailorService().getGarments(_me),
+      TailorService().getPortfolio(_me),
     ]);
     if (!mounted) return;
     final profile = results[0] as TailorModel?;
     final garments = results[1] as List<GarmentPricing>;
+    final samples = results[2] as List<PortfolioItem>;
     setState(() {
       _nameCtrl.text = profile?.name ?? '';
       _cityCtrl.text = profile?.city ?? '';
@@ -52,7 +60,114 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
       _pricing
         ..clear()
         ..addAll(garments);
+      _portfolio
+        ..clear()
+        ..addAll(samples);
     });
+  }
+
+  // POST /api/tailors/:id/portfolio: a picture, then an optional title.
+  Future<void> _addSample() async {
+    final UploadFile? picture;
+    try {
+      picture = await UploadPicker.pickPicture();
+    } on UploadProblem catch (problem) {
+      if (mounted) _showMessage(problem.message, ok: false);
+      return;
+    }
+    if (picture == null || !mounted) return;
+    final title = await _askSampleTitle(picture);
+    if (title == null || !mounted) return;
+    setState(() => _addingSample = true);
+    final item = await TailorService().addPortfolioSample(tailorId: _me, image: picture, title: title);
+    if (!mounted) return;
+    setState(() {
+      _addingSample = false;
+      if (item != null) _portfolio.insert(0, item);
+    });
+    _showMessage(
+      item != null ? 'Sample added to your portfolio' : (TailorService().lastError ?? 'Could not add the sample'),
+      ok: item != null,
+    );
+  }
+
+  // Shows the picked picture and asks for a title. null when cancelled.
+  Future<String?> _askSampleTitle(UploadFile picture) {
+    final titleCtrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Add Sample', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(
+                picture.bytes,
+                height: 160,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox(height: 40),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: titleCtrl,
+              maxLength: 80,
+              style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 13),
+              decoration: InputDecoration(
+                hintText: 'Title, such as Bridal Lehenga (optional)',
+                hintStyle: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, titleCtrl.text.trim()),
+            child: Text('Add', style: GoogleFonts.poppins(color: AppColors.tealLight, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // DELETE /api/tailors/:id/portfolio/:itemId, after asking.
+  Future<void> _removeSample(PortfolioItem item) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Remove this sample?', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+        content: Text(
+          'Customers will no longer see it on your profile.',
+          style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Keep', style: GoogleFonts.poppins(color: AppColors.textMuted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Remove', style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    final ok = await TailorService().removePortfolioSample(_me, item.id);
+    if (!mounted) return;
+    if (ok) setState(() => _portfolio.removeWhere((sample) => sample.id == item.id));
+    _showMessage(ok ? 'Sample removed' : (TailorService().lastError ?? 'Could not remove the sample'), ok: ok);
   }
 
   void _showMessage(String text, {bool ok = true}) {
@@ -472,8 +587,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
       child: Column(
         children: [
           GestureDetector(
-            // Samples are photos, and photo upload is not built yet.
-            onTap: () => showComingSoon(context, 'Uploading portfolio photos'),
+            onTap: _addingSample ? null : _addSample,
             child: Container(
               width: double.infinity,
               height: 50,
@@ -486,10 +600,17 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.add_photo_alternate_rounded, color: AppColors.tealLight, size: 20),
+                    if (_addingSample)
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.tealLight),
+                      )
+                    else
+                      Icon(Icons.add_photo_alternate_rounded, color: AppColors.tealLight, size: 20),
                     const SizedBox(width: 8),
                     Text(
-                      'Add Sample',
+                      _addingSample ? 'Uploading...' : 'Add Sample',
                       style: GoogleFonts.poppins(color: AppColors.tealLight, fontWeight: FontWeight.w600, fontSize: 13),
                     ),
                   ],
@@ -497,32 +618,114 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
               ),
             ),
           ),
+          const SizedBox(height: 8),
+          Text(
+            'JPG, PNG or WebP photos of your work, up to 5 MB. Customers see them on your profile. Tap a sample to see it, or the cross to remove it.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+          ),
           const SizedBox(height: 16),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
+          if (_portfolio.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 30),
+              child: Column(
+                children: [
+                  Icon(Icons.photo_library_outlined, color: AppColors.textMuted, size: 40),
+                  const SizedBox(height: 10),
+                  Text(
+                    'No samples yet. Add photos of your best work.',
+                    style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+                  ),
+                ],
+              ),
+            )
+          else
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+              ),
+              itemCount: _portfolio.length,
+              itemBuilder: (_, i) => _buildSample(_portfolio[i], i),
             ),
-            itemCount: _portfolioColors.length,
-            itemBuilder: (_, i) => Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    _portfolioColors[i].withValues(alpha: 0.6),
-                    _portfolioColors[(i + 1) % _portfolioColors.length].withValues(alpha: 0.4),
-                  ],
+          const SizedBox(height: 20),
+        ],
+      ),
+    );
+  }
+
+  // One portfolio sample. Demo samples without a picture show a coloured tile.
+  Widget _buildSample(PortfolioItem item, int i) {
+    final placeholder = Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            _portfolioColors[i % _portfolioColors.length].withValues(alpha: 0.6),
+            _portfolioColors[(i + 1) % _portfolioColors.length].withValues(alpha: 0.4),
+          ],
+        ),
+      ),
+      child: const Icon(Icons.checkroom_rounded, color: Colors.white54, size: 32),
+    );
+    return GestureDetector(
+      onTap: item.imageUrl.isEmpty
+          ? null
+          : () => showPictureViewer(context, item.imageUrl, title: item.title.isEmpty ? null : item.title),
+      child: Stack(
+        children: [
+          Positioned.fill(child: NetworkPicture(url: item.imageUrl, placeholder: placeholder)),
+          if (item.title.isNotEmpty)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(12)),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.65)],
+                  ),
+                ),
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
                 ),
               ),
-              child: const Icon(Icons.checkroom_rounded, color: Colors.white54, size: 32),
+            ),
+          // The admin hid it after a report (4.10), so customers do not see it.
+          if (item.status == 'flagged')
+            Positioned(
+              left: 4,
+              top: 4,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                decoration: BoxDecoration(color: AppColors.error, borderRadius: BorderRadius.circular(6)),
+                child: Text('Hidden', style: GoogleFonts.poppins(color: Colors.white, fontSize: 8, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          Positioned(
+            right: 4,
+            top: 4,
+            child: GestureDetector(
+              onTap: () => _removeSample(item),
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                child: const Icon(Icons.close_rounded, color: Colors.white, size: 14),
+              ),
             ),
           ),
-          const SizedBox(height: 20),
         ],
       ),
     );

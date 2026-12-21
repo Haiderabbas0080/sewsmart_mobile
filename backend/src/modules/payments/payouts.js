@@ -48,6 +48,9 @@ function withdrawalView(item) {
     status: item.status,
     requested_at: item.requested_at,
     paid_at: item.paid_at ?? null,
+    // Set when the admin could not send the money (4.12). The tailor reads the reason.
+    failed_at: item.failed_at ?? null,
+    failure_reason: item.failure_reason ?? null,
     account: item.account ?? null,
   };
 }

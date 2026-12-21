@@ -13,6 +13,9 @@ class ChatService {
 
   final ApiClient _api = ApiClient();
 
+  // The message of the last send that failed.
+  String? lastError;
+
   // GET /api/conversations, latest activity first.
   Future<List<ConversationModel>> getConversations() async {
     try {
@@ -31,16 +34,34 @@ class ChatService {
     }
   }
 
-  // POST /api/orders/:id/messages. Pictures and PDFs need a file picker,
-  // so the app sends text.
-  Future<MessageModel?> sendMessage(String orderId, String text, {MessageType type = MessageType.text}) async {
+  // POST /api/orders/:id/messages with text.
+  Future<MessageModel?> sendMessage(String orderId, String text) async {
     final body = text.trim();
     if (body.isEmpty) return null;
+    lastError = null;
     try {
       return MessageModel.fromJson(ApiClient.asMap(
         await _api.post('/orders/$orderId/messages', {'text': body, 'type': 'text'}),
       ));
-    } on ApiException {
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return null;
+    }
+  }
+
+  // POST /api/orders/:id/messages with a picture or a PDF as the file field,
+  // as multipart form data. The message's type becomes image or document.
+  Future<MessageModel?> sendFile(String orderId, UploadFile file, {String text = ''}) async {
+    lastError = null;
+    try {
+      return MessageModel.fromJson(ApiClient.asMap(await _api.sendForm(
+        'POST',
+        '/orders/$orderId/messages',
+        fields: {if (text.trim().isNotEmpty) 'text': text.trim()},
+        files: {'file': file},
+      )));
+    } on ApiException catch (e) {
+      lastError = e.message;
       return null;
     }
   }

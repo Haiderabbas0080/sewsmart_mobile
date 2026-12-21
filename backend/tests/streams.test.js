@@ -16,7 +16,8 @@ const start = (id = 'T001', body = {}) => post('/api/streams', id, { title: 'Bri
 
 const STREAM_KEYS = [
   'category', 'duration_seconds', 'earnings', 'ended_at', 'gifts', 'gifts_enabled', 'id', 'likes', 'peak_viewers',
-  'pinned_garment', 'pinned_garment_id', 'started_at', 'status', 'tailor_id', 'tailor_name', 'title', 'viewers',
+  'pinned_garment', 'pinned_garment_id', 'recent_gifts', 'started_at', 'status', 'tailor_id', 'tailor_name', 'title',
+  'viewers',
 ];
 
 // Records these tests read from other modules: price lists (#16) and saved
@@ -125,10 +126,16 @@ describe('L1 viewers', () => {
   it('chats with short names and keeps the latest 40 lines', async () => {
     const res = await post('/api/streams/LIVE1001/messages', 'C001', { text: 'Can you make this in blue?' });
     assert.equal(res.status, 201);
-    assert.deepEqual(Object.keys(res.body).sort(), ['created_at', 'id', 'text', 'viewer_name']);
+    assert.deepEqual(Object.keys(res.body).sort(), ['created_at', 'id', 'mine', 'text', 'viewer_name']);
     assert.equal(res.body.viewer_name, 'Ayesha K.');
+    assert.equal(res.body.mine, true);
     const host = await post('/api/streams/LIVE1001/messages', 'T004', { text: 'Yes, any colour!' });
     assert.equal(host.body.viewer_name, 'Nadia Creations');
+    // Each caller sees only their own lines marked mine, so the app shows them as "You".
+    const seen = (await get('/api/streams/LIVE1001/messages', 'C001')).body;
+    assert.deepEqual(seen.slice(-2).map((line) => line.mine), [true, false]);
+    const seenByHost = (await get('/api/streams/LIVE1001/messages', 'T004')).body;
+    assert.deepEqual(seenByHost.slice(-2).map((line) => line.mine), [false, true]);
     assert.equal((await post('/api/streams/LIVE1001/messages', 'T001', { text: 'Hello' })).status, 403);
     for (let i = 0; i < 40; i += 1) await post('/api/streams/LIVE1001/messages', 'C002', { text: `Line ${i}` });
     const lines = (await get('/api/streams/LIVE1001/messages')).body;
@@ -157,6 +164,19 @@ describe('L1 gifts', () => {
     assert.equal(gift.payment_method_id, 'PM001');
     assert.equal(gift.tailor_id, 'T002');
     assert.equal(gift.amount, 100);
+  });
+
+  it('names the latest gifts for the pop-ups', async () => {
+    for (const gift of ['Star', 'Rose', 'Star', 'Diamond', 'Rose', 'Crown']) {
+      assert.equal((await post('/api/streams/LIVE1002/gifts', 'C001', { gift })).status, 204);
+    }
+    const { recent_gifts: recent } = (await get('/api/streams/LIVE1002')).body;
+    assert.deepEqual(recent.map((item) => item.gift), ['Rose', 'Star', 'Diamond', 'Rose', 'Crown'], 'the last five, oldest first');
+    assert.deepEqual(Object.keys(recent[0]).sort(), ['amount', 'created_at', 'gift', 'id', 'mine', 'viewer_name']);
+    assert.match(recent[0].viewer_name, /^\S+ [A-Z]\.$/, 'a short name such as "Ayesha K."');
+    assert.ok(recent.every((item) => item.mine), "the sender's own gifts are marked mine");
+    const others = (await get('/api/streams/LIVE1002', 'C002')).body.recent_gifts;
+    assert.ok(others.every((item) => !item.mine), 'another viewer sees them as not theirs');
   });
 
   // The earnings route belongs to #19. Until it is merged this test is skipped.

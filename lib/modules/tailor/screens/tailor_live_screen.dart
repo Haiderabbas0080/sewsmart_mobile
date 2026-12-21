@@ -2,9 +2,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/models/app_models.dart';
+import '../../../core/services/auth_service.dart';
 import '../../../core/services/payout_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../services/tailor_service.dart';
+
+// The tailor's live stream (docs/API.md 3.16). The video needs a streaming
+// service later (decision 12); the title, the numbers, the chat, the gifts
+// and the pinned item are real and come from the API every few seconds.
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entry point
@@ -49,38 +56,26 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   // How many of each gift arrived during the stream, by gift name.
   final Map<String, int> _giftCounts = {};
 
+  // ── The stream on the server ───────────────────────────────────────────────
+  final _tailors = TailorService();
+  LiveStream? _stream;
+  bool _starting = false;
+  bool _polling = false;
+  // Chat lines and gifts already shown, by ID, so each shows once.
+  final Set<String> _seenLines = {};
+  final Set<String> _seenGifts = {};
+  // The tailor's price list, for pinning an item.
+  List<GarmentPricing> _garments = [];
+
   // ── Timers ────────────────────────────────────────────────────────────────
-  Timer? _statsTmr, _chatTmr, _giftTmr;
+  // The clock ticks every second; the numbers and the chat come every 3 seconds.
+  Timer? _clockTmr, _pollTmr;
 
   // ── Animations ────────────────────────────────────────────────────────────
   late final AnimationController _pulseCtrl;
   late final Animation<double>   _pulseAnim;
 
-  // ─── Mock catalogue ───────────────────────────────────────────────────────
-  static const _kViewers = [
-    'Fatima K.','Zara M.','Sana A.','Mehwish B.','Ayesha R.',
-    'Sara J.','Nadia H.','Hina T.','Rabia S.','Asma Q.',
-  ];
-  static const _kLines = [
-    'Mashallah so beautiful work! 😍',
-    'Can you make this for me?',
-    'How much does this cost?',
-    'What fabric are you using?',
-    'Amazing stitching as always ❤️',
-    'I want to order this!',
-    'Your work is incredible 🔥',
-    'Can you ship to Karachi?',
-    'This is perfect for my wedding!',
-    'Please share the price list!',
-    'Following you now! 💜',
-    'Sending love from Lahore! 🌹',
-    'How long does it take to complete?',
-    'Can you do custom embroidery?',
-    'Best tailor on SewSmart! 👑',
-    'Please do a tutorial next! 🙏',
-    'My mom wants one exactly like this!',
-    'Waaah kamal ka kaam! 🤩',
-  ];
+  // ─── Categories and gifts, as the API has them ────────────────────────────
   static const _kCats = [
     'Bridal Work', 'Stitching Tutorial', 'Design Showcase', 'Q&A Session',
   ];
@@ -89,14 +84,6 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     _Gift('🌹', 'Rose',   50,  DarkColors.error),
     _Gift('💎', 'Diamond',100, DarkColors.info),
     _Gift('👑', 'Crown',  500, DarkColors.secondary),
-  ];
-
-  // ── Showcase items ────────────────────────────────────────────────────────
-  static const _kShowcase = <_ShowItem>[
-    _ShowItem('Bridal Lehenga Set',    'Rs 4,500', Icons.diamond_rounded,          DarkColors.secondary),
-    _ShowItem('Formal Shalwar Kameez', 'Rs 2,200', Icons.business_center_rounded,  DarkColors.info),
-    _ShowItem('Anarkali Frock',        'Rs 3,000', Icons.layers_rounded,           DarkColors.teal),
-    _ShowItem('Silk Sharara',          'Rs 5,000', Icons.auto_awesome_rounded,     DarkColors.primary),
   ];
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -114,11 +101,18 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   void dispose() {
     _titleCtrl.dispose();
     _chatScroll.dispose();
-    _statsTmr?.cancel();
-    _chatTmr?.cancel();
-    _giftTmr?.cancel();
+    _clockTmr?.cancel();
+    _pollTmr?.cancel();
     _pulseCtrl.dispose();
     super.dispose();
+  }
+
+  // The first letter of the business name, for the avatar.
+  String get _initial {
+    final name = (_stream?.tailorName ?? '').trim().isNotEmpty
+        ? _stream!.tailorName.trim()
+        : (AuthService().currentUser?.name ?? 'S').trim();
+    return name.isEmpty ? 'S' : name[0].toUpperCase();
   }
 
   // ── Duration string ───────────────────────────────────────────────────────
@@ -127,95 +121,257 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     return '${m.toString().padLeft(2,'0')}:${s.toString().padLeft(2,'0')}';
   }
 
+  void _snack(String text, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(text, style: GoogleFonts.poppins()),
+      backgroundColor: color,
+    ));
+  }
+
+  _Gift? _giftByName(String name) => _kGifts.where((g) => g.name == name).firstOrNull;
+
   // ── Start stream ──────────────────────────────────────────────────────────
-  void _startStream() {
-    if (_titleCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Please add a stream title', style: GoogleFonts.poppins()),
-        backgroundColor: DarkColors.error,
-      ));
+  // POST /api/streams. A stream still live from before, such as after the
+  // app was closed while streaming, is picked up again instead.
+  Future<void> _startStream() async {
+    if (_starting) return;
+    if (_titleCtrl.text.trim().length < 3) {
+      _snack('Please add a stream title of at least 3 letters', DarkColors.error);
       return;
     }
+    setState(() => _starting = true);
+    var stream = await _tailors.startStream(
+      tailorId: AuthService().currentUser?.id ?? '',
+      title: _titleCtrl.text,
+      category: _category,
+      giftsEnabled: _giftsOn,
+    );
+    var resumed = false;
+    if (stream == null && (_tailors.lastError ?? '').contains('End your current live stream')) {
+      stream = await _tailors.getMyLiveStream();
+      resumed = stream != null;
+    }
+    if (!mounted) return;
+    setState(() => _starting = false);
+    if (stream == null) {
+      _snack(_tailors.lastError ?? 'You could not go live. Try again.', DarkColors.error);
+      return;
+    }
+    _goLive(stream);
+    if (resumed) _snack('Your live stream was still on, so it carries on.', DarkColors.info);
+  }
+
+  // Never below zero, even when the phone's clock is behind the server's.
+  int _secondsSince(DateTime start) {
+    final seconds = DateTime.now().difference(start).inSeconds;
+    return seconds < 0 ? 0 : seconds;
+  }
+
+  void _goLive(LiveStream stream) {
     setState(() {
       _phase = _Phase.live;
-      _viewers = 0; _peakView = 0; _likes = 0;
-      _earnings = 0; _durSec = 0;
-      _msgs.clear(); _pops.clear(); _giftCounts.clear();
+      _stream = stream;
+      _applyNumbers(stream);
+      _durSec = _secondsSince(stream.startedAt);
+      _msgs.clear(); _pops.clear();
+      _seenLines.clear();
+      // Gifts from before the screen opened do not pop up again.
+      _seenGifts..clear()..addAll(stream.recentGifts.map((g) => g.id));
+      if (_titleCtrl.text.trim().isEmpty) _titleCtrl.text = stream.title;
     });
-
-    int ci = 0, gi = 0;
-
-    // Stats every second
-    _statsTmr = Timer.periodic(const Duration(seconds: 1), (_) {
+    _clockTmr?.cancel();
+    _clockTmr = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      setState(() {
-        _durSec++;
-        if (_viewers < 90) {
-          _viewers += 2 + (_durSec % 5 == 0 ? 4 : 0);
-        } else if (_viewers < 220) {
-          _viewers += (_durSec % 7 == 0 ? 2 : 0);
-        }
-        _viewers = _viewers.clamp(0, 250);
-        if (_viewers > _peakView) _peakView = _viewers;
-        if (_durSec % 3 == 0) _likes += 3 + _durSec % 5;
-        if (_durSec % 9 == 0 && _giftsOn) _earnings += 10;
-      });
+      setState(() => _durSec = _secondsSince(stream.startedAt));
     });
+    _pollTmr?.cancel();
+    _pollTmr = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    _poll();
+    _loadGarments();
+  }
 
-    // Chat every ~2 s
-    _chatTmr = Timer.periodic(const Duration(milliseconds: 2100), (_) {
-      if (!mounted) return;
-      final v = _kViewers[ci % _kViewers.length];
-      final l = _kLines[ci % _kLines.length];
-      setState(() {
-        _msgs.add(_Msg(v, l));
-        if (_msgs.length > 40) _msgs.removeAt(0);
-      });
-      ci++;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_chatScroll.hasClients) {
-          _chatScroll.animateTo(
-            _chatScroll.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-          );
-        }
-      });
+  void _applyNumbers(LiveStream stream) {
+    _viewers = stream.viewers;
+    _peakView = stream.peakViewers;
+    _likes = stream.likes;
+    _earnings = stream.earnings;
+    _giftCounts
+      ..clear()
+      ..addEntries(stream.gifts.map((g) => MapEntry(g.name, g.count)));
+  }
+
+  // GET /api/streams/:id and its messages: the numbers, the new chat lines
+  // and the new gifts.
+  Future<void> _poll() async {
+    final current = _stream;
+    if (current == null || _polling || _phase != _Phase.live) return;
+    _polling = true;
+    final fresh = await _tailors.getStream(current.id);
+    final lines = await _tailors.getStreamMessages(current.id);
+    _polling = false;
+    if (!mounted || _phase != _Phase.live) return;
+    final newLines = lines.where((line) => _seenLines.add(line.id)).toList();
+    final newGifts = (fresh?.recentGifts ?? const <LiveGiftEvent>[])
+        .where((gift) => _seenGifts.add(gift.id))
+        .toList();
+    setState(() {
+      if (fresh != null) {
+        _stream = fresh;
+        _applyNumbers(fresh);
+      }
+      for (final line in newLines) {
+        _msgs.add(_Msg(line.viewerName, line.text));
+      }
+      while (_msgs.length > 40) {
+        _msgs.removeAt(0);
+      }
+      for (final event in newGifts) {
+        final gift = _giftByName(event.gift);
+        if (gift != null) _pops.add(_GiftPop(event.viewerName, gift));
+      }
+      while (_pops.length > 3) {
+        _pops.removeAt(0);
+      }
     });
-
-    // Gifts every ~13 s
-    _giftTmr = Timer.periodic(const Duration(seconds: 13), (_) {
-      if (!mounted || !_giftsOn) return;
-      final g = _kGifts[gi % _kGifts.length];
-      final v = _kViewers[(gi + 3) % _kViewers.length];
-      setState(() {
-        _pops.add(_GiftPop(v, g));
-        _giftCounts[g.name] = (_giftCounts[g.name] ?? 0) + 1;
-        _earnings += g.amount;
-        if (_pops.length > 3) _pops.removeAt(0);
-      });
-      gi++;
+    if (newLines.isNotEmpty) _scrollChatToEnd();
+    for (var i = 0; i < newGifts.length; i++) {
       Future.delayed(const Duration(seconds: 4), () {
-        if (!mounted) return;
-        setState(() { if (_pops.isNotEmpty) _pops.removeAt(0); });
+        if (mounted && _pops.isNotEmpty) setState(() => _pops.removeAt(0));
       });
+    }
+    // Ended somewhere else, such as on another phone.
+    if (fresh != null && fresh.status != 'live') _finish(fresh);
+  }
+
+  void _scrollChatToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_chatScroll.hasClients) {
+        _chatScroll.animateTo(
+          _chatScroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
     });
   }
 
+  Future<void> _loadGarments() async {
+    final garments = await _tailors.getGarments(AuthService().currentUser?.id ?? '');
+    if (mounted) setState(() => _garments = garments);
+  }
+
+  // ── Reply in the chat ─────────────────────────────────────────────────────
+  void _openReply() {
+    final current = _stream;
+    if (current == null) return;
+    final ctrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: DarkColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Reply to your viewers',
+            style: GoogleFonts.poppins(color: DarkColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 15)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 300,
+          style: GoogleFonts.poppins(color: DarkColors.textPrimary, fontSize: 13),
+          decoration: InputDecoration(
+            hintText: 'Thank you all! The price list is pinned.',
+            hintStyle: GoogleFonts.poppins(color: DarkColors.textMuted, fontSize: 12),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx),
+            child: Text('Cancel', style: GoogleFonts.poppins(color: DarkColors.textMuted)),
+          ),
+          TextButton(
+            onPressed: () async {
+              final text = ctrl.text.trim();
+              if (text.isEmpty) return;
+              Navigator.pop(dCtx);
+              final line = await _tailors.sendStreamMessage(current.id, text);
+              if (!mounted) return;
+              if (line == null) {
+                _snack(_tailors.lastError ?? 'Your reply was not sent', DarkColors.error);
+                return;
+              }
+              // A refresh may have shown it already.
+              if (!_seenLines.add(line.id)) return;
+              setState(() => _msgs.add(_Msg(line.viewerName, line.text)));
+              _scrollChatToEnd();
+            },
+            child: Text('Send',
+                style: GoogleFonts.poppins(color: DarkColors.tealLight, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── End stream ────────────────────────────────────────────────────────────
-  void _endStream() {
-    _statsTmr?.cancel(); _chatTmr?.cancel(); _giftTmr?.cancel();
-    setState(() => _phase = _Phase.ended);
+  // PUT /api/streams/:id/end. The summary shows the server's final numbers.
+  Future<void> _endStream() async {
+    final current = _stream;
+    if (current == null) return;
+    final ended = await _tailors.endStream(current.id);
+    if (!mounted) return;
+    if (ended != null) {
+      _finish(ended);
+      return;
+    }
+    final latest = await _tailors.getStream(current.id);
+    if (!mounted) return;
+    if (latest != null && latest.status != 'live') {
+      _finish(latest);
+    } else {
+      _snack(_tailors.lastError ?? 'The stream could not be ended. Try again.', DarkColors.error);
+    }
+  }
+
+  void _finish(LiveStream ended) {
+    _clockTmr?.cancel();
+    _pollTmr?.cancel();
+    setState(() {
+      _stream = ended;
+      _applyNumbers(ended);
+      _durSec = ended.durationSeconds;
+      _phase = _Phase.ended;
+      _pops.clear();
+    });
   }
 
   void _resetToSetup() {
     setState(() {
       _phase = _Phase.setup;
+      _stream = null;
       _viewers = 0; _peakView = 0; _likes = 0;
       _earnings = 0; _durSec = 0; _muted = false;
       _msgs.clear(); _pops.clear(); _giftCounts.clear();
+      _seenLines.clear(); _seenGifts.clear();
       _titleCtrl.clear();
     });
+  }
+
+  // POST /api/withdrawals for the stream's earnings, from the summary.
+  Future<void> _withdrawEarnings() async {
+    if (_earnings < PayoutService.minimumWithdrawal) {
+      _snack(
+        'The minimum withdrawal is Rs ${PayoutService.minimumWithdrawal.toInt()}. These earnings stay in your balance.',
+        DarkColors.warning,
+      );
+      return;
+    }
+    final payouts = PayoutService();
+    final withdrawal = await payouts.requestWithdrawal(amount: _earnings);
+    if (!mounted) return;
+    if (withdrawal == null) {
+      _snack(payouts.lastError ?? 'The withdrawal could not be asked for. Try again.', DarkColors.error);
+    } else {
+      _snack('Rs ${withdrawal.amount.toInt()} withdrawal requested. It is paid on Monday.', DarkColors.success);
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -569,7 +725,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
 
                 // ── GO LIVE button ───────────────────────────────────────────
                 GestureDetector(
-                  onTap: _startStream,
+                  onTap: _starting ? null : _startStream,
                   child: Container(
                     width: double.infinity, height: 56,
                     decoration: BoxDecoration(
@@ -591,7 +747,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                             color: Colors.white, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 12),
-                      Text('GO LIVE',
+                      Text(_starting ? 'GOING LIVE...' : 'GO LIVE',
                           style: GoogleFonts.poppins(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -667,9 +823,9 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       gradient: LinearGradient(
                           colors: [DarkColors.teal, DarkColors.tealLight]),
                     ),
-                    child: const Center(
-                      child: Text('S',
-                          style: TextStyle(color: Colors.white,
+                    child: Center(
+                      child: Text(_initial,
+                          style: const TextStyle(color: Colors.white,
                               fontWeight: FontWeight.bold, fontSize: 44)),
                     ),
                   ),
@@ -878,6 +1034,14 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                           label: 'Showcase',
                           color: DarkColors.tealLight),
                     ),
+                    // Reply in the chat
+                    GestureDetector(
+                      onTap: _openReply,
+                      child: const _CtrlBtn(
+                          icon: Icons.chat_bubble_rounded,
+                          label: 'Reply',
+                          color: DarkColors.primaryLight),
+                    ),
                     // End live
                     GestureDetector(
                       onTap: _confirmEnd,
@@ -940,51 +1104,64 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                 style: GoogleFonts.poppins(
                     color: DarkColors.textMuted, fontSize: 11)),
             const SizedBox(height: 12),
-            ..._kShowcase.map((item) => ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Container(
-                width: 42, height: 42,
-                decoration: BoxDecoration(
-                  color: item.color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(item.icon, color: item.color, size: 20),
+            if (_garments.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text('Add items to your price list first. Viewers order from it.',
+                    style: GoogleFonts.poppins(color: DarkColors.textMuted, fontSize: 12)),
               ),
-              title: Text(item.name,
-                  style: GoogleFonts.poppins(
-                      color: DarkColors.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600)),
-              subtitle: Text(item.price,
-                  style: GoogleFonts.poppins(
-                      color: DarkColors.success, fontSize: 12)),
-              trailing: GestureDetector(
-                onTap: () {
-                  Navigator.pop(shCtx);
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('${item.name} pinned for viewers!',
-                        style: GoogleFonts.poppins()),
-                    backgroundColor: DarkColors.teal,
-                    duration: const Duration(seconds: 2),
-                  ));
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
+            ..._garments.map((item) {
+              final pinned = _stream?.pinnedGarmentId == item.id;
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Container(
+                  width: 42, height: 42,
                   decoration: BoxDecoration(
-                    color: DarkColors.teal.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                        color: DarkColors.tealLight.withValues(alpha: 0.3)),
+                    color: DarkColors.teal.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Text('Pin',
-                      style: GoogleFonts.poppins(
-                          color: DarkColors.tealLight,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12)),
+                  child: const Icon(Icons.checkroom_rounded, color: DarkColors.tealLight, size: 20),
                 ),
-              ),
-            )),
+                title: Text(item.garment,
+                    style: GoogleFonts.poppins(
+                        color: DarkColors.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
+                subtitle: Text('Rs ${item.price.toInt()}',
+                    style: GoogleFonts.poppins(
+                        color: DarkColors.success, fontSize: 12)),
+                trailing: GestureDetector(
+                  onTap: () async {
+                    Navigator.pop(shCtx);
+                    final current = _stream;
+                    if (current == null) return;
+                    final ok = await _tailors.pinStreamItem(current.id, pinned ? null : item.id);
+                    if (!mounted) return;
+                    if (!ok) {
+                      _snack(_tailors.lastError ?? 'Could not pin the item', DarkColors.error);
+                      return;
+                    }
+                    _snack(pinned ? '${item.garment} unpinned' : '${item.garment} pinned for viewers!', DarkColors.teal);
+                    _poll();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: DarkColors.teal.withValues(alpha: pinned ? 0.35 : 0.15),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                          color: DarkColors.tealLight.withValues(alpha: 0.3)),
+                    ),
+                    child: Text(pinned ? 'Unpin' : 'Pin',
+                        style: GoogleFonts.poppins(
+                            color: DarkColors.tealLight,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12)),
+                  ),
+                ),
+              );
+            }),
           ],
         ),
       ),
@@ -1173,25 +1350,8 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
 
                 // ── Withdraw button ───────────────────────────────────────────
                 GestureDetector(
-                  // Payouts have a minimum, as the payout screen explains.
-                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                    _earnings < PayoutService.minimumWithdrawal
-                        ? SnackBar(
-                            content: Text(
-                                'The minimum withdrawal is Rs ${PayoutService.minimumWithdrawal.toInt()}. '
-                                'These earnings stay in your balance.',
-                                style: GoogleFonts.poppins()),
-                            backgroundColor: DarkColors.warning,
-                            duration: const Duration(seconds: 3),
-                          )
-                        : SnackBar(
-                            content: Text(
-                                'Rs ${_earnings.toInt()} withdrawal initiated!',
-                                style: GoogleFonts.poppins()),
-                            backgroundColor: DarkColors.success,
-                            duration: const Duration(seconds: 3),
-                          ),
-                  ),
+                  // POST /api/withdrawals. Payouts have a minimum, as the payout screen explains.
+                  onTap: _withdrawEarnings,
                   child: Container(
                     width: double.infinity, height: 54,
                     decoration: BoxDecoration(
@@ -1404,11 +1564,4 @@ class _Gift {
   final int amount;
   final Color color;
   const _Gift(this.emoji, this.name, this.amount, this.color);
-}
-
-class _ShowItem {
-  final String name, price;
-  final IconData icon;
-  final Color color;
-  const _ShowItem(this.name, this.price, this.icon, this.color);
 }

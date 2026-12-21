@@ -86,6 +86,12 @@ router.post('/orders/:id/delivery-request', requireRole('tailor'), async (req, r
   await sendOrder(res, updated);
 });
 
+// GET /api/delivery-slots — the time slots a customer can choose for pickup
+// and delivery, in the order the app shows them.
+router.get('/delivery-slots', requireRole('customer', 'tailor'), (req, res) => {
+  res.json(TIME_SLOTS);
+});
+
 // PUT /api/orders/:id/delivery-schedule
 // Allowed while the order is readyForDelivery, so the customer can change the
 // time until the tailor marks the order delivered.
