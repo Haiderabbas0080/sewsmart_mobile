@@ -14,6 +14,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiException implements Exception {
@@ -26,6 +27,18 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+// A file to send as multipart form data: a picture or a PDF the user picked.
+// contentType must be the real type, such as image/jpeg, because the API
+// checks it against the file's first bytes (docs/API.md 4.15).
+class UploadFile {
+  final String name;
+  final Uint8List bytes;
+  final String contentType;
+  const UploadFile({required this.name, required this.bytes, required this.contentType});
+
+  bool get isPdf => contentType == 'application/pdf';
 }
 
 class ApiClient {
@@ -45,6 +58,8 @@ class ApiClient {
 
   static const String _tokenKey = 'api_token';
   static const Duration _timeout = Duration(seconds: 20);
+  // A picture of 5 MB takes longer to send than a JSON body.
+  static const Duration _uploadTimeout = Duration(seconds: 90);
 
   final http.Client _http = http.Client();
   String? _token;
@@ -102,6 +117,30 @@ class ApiClient {
   Future<dynamic> delete(String path) =>
       _send(() => _http.delete(_uri(path), headers: _headers()));
 
+  // Multipart form data, for the endpoints that take a file. fields are the
+  // text fields and files the files, each under its form field name, such as
+  // {'image': file}.
+  Future<dynamic> sendForm(
+    String method,
+    String path, {
+    Map<String, String> fields = const {},
+    Map<String, UploadFile> files = const {},
+  }) =>
+      _send(() async {
+        final request = http.MultipartRequest(method, _uri(path))
+          ..headers.addAll(_headers())
+          ..fields.addAll(fields);
+        files.forEach((field, file) {
+          request.files.add(http.MultipartFile.fromBytes(
+            field,
+            file.bytes,
+            filename: file.name,
+            contentType: MediaType.parse(file.contentType),
+          ));
+        });
+        return http.Response.fromStream(await _http.send(request));
+      }, timeout: _uploadTimeout);
+
   // A list answer as a list of maps, ready for the models' fromJson.
   Future<List<Map<String, dynamic>>> getList(String path, {Map<String, Object?>? query}) async {
     final data = await get(path, query: query);
@@ -111,10 +150,10 @@ class ApiClient {
   // An object answer as a map.
   static Map<String, dynamic> asMap(dynamic data) => Map<String, dynamic>.from(data as Map);
 
-  Future<dynamic> _send(Future<http.Response> Function() request) async {
+  Future<dynamic> _send(Future<http.Response> Function() request, {Duration timeout = _timeout}) async {
     http.Response res;
     try {
-      res = await request().timeout(_timeout);
+      res = await request().timeout(timeout);
     } catch (_) {
       throw const ApiException(
         0,

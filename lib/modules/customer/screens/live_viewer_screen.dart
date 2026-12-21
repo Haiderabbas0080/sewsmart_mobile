@@ -4,7 +4,6 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
-import '../../../core/services/auth_service.dart';
 import '../../support/screens/report_content_sheet.dart';
 import '../services/customer_service.dart';
 import 'live_streams_screen.dart';
@@ -36,25 +35,18 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     DarkColors.success,
     Color(0xFFF472B6),
   ];
-  // Other viewers' chat. Until the API sends live updates (docs/API.md,
-  // section 5) the screen plays these lines, as the tailor's live screen does.
-  static const _otherViewers = ['Hina T.', 'Rabia S.', 'Mehwish B.', 'Asma Q.', 'Sara J.', 'Nadia H.'];
-  static const _otherLines = [
-    'Mashallah, beautiful work!',
-    'What fabric is this?',
-    'Can you make this in blue?',
-    'How many days for delivery?',
-    'Love the embroidery ❤️',
-    'Price please?',
-    'Watching from Karachi 👋',
-    'Can I order this for my sister?',
-  ];
-
   late LiveStream _stream = widget.stream;
   late int _viewers = widget.stream.viewers;
   late int _likes = widget.stream.likes;
   final List<_ChatLine> _chat = [];
-  final List<_Gift> _giftPops = [];
+  final List<_GiftPop> _giftPops = [];
+  // Chat lines and gifts already shown, by ID, so each shows once.
+  final Set<String> _seenLines = {};
+  final Set<String> _seenGifts = {};
+  // The tailor's price list, for the pinned item.
+  List<GarmentPricing> _garments = [];
+  // The ID the host pinned last, found in the price list or not.
+  String? _pinnedId;
   final List<int> _hearts = [];
   final _chatCtrl = TextEditingController();
   final _chatScroll = ScrollController();
@@ -63,9 +55,12 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   bool _joined = false;
   bool _ended = false;
   bool _sendingGift = false;
-  int _tick = 0;
+  bool _sendingMessage = false;
+  bool _polling = false;
   int _nextHeart = 0;
-  Timer? _clock, _chatTimer;
+  // The clock ticks every second; the numbers, the chat and the gifts come
+  // from the API every 3 seconds (docs/API.md 3.16).
+  Timer? _clock, _pollTimer;
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulse;
 
@@ -82,14 +77,20 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
       CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
     );
     _ended = widget.stream.status != 'live';
-    if (!_ended) _startTimers();
+    // Gifts sent before the viewer came do not pop up again.
+    _seenGifts.addAll(widget.stream.recentGifts.map((gift) => gift.id));
+    if (!_ended) {
+      _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted && !_ended) setState(() {});
+      });
+    }
     _join();
   }
 
   @override
   void dispose() {
     _clock?.cancel();
-    _chatTimer?.cancel();
+    _pollTimer?.cancel();
     _pulseCtrl.dispose();
     _chatCtrl.dispose();
     _chatScroll.dispose();
@@ -103,47 +104,103 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     final messages = await service.getStreamMessages(widget.stream.id);
     final garments = await service.getTailorGarments(widget.stream.tailorId);
     final tailor = await service.getTailorById(widget.stream.tailorId);
-    if (!mounted) return;
+    if (!mounted) {
+      // Left before the join finished, so the viewer count goes back down.
+      if (joined != null) service.leaveStream(widget.stream.id);
+      return;
+    }
     setState(() {
       if (joined != null) {
         _joined = true;
-        _stream = joined;
-        _viewers = joined.viewers;
-        _likes = joined.likes;
+        _applyStream(joined);
+        _seenGifts.addAll(joined.recentGifts.map((gift) => gift.id));
       }
-      _chat.insertAll(0, messages.map((m) => _ChatLine(m.viewerName, m.text)));
-      _pinned = garments.where((g) => g.id == _stream.pinnedGarmentId).firstOrNull;
+      _chat.insertAll(0, messages.where((m) => _seenLines.add(m.id)).map(_lineFor));
+      _garments = garments;
+      _pinnedId = _stream.pinnedGarmentId;
+      _pinned = garments.where((g) => g.id == _pinnedId).firstOrNull;
       _tailor = tailor;
     });
-    if (_stream.status != 'live') _endLocally();
+    if (_stream.status != 'live') {
+      _endLocally();
+    } else {
+      _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+    }
     _scrollChatToEnd();
   }
 
-  void _startTimers() {
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {
-        _tick++;
-        // A little movement in the numbers as other viewers come, go and like.
-        if (_tick % 3 == 0) _viewers += _tick % 2 == 0 ? 2 : -1;
-        if (_viewers < 1) _viewers = 1;
-        if (_tick % 2 == 0) _likes += 1 + _tick % 3;
+  void _applyStream(LiveStream stream) {
+    _stream = stream;
+    _viewers = stream.viewers;
+    _likes = stream.likes;
+  }
+
+  // The viewer's own lines show as "You".
+  _ChatLine _lineFor(LiveMessage line) =>
+      _ChatLine(line.mine ? 'You' : line.viewerName, line.text, mine: line.mine);
+
+  _Gift? _giftNamed(String name) => _gifts.where((gift) => gift.name == name).firstOrNull;
+
+  // GET /api/streams/:id and its messages: the numbers, the new chat lines,
+  // other viewers' gifts and the pinned item.
+  Future<void> _poll() async {
+    if (_polling || _ended) return;
+    _polling = true;
+    final service = CustomerService();
+    final fresh = await service.getStream(_stream.id);
+    final lines = await service.getStreamMessages(_stream.id);
+    _polling = false;
+    if (!mounted || _ended) return;
+    final newLines = lines.where((line) => _seenLines.add(line.id)).map(_lineFor).toList();
+    // The viewer's own gifts already popped up when they sent them.
+    final newGifts = (fresh?.recentGifts ?? const <LiveGiftEvent>[])
+        .where((gift) => _seenGifts.add(gift.id) && !gift.mine)
+        .toList();
+    setState(() {
+      if (fresh != null) _applyStream(fresh);
+      _chat.addAll(newLines);
+      for (final event in newGifts) {
+        final gift = _giftNamed(event.gift);
+        if (gift == null) continue;
+        _chat.add(_ChatLine(event.viewerName, 'sent a ${gift.name} ${gift.emoji}', gift: true));
+        _giftPops.add(_GiftPop(event.viewerName, gift));
+      }
+      while (_chat.length > 60) {
+        _chat.removeAt(0);
+      }
+      while (_giftPops.length > 3) {
+        _giftPops.removeAt(0);
+      }
+    });
+    for (var i = 0; i < newGifts.length; i++) {
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted && _giftPops.isNotEmpty) setState(() => _giftPops.removeAt(0));
       });
-    });
-    var line = 0;
-    _chatTimer = Timer.periodic(const Duration(milliseconds: 3200), (_) {
-      if (!mounted) return;
-      _addChat(_ChatLine(
-        _otherViewers[line % _otherViewers.length],
-        _otherLines[line % _otherLines.length],
-      ));
-      line++;
-    });
+    }
+    if (newLines.isNotEmpty || newGifts.isNotEmpty) _scrollChatToEnd();
+    if (fresh == null) return;
+    if (fresh.status != 'live') {
+      _endLocally();
+    } else if (fresh.pinnedGarmentId != _pinnedId) {
+      await _showPinned(fresh.pinnedGarmentId);
+    }
+  }
+
+  // The host pinned another item, or took it down.
+  Future<void> _showPinned(String? garmentId) async {
+    _pinnedId = garmentId;
+    var item = _garments.where((g) => g.id == garmentId).firstOrNull;
+    if (garmentId != null && item == null) {
+      // Added to the price list after the viewer came.
+      _garments = await CustomerService().getTailorGarments(_stream.tailorId);
+      item = _garments.where((g) => g.id == garmentId).firstOrNull;
+    }
+    if (mounted) setState(() => _pinned = item);
   }
 
   void _endLocally() {
     _clock?.cancel();
-    _chatTimer?.cancel();
+    _pollTimer?.cancel();
     if (mounted) setState(() => _ended = true);
   }
 
@@ -185,15 +242,22 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     });
   }
 
+  // POST /api/streams/:id/messages. The line shows once the API has it, and
+  // the next refresh does not add it again.
   Future<void> _sendMessage() async {
     final text = _chatCtrl.text.trim();
-    if (text.isEmpty || _ended) return;
+    if (text.isEmpty || _ended || _sendingMessage) return;
+    _sendingMessage = true;
     _chatCtrl.clear();
-    _addChat(_ChatLine('You', text, mine: true));
-    final viewerName = AuthService().currentUser?.name ?? 'Viewer';
-    final sent = await CustomerService().sendStreamMessage(_stream.id, text, viewerName: viewerName);
-    if (!mounted || sent != null) return;
-    _showMessage('Your message was not sent. Try again.', DarkColors.error);
+    final sent = await CustomerService().sendStreamMessage(_stream.id, text);
+    _sendingMessage = false;
+    if (!mounted) return;
+    if (sent == null) {
+      _chatCtrl.text = text;
+      _showMessage('Your message was not sent. Try again.', DarkColors.error);
+      return;
+    }
+    if (_seenLines.add(sent.id)) _addChat(_lineFor(sent));
   }
 
   void _like() {
@@ -324,7 +388,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
       return;
     }
     _addChat(_ChatLine('You', 'sent a ${gift.name} ${gift.emoji}', mine: true, gift: true));
-    setState(() => _giftPops.add(gift));
+    setState(() => _giftPops.add(_GiftPop('You', gift)));
     Future.delayed(const Duration(seconds: 3), () {
       if (mounted && _giftPops.isNotEmpty) setState(() => _giftPops.removeAt(0));
     });
@@ -609,7 +673,8 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     );
   }
 
-  Widget _buildGiftBubble(_Gift gift) {
+  Widget _buildGiftBubble(_GiftPop pop) {
+    final gift = pop.gift;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
@@ -618,7 +683,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
-        'You sent a ${gift.name} ${gift.emoji}',
+        '${pop.who} sent a ${gift.name} ${gift.emoji}',
         style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12),
       ),
     );
@@ -846,4 +911,11 @@ class _Gift {
   final int amount;
   final Color color;
   const _Gift(this.emoji, this.name, this.amount, this.color);
+}
+
+// A gift pop-up: who sent it, "You" for the viewer's own.
+class _GiftPop {
+  final String who;
+  final _Gift gift;
+  const _GiftPop(this.who, this.gift);
 }

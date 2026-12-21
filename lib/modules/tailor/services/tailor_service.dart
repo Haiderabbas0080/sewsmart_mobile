@@ -126,12 +126,17 @@ class TailorService {
         const <PortfolioItem>[],
       );
 
-  // POST /api/tailors/:id/portfolio takes the picture as multipart form data.
-  // The app has no image picker yet, so there is no file to send.
-  Future<PortfolioItem?> addPortfolioSample({required String tailorId, required String imagePath, String? title}) async {
-    lastError = 'Adding pictures needs the image picker, which the app does not have yet.';
-    return null;
-  }
+  // POST /api/tailors/:id/portfolio, as multipart form data: the picture as
+  // image and an optional title.
+  Future<PortfolioItem?> addPortfolioSample({required String tailorId, required UploadFile image, String? title}) => _try(
+        () async => PortfolioItem.fromJson(ApiClient.asMap(await _api.sendForm(
+              'POST',
+              '/tailors/${_me(tailorId)}/portfolio',
+              fields: {if (title != null && title.trim().isNotEmpty) 'title': title.trim()},
+              files: {'image': image},
+            ))),
+        null,
+      );
 
   // DELETE /api/tailors/:id/portfolio/:itemId
   Future<bool> removePortfolioSample(String tailorId, String itemId) => _try(() async {
@@ -192,6 +197,14 @@ class TailorService {
         null,
       );
 
+  // GET /api/streams?status=live, the signed-in tailor's own stream if one is
+  // still live, such as after the app was closed while streaming.
+  Future<LiveStream?> getMyLiveStream() => _try(() async {
+        final me = AuthService().currentUser?.id;
+        final live = (await _api.getList('/streams', query: {'status': 'live'})).map(LiveStream.fromJson);
+        return live.where((stream) => stream.tailorId == me).firstOrNull;
+      }, null);
+
   // GET /api/streams/:id
   Future<LiveStream?> getStream(String streamId) => _try(
         () async => LiveStream.fromJson(ApiClient.asMap(await _api.get('/streams/$streamId'))),
@@ -204,8 +217,15 @@ class TailorService {
         const <LiveMessage>[],
       );
 
-  // PUT /api/streams/:id/pin. garmentId is an item from the tailor's price list.
-  Future<bool> pinStreamItem(String streamId, String garmentId) => _try(() async {
+  // POST /api/streams/:id/messages. The host's lines show the business name.
+  Future<LiveMessage?> sendStreamMessage(String streamId, String text) => _try(
+        () async => LiveMessage.fromJson(ApiClient.asMap(await _api.post('/streams/$streamId/messages', {'text': text.trim()}))),
+        null,
+      );
+
+  // PUT /api/streams/:id/pin. garmentId is an item from the tailor's price
+  // list, or null to unpin.
+  Future<bool> pinStreamItem(String streamId, String? garmentId) => _try(() async {
         await _api.put('/streams/$streamId/pin', {'garment_id': garmentId});
         return true;
       }, false);

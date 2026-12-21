@@ -27,13 +27,22 @@ class VerificationService {
     }
   }
 
-  // POST /api/verifications takes cnic_number plus one file per document as
-  // multipart form data. The app has no file picker yet, so there are no
-  // files to send.
+  // POST /api/verifications, as multipart form data: cnic_number plus one file
+  // for each of cnicFront, cnicBack and businessProof, the keys of documents.
   Future<VerificationRequest?> submitVerification({
-    required String cnicNumber, required Map<String, String> documents,
+    required String cnicNumber, required Map<String, UploadFile> documents,
   }) async {
-    lastError = 'Sending documents needs the file picker, which the app does not have yet.';
-    return null;
+    lastError = null;
+    try {
+      return VerificationRequest.fromJson(ApiClient.asMap(await _api.sendForm(
+        'POST',
+        '/verifications',
+        fields: {'cnic_number': cnicNumber.trim()},
+        files: documents,
+      )));
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return null;
+    }
   }
 }

@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
+import '../../../core/services/api_client.dart';
+import '../../../core/services/upload_picker.dart';
 import '../../../core/services/verification_service.dart';
 import '../../../core/utils/validators.dart';
 
@@ -35,7 +37,8 @@ class _VerificationScreenState extends State<VerificationScreen> {
   );
 
   final _cnicCtrl = TextEditingController();
-  final Set<String> _uploaded = {};
+  // The picked file of each document type.
+  final Map<String, UploadFile> _files = {};
   VerificationRequest? _request;
   bool _loading = true;
   bool _editing = false;
@@ -78,18 +81,23 @@ class _VerificationScreenState extends State<VerificationScreen> {
   void _startAgain() {
     setState(() {
       _editing = true;
-      _uploaded.clear();
+      _files.clear();
     });
   }
 
-  void _toggleUpload(String type) {
-    setState(() {
-      if (_uploaded.contains(type)) {
-        _uploaded.remove(type);
-      } else {
-        _uploaded.add(type);
-      }
-    });
+  // Picks the file of a document, a photo or a PDF, or removes the one picked.
+  Future<void> _pickDocument(_DocumentType document) async {
+    if (_files.containsKey(document.type)) {
+      setState(() => _files.remove(document.type));
+      return;
+    }
+    try {
+      final file = await UploadPicker.pickPictureOrPdf();
+      if (file == null || !mounted) return;
+      setState(() => _files[document.type] = file);
+    } on UploadProblem catch (problem) {
+      if (mounted) _showMessage(problem.message, AppColors.error);
+    }
   }
 
   Future<void> _submit() async {
@@ -97,17 +105,15 @@ class _VerificationScreenState extends State<VerificationScreen> {
       _showMessage('Enter your 13-digit CNIC number', AppColors.error);
       return;
     }
-    final missing = _documents.where((d) => !_uploaded.contains(d.type)).toList();
+    final missing = _documents.where((d) => !_files.containsKey(d.type)).toList();
     if (missing.isNotEmpty) {
       _showMessage('Upload the ${missing.first.label}', AppColors.error);
       return;
     }
     setState(() => _submitting = true);
-    // Uploads are simulated until an image picker is added, so each document
-    // is sent as a file name only.
     final request = await VerificationService().submitVerification(
       cnicNumber: _cnicCtrl.text,
-      documents: {for (final d in _documents) d.type: '${d.type}.jpg'},
+      documents: Map.of(_files),
     );
     if (!mounted) return;
     setState(() {
@@ -310,15 +316,15 @@ class _VerificationScreenState extends State<VerificationScreen> {
         _title('Documents'),
         const SizedBox(height: 4),
         Text(
-          'Upload clear photos where every word can be read. Tap a document to upload it.',
+          'Upload clear photos or PDFs where every word can be read, up to 5 MB each. Tap a document to choose its file.',
           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12),
         ),
         const SizedBox(height: 12),
         ..._documents.map((d) => _UploadTile(
               document: d,
-              uploaded: _uploaded.contains(d.type),
+              fileName: _files[d.type]?.name,
               color: _accentLight,
-              onTap: () => _toggleUpload(d.type),
+              onTap: () => _pickDocument(d),
             )),
         const SizedBox(height: 4),
         Row(
@@ -384,10 +390,13 @@ class _InfoRow extends StatelessWidget {
 
 class _UploadTile extends StatelessWidget {
   final _DocumentType document;
-  final bool uploaded;
+  // The picked file's name, or null before one is picked.
+  final String? fileName;
   final Color color;
   final VoidCallback onTap;
-  const _UploadTile({required this.document, required this.uploaded, required this.color, required this.onTap});
+  const _UploadTile({required this.document, required this.fileName, required this.color, required this.onTap});
+
+  bool get uploaded => fileName != null;
 
   @override
   Widget build(BuildContext context) {
@@ -425,7 +434,9 @@ class _UploadTile extends StatelessWidget {
                     style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
                   ),
                   Text(
-                    uploaded ? 'Uploaded. Tap to remove.' : document.hint,
+                    uploaded ? '$fileName. Tap to remove.' : document.hint,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
                   ),
                 ],

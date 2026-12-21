@@ -147,3 +147,12 @@ describe('D1 delivery schedule', () => {
     assert.equal((await put('/api/orders/ORD-1007/delivery-schedule', 'C006', schedule())).status, 409);
   });
 });
+
+describe('D1 delivery slots', () => {
+  it('lists the five slots the schedule accepts', async () => {
+    const res = await request(app).get('/api/delivery-slots').set(as('C001'));
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body, ['9:00 AM - 11:00 AM', '11:00 AM - 1:00 PM', '2:00 PM - 4:00 PM', '4:00 PM - 6:00 PM', '6:00 PM - 8:00 PM']);
+    assert.equal((await request(app).get('/api/delivery-slots')).status, 401);
+  });
+});

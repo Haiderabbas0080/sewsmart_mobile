@@ -61,23 +61,26 @@ class CustomerService {
       );
 
   // POST /api/orders. The server takes the price from the tailor's own price
-  // list and checks the coupon again, so amount is not sent.
+  // list and checks the coupon again, so amount is not sent. With a design
+  // picture the order goes as multipart form data, the picture as designRef.
   Future<OrderModel?> placeOrder({
     required String customerId, required String tailorId,
     required String garmentType, required double amount,
-    required String measurements, bool hasDesignRef = false, String? notes,
+    required String measurements, UploadFile? designRef, String? notes,
     String? couponCode,
-  }) => _try(
-        () async => OrderModel.fromJson(ApiClient.asMap(await _api.post('/orders', {
+  }) => _try(() async {
+        final fields = <String, String>{
           'tailor_id': tailorId,
           'garment_type': garmentType,
           'measurements': measurements,
-          'has_design_ref': hasDesignRef,
           if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
           if (couponCode != null && couponCode.trim().isNotEmpty) 'coupon_code': couponCode.trim(),
-        }))),
-        null,
-      );
+        };
+        final answer = designRef == null
+            ? await _api.post('/orders', fields)
+            : await _api.sendForm('POST', '/orders', fields: fields, files: {'designRef': designRef});
+        return OrderModel.fromJson(ApiClient.asMap(answer));
+      }, null);
 
   // PUT /api/orders/:id/status with completed: the customer confirms receiving
   // a delivered order.
@@ -164,6 +167,18 @@ class CustomerService {
   Future<List<GarmentPricing>> getTailorGarments(String tailorId) => _try(
         () async => (await _api.getList('/tailors/$tailorId/garments')).map(GarmentPricing.fromJson).toList(),
         const <GarmentPricing>[],
+      );
+
+  // GET /api/delivery-slots, the time slots a delivery can be scheduled in.
+  Future<List<String>> getDeliverySlots() => _try(
+        () async => List<String>.from(await _api.get('/delivery-slots') as List),
+        const <String>[],
+      );
+
+  // GET /api/tailors/:id/portfolio, the tailor's design samples.
+  Future<List<PortfolioItem>> getTailorPortfolio(String tailorId) => _try(
+        () async => (await _api.getList('/tailors/$tailorId/portfolio')).map(PortfolioItem.fromJson).toList(),
+        const <PortfolioItem>[],
       );
 
   // ── Coupons ─────────────────────────────────────────────────────────────────
@@ -374,6 +389,12 @@ class CustomerService {
       return true;
     }, false);
   }
+
+  // GET /api/streams/:id, the current numbers while watching.
+  Future<LiveStream?> getStream(String streamId) => _try(
+        () async => LiveStream.fromJson(ApiClient.asMap(await _api.get('/streams/$streamId'))),
+        null,
+      );
 
   // GET /api/streams/:id/messages
   Future<List<LiveMessage>> getStreamMessages(String streamId) => _try(

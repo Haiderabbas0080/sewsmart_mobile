@@ -43,6 +43,8 @@ class OrderModel {
   final double amount;
   final String measurements;
   final bool hasDesignRef;
+  // The link of the design picture the customer sent with the order, if any.
+  final String? designRefUrl;
   final DateTime createdAt;
   final DateTime? scheduledPickup, scheduledDelivery;
   final String? notes;
@@ -55,7 +57,7 @@ class OrderModel {
     required this.customerName, required this.tailorName,
     required this.garmentType, required this.status, required this.amount,
     required this.measurements, required this.createdAt,
-    this.hasDesignRef = false, this.scheduledPickup, this.scheduledDelivery,
+    this.hasDesignRef = false, this.designRefUrl, this.scheduledPickup, this.scheduledDelivery,
     this.notes, this.scheduleStatus, this.deliverySlot,
   });
 
@@ -74,6 +76,7 @@ class OrderModel {
       measurements: j['measurements'] ?? '',
       createdAt: DateTime.parse(j['created_at']),
       hasDesignRef: j['has_design_ref'] ?? false,
+      designRefUrl: j['design_ref_url'] as String?,
       notes: j['notes'],
       scheduledPickup: day('pickup_date'),
       scheduledDelivery: day('delivery_date'),
@@ -90,6 +93,7 @@ class OrderModel {
     customerName: customerName, tailorName: tailorName,
     garmentType: garmentType, status: status ?? this.status, amount: amount,
     measurements: measurements, createdAt: createdAt, hasDesignRef: hasDesignRef,
+    designRefUrl: designRefUrl,
     scheduledPickup: scheduledPickup, scheduledDelivery: scheduledDelivery,
     notes: notes, scheduleStatus: scheduleStatus, deliverySlot: deliverySlot,
   );
@@ -143,19 +147,22 @@ enum MessageType { text, image, document }
 class MessageModel {
   final String id, senderId, receiverId, text;
   final MessageType type;
+  // The link of the picture or PDF, for image and document messages.
+  final String? fileUrl;
   final DateTime time;
   final bool isRead;
 
   const MessageModel({
     required this.id, required this.senderId, required this.receiverId,
     required this.text, required this.type, required this.time,
-    this.isRead = false,
+    this.fileUrl, this.isRead = false,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> j) => MessageModel(
     id: j['id'], senderId: j['sender_id'], receiverId: j['receiver_id'],
     text: j['text'] ?? '',
     type: MessageType.values.byName(j['type'] ?? 'text'),
+    fileUrl: j['file_url'] as String?,
     time: DateTime.parse(j['created_at']),
     isRead: j['is_read'] ?? false,
   );
@@ -354,16 +361,24 @@ class WithdrawalModel {
   final double amount;
   final DateTime requestedAt;
   final DateTime? paidAt;
+  // Set when the admin could not send the money.
+  final DateTime? failedAt;
+  final String? failureReason;
+  // Where the money goes, as the account was when the tailor asked.
+  final PayoutAccount? account;
 
   const WithdrawalModel({
     required this.id, required this.amount, required this.status,
-    required this.requestedAt, this.paidAt,
+    required this.requestedAt, this.paidAt, this.failedAt, this.failureReason, this.account,
   });
 
   factory WithdrawalModel.fromJson(Map<String, dynamic> j) => WithdrawalModel(
     id: j['id'], amount: (j['amount'] as num).toDouble(), status: j['status'],
     requestedAt: DateTime.parse(j['requested_at']),
     paidAt: j['paid_at'] == null ? null : DateTime.parse(j['paid_at']),
+    failedAt: j['failed_at'] == null ? null : DateTime.parse(j['failed_at']),
+    failureReason: j['failure_reason'] as String?,
+    account: j['account'] == null ? null : PayoutAccount.fromJson(Map<String, dynamic>.from(j['account'] as Map)),
   );
 }
 
@@ -463,17 +478,36 @@ class LiveGift {
   );
 }
 
+// One gift as it arrived, for the gift pop-ups: who sent which gift.
+class LiveGiftEvent {
+  final String id, viewerName, gift;
+  final int amount;
+  // True for the signed-in viewer's own gifts.
+  final bool mine;
+
+  const LiveGiftEvent({required this.id, required this.viewerName, required this.gift, required this.amount, this.mine = false});
+
+  factory LiveGiftEvent.fromJson(Map<String, dynamic> j) => LiveGiftEvent(
+    id: j['id'], viewerName: j['viewer_name'] ?? 'A viewer', gift: j['gift'] ?? '',
+    amount: (j['amount'] as num? ?? 0).toInt(),
+    mine: j['mine'] == true,
+  );
+}
+
 class LiveMessage {
   final String id, viewerName, text;
+  // True for the signed-in user's own lines, shown as "You".
+  final bool mine;
   final DateTime createdAt;
 
   const LiveMessage({
     required this.id, required this.viewerName, required this.text,
-    required this.createdAt,
+    this.mine = false, required this.createdAt,
   });
 
   factory LiveMessage.fromJson(Map<String, dynamic> j) => LiveMessage(
     id: j['id'], viewerName: j['viewer_name'], text: j['text'] ?? '',
+    mine: j['mine'] == true,
     createdAt: DateTime.parse(j['created_at']),
   );
 }
@@ -490,6 +524,8 @@ class LiveStream {
   final String? pinnedGarmentId;
   final DateTime startedAt;
   final List<LiveGift> gifts;
+  // The latest five gifts, oldest first.
+  final List<LiveGiftEvent> recentGifts;
 
   const LiveStream({
     required this.id, required this.tailorId, required this.title,
@@ -497,7 +533,7 @@ class LiveStream {
     this.tailorName = '',
     this.giftsEnabled = true, this.viewers = 0, this.peakViewers = 0,
     this.likes = 0, this.durationSeconds = 0, this.earnings = 0,
-    this.pinnedGarmentId, this.gifts = const [],
+    this.pinnedGarmentId, this.gifts = const [], this.recentGifts = const [],
   });
 
   factory LiveStream.fromJson(Map<String, dynamic> j) => LiveStream(
@@ -512,6 +548,9 @@ class LiveStream {
     pinnedGarmentId: j['pinned_garment_id'],
     gifts: ((j['gifts'] ?? []) as List)
         .map((g) => LiveGift.fromJson(Map<String, dynamic>.from(g as Map)))
+        .toList(),
+    recentGifts: ((j['recent_gifts'] ?? []) as List)
+        .map((g) => LiveGiftEvent.fromJson(Map<String, dynamic>.from(g as Map)))
         .toList(),
   );
 
@@ -530,6 +569,7 @@ class LiveStream {
     earnings: earnings ?? this.earnings,
     pinnedGarmentId: pinnedGarmentId ?? this.pinnedGarmentId,
     gifts: gifts ?? this.gifts,
+    recentGifts: recentGifts,
   );
 }
 

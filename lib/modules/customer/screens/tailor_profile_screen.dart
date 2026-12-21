@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
+import '../../../core/widgets/network_picture.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../../support/screens/report_content_sheet.dart';
@@ -23,16 +24,22 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
   // This tailor's own price list and reviews, loaded from the API.
   List<GarmentPricing> _pricing = const [];
   List<ReviewModel> _reviews = const [];
+  // The tailor's design samples (GET /api/tailors/:id/portfolio).
+  List<PortfolioItem> _portfolio = const [];
+  bool _portfolioLoaded = false;
 
   Future<void> _loadDetails() async {
     final results = await Future.wait([
       CustomerService().getTailorGarments(widget.tailor.id),
       CustomerService().getTailorReviews(widget.tailor.id),
+      CustomerService().getTailorPortfolio(widget.tailor.id),
     ]);
     if (!mounted) return;
     setState(() {
       _pricing = results[0] as List<GarmentPricing>;
       _reviews = results[1] as List<ReviewModel>;
+      _portfolio = results[2] as List<PortfolioItem>;
+      _portfolioLoaded = true;
     });
   }
 
@@ -290,30 +297,50 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
       [const Color(0xFF8B5CF6), const Color(0xFFA78BFA)],
       [AppColors.info, const Color(0xFF60A5FA)],
     ];
+    if (_portfolio.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: Text(
+            _portfolioLoaded ? '${widget.tailor.name} has not added design samples yet.' : 'Loading the samples...',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+          ),
+        ),
+      );
+    }
     return GridView.builder(
       padding: const EdgeInsets.all(20),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2, crossAxisSpacing: 12, mainAxisSpacing: 12, childAspectRatio: 1.0,
       ),
-      itemCount: 6,
-      itemBuilder: (context, i) => Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: colors[i % colors.length],
+      itemCount: _portfolio.length,
+      itemBuilder: (context, i) {
+        final item = _portfolio[i];
+        final name = item.title.isEmpty ? 'Design ${i + 1}' : item.title;
+        // Demo samples without a picture show a coloured tile with the name.
+        final placeholder = Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: colors[i % colors.length],
+            ),
           ),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.photo_camera_outlined, color: Colors.white.withValues(alpha: 0.7), size: 32),
-            const SizedBox(height: 8),
-            Text('Design ${i + 1}', style: GoogleFonts.poppins(color: Colors.white.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.w500)),
-          ],
-        ),
-      ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.photo_camera_outlined, color: Colors.white.withValues(alpha: 0.7), size: 32),
+              const SizedBox(height: 8),
+              Text(name, style: GoogleFonts.poppins(color: Colors.white.withValues(alpha: 0.8), fontSize: 12, fontWeight: FontWeight.w500)),
+            ],
+          ),
+        );
+        return GestureDetector(
+          onTap: item.imageUrl.isEmpty ? null : () => showPictureViewer(context, item.imageUrl, title: name),
+          child: NetworkPicture(url: item.imageUrl, radius: 14, placeholder: placeholder),
+        );
+      },
     );
   }
 

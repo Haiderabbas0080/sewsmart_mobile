@@ -3,7 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
+import '../../../core/services/api_client.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/upload_picker.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../../core/utils/validators.dart';
 import '../services/customer_service.dart';
@@ -35,7 +37,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   final _lengthCtrl = TextEditingController();
   final _shoulderCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
-  bool _hasDesignRef = false;
+  // A picture or sketch of the design, sent with the order (optional).
+  UploadFile? _designRef;
+  bool get _hasDesignRef => _designRef != null;
 
   // Step 3 – summary
   final _couponCtrl = TextEditingController();
@@ -125,6 +129,25 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     );
   }
 
+  // Picks the design picture, or removes the one picked.
+  Future<void> _pickDesignRef() async {
+    if (_designRef != null) {
+      setState(() => _designRef = null);
+      return;
+    }
+    try {
+      final file = await UploadPicker.pickPicture();
+      if (file == null || !mounted) return;
+      setState(() => _designRef = file);
+    } on UploadProblem catch (problem) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(problem.message, style: GoogleFonts.poppins()),
+        backgroundColor: AppColors.error,
+      ));
+    }
+  }
+
   Future<void> _proceedToPayment() async {
     final user = AuthService().currentUser;
     if (user == null) return;
@@ -136,7 +159,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
       amount: _total,
       measurements: 'C:${_chestCtrl.text.trim()} W:${_waistCtrl.text.trim()} H:${_hipCtrl.text.trim()} '
           'L:${_lengthCtrl.text.trim()} S:${_shoulderCtrl.text.trim()}',
-      hasDesignRef: _hasDesignRef,
+      designRef: _designRef,
       notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
       couponCode: _couponApplied ? _couponCtrl.text.trim() : null,
     );
@@ -345,7 +368,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
         AppTextField(ctrl: _notesCtrl, hint: 'Fabric notes (optional)', icon: Icons.notes_rounded, maxLines: 3),
         const SizedBox(height: 16),
         GestureDetector(
-          onTap: () => setState(() => _hasDesignRef = !_hasDesignRef),
+          onTap: _pickDesignRef,
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -366,11 +389,28 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Upload Design Reference', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w500, fontSize: 13)),
-                      Text('Image or sketch of your design (optional)', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+                      Text(
+                        _designRef == null
+                            ? 'A JPG, PNG or WebP picture or sketch of your design, up to 5 MB (optional)'
+                            : '${_designRef!.name}. Tap to remove.',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+                      ),
                     ],
                   ),
                 ),
-                if (_hasDesignRef) Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 20),
+                if (_designRef case final picture?)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(
+                      picture.bytes,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 20),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -405,7 +445,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               _summaryRow('Length', '${_lengthCtrl.text}"'),
               _summaryRow('Shoulder', '${_shoulderCtrl.text}"'),
               if (_notesCtrl.text.isNotEmpty) _summaryRow('Notes', _notesCtrl.text),
-              if (_hasDesignRef) _summaryRow('Design Ref', 'Uploaded'),
+              if (_hasDesignRef) _summaryRow('Design Ref', 'Attached'),
               Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Divider(color: AppColors.divider)),
               _summaryRow('Subtotal', 'Rs ${_selectedGarment!.price.toInt()}'),
               if (_couponApplied) _summaryRow('Discount', '- Rs ${_discount.toInt()}', color: AppColors.success),
