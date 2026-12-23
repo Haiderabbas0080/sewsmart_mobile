@@ -43,28 +43,13 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
     });
   }
 
-  // Chats belong to an order, so open the chat of the customer's latest order
-  // with this tailor. Without an order there is nobody to chat with yet.
-  Future<void> _openChat() async {
-    final user = AuthService().currentUser;
-    if (user == null) return;
-    final orders = await CustomerService().getMyOrders(user.id);
-    if (!mounted) return;
-    final withTailor = orders.where((o) => o.tailorId == widget.tailor.id).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    if (withTailor.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Place an order to chat with ${widget.tailor.name}', style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.info,
-        ),
-      );
-      return;
-    }
+  // A direct (pre-order) chat with this tailor, so the customer can discuss a
+  // design before placing an order. Order chats stay in the Chat tab.
+  void _openChat() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => TailorChatScreen(contactName: widget.tailor.name, orderId: withTailor.first.id),
+        builder: (_) => TailorChatScreen(contactName: widget.tailor.name, otherUserId: widget.tailor.id),
       ),
     );
   }

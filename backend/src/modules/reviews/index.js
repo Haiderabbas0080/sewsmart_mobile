@@ -76,6 +76,7 @@ router.post('/reviews', requireRole('customer'), async (req, res) => {
     type: 'order',
     title: 'New review',
     body: `${shortName(usersById.get(req.user.id))} rated order ${order.id} ${rating} out of 5.${comment ? ` "${comment.split('\n')[0]}"` : ''}`,
+    order_id: order.id,
   });
   res.status(201).json(reviewView(review, usersById));
 });

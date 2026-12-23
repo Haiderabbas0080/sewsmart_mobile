@@ -290,6 +290,10 @@ Send any of `name`, `phone` and `city`. Returns the updated user. `400` when `na
 }
 ```
 
+**`POST /api/users/me/avatar`**
+
+A profile picture (JPG, PNG or WebP, up to 5 MB) as multipart form data with the file field `avatar`. Returns the updated user, with `avatar` now a link. `400` when no file is sent or it is not an image. **`DELETE /api/users/me/avatar`** removes it and returns the user with `avatar` null. Both customers and tailors can use these.
+
 **`POST /api/auth/reset-password`**
 
 ```json
@@ -735,11 +739,11 @@ The app says payouts are processed every Monday. The admin sends the money and m
 
 ### 3.13 Chat
 
-Each order has one conversation, between its customer and its tailor, so the order ID identifies it.
+Each order has one conversation, between its customer and its tailor, so the order ID identifies it. A customer can also chat with a tailor **before** placing an order — a "direct" thread, identified by the other user's ID, where messages have `order_id` null.
 
 **`GET /api/conversations`**
 
-One entry per order of the signed-in user, most recent activity first.
+One entry per order of the signed-in user, plus one per direct thread, most recent activity first.
 
 ```json
 [
@@ -755,7 +759,7 @@ One entry per order of the signed-in user, most recent activity first.
 ]
 ```
 
-An order with no messages has an empty `last_message` and a null `last_message_at`, and is sorted by its order date. `other_user_name` is the tailor's business name or the customer's name.
+An order with no messages has an empty `last_message` and a null `last_message_at`, and is sorted by its order date. `other_user_name` is the tailor's business name or the customer's name. A direct-thread entry has `order_id` and `garment_type` both null; the app opens an order chat when `order_id` is set, and a direct chat otherwise.
 
 **`GET /api/orders/:id/messages`**
 
@@ -790,11 +794,15 @@ Returns `201` with the new message. `403` when the user is neither the order's c
 
 To send a picture or a PDF, use multipart form data with the file as `file` and an optional `text`. `type` then becomes `image` or `document`, and `file_url` is the file's link. It is null for text. `type` `image` or `document` without a file gets `400`.
 
-The other side gets a notification: `chat` for a customer and `message` for a tailor (section 2).
+The other side gets a notification: `chat` for a customer and `message` for a tailor (section 2), carrying this `order_id` so the app opens this chat when it is tapped.
 
 **`PUT /api/orders/:id/messages/read`**
 
 No body. Marks every message addressed to the signed-in user as read. Returns `204`.
+
+**Direct (pre-order) chat**
+
+`GET /api/chats/:otherId/messages`, `POST /api/chats/:otherId/messages`, and `PUT /api/chats/:otherId/messages/read` work exactly like the order chat above, but for a direct thread. `:otherId` is the tailor (for a customer) or the customer (for a tailor); the two must be one customer and one tailor, or the call gets `404`. Messages have `order_id` null. The notification carries `chat_with` (the sender's ID) instead of `order_id`, so the app opens the direct chat.
 
 ### 3.14 Notifications
 
@@ -809,11 +817,15 @@ The signed-in user's notifications, newest first. `NotificationService.getNotifi
     "title": "Order Update",
     "body": "Your bridal lehenga is In Progress!",
     "type": "order",
+    "order_id": "ORD-1001",
+    "chat_with": null,
     "is_read": false,
     "created_at": "2026-10-07T04:40:00.000Z"
   }
 ]
 ```
+
+`order_id` is set for notifications about an order (order updates, payments, delivery, an order's chat message); tapping one opens that order (its chat for a chat notification, its tracking otherwise). `chat_with` is set for a direct chat message (the other user's ID); tapping it opens that direct chat. Account notifications (verification, withdrawal) have both null.
 
 **`PUT /api/notifications/:id/read`**
 

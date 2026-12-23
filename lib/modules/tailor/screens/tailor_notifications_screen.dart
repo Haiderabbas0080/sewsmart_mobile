@@ -4,6 +4,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/notification_service.dart';
+import '../services/tailor_service.dart';
+import 'order_detail_screen.dart';
+import 'tailor_chat_screen.dart';
 
 class TailorNotificationsScreen extends StatefulWidget {
   const TailorNotificationsScreen({super.key});
@@ -67,6 +70,39 @@ class _TailorNotificationsScreenState
     return '${diff.inDays}d ago';
   }
 
+  String _contactName(NotificationModel n) {
+    const prefix = 'New message from ';
+    return n.title.startsWith(prefix) ? n.title.substring(prefix.length) : n.title;
+  }
+
+  // Marks the notification read and opens what it is about: a direct chat, an
+  // order's chat, or the order's detail page. Account notices just mark read.
+  Future<void> _open(NotificationModel n, int i) async {
+    if (!n.isRead) {
+      NotificationService().markRead(n.id);
+      setState(() {
+        _notifications[i] = NotificationModel(
+          id: n.id, title: n.title, body: n.body, type: n.type,
+          isRead: true, createdAt: n.createdAt, orderId: n.orderId, chatWith: n.chatWith,
+        );
+      });
+    }
+    final nav = Navigator.of(context);
+    if (n.chatWith != null) {
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), otherUserId: n.chatWith)));
+      return;
+    }
+    final orderId = n.orderId;
+    if (orderId == null) return;
+    if (n.type == 'message') {
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), orderId: orderId)));
+      return;
+    }
+    final order = await TailorService().getOrder(orderId);
+    if (!mounted || order == null) return;
+    nav.push(MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)));
+  }
+
   // PUT /api/notifications/read-all
   void _markAllRead() {
     NotificationService().markAllRead();
@@ -124,19 +160,7 @@ class _TailorNotificationsScreenState
                         color: _notifColor(n.type),
                         icon: _notifIcon(n.type),
                         timeStr: _timeAgo(n.createdAt),
-                        onTap: () {
-                          if (!n.isRead) NotificationService().markRead(n.id);
-                          setState(() {
-                            _notifications[i] = NotificationModel(
-                              id: n.id,
-                              title: n.title,
-                              body: n.body,
-                              type: n.type,
-                              isRead: true,
-                              createdAt: n.createdAt,
-                            );
-                          });
-                        },
+                        onTap: () => _open(n, i),
                       );
                     },
                   ),

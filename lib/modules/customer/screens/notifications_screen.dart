@@ -6,6 +6,8 @@ import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../services/customer_service.dart';
 import '../../../core/services/notification_service.dart';
+import 'order_tracking_screen.dart';
+import '../../tailor/screens/tailor_chat_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -40,6 +42,49 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         type: n.type, isRead: true, createdAt: n.createdAt,
       )).toList();
     });
+  }
+
+  // "New message from Sana's Couture" -> "Sana's Couture", for the chat header.
+  String _contactName(NotificationModel n) {
+    const prefix = 'New message from ';
+    return n.title.startsWith(prefix) ? n.title.substring(prefix.length) : n.title;
+  }
+
+  void _markOneRead(NotificationModel n) {
+    if (n.isRead) return;
+    NotificationService().markRead(n.id);
+    setState(() {
+      _notifications = [
+        for (final x in _notifications)
+          if (x.id == n.id)
+            NotificationModel(
+              id: x.id, title: x.title, body: x.body, type: x.type,
+              isRead: true, createdAt: x.createdAt, orderId: x.orderId, chatWith: x.chatWith,
+            )
+          else
+            x,
+      ];
+    });
+  }
+
+  // Opens what the notification is about: a direct chat, an order's chat, or an
+  // order's tracking page. Account notices (no order, no chat) just mark read.
+  Future<void> _open(NotificationModel n) async {
+    _markOneRead(n);
+    final nav = Navigator.of(context);
+    if (n.chatWith != null) {
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), otherUserId: n.chatWith)));
+      return;
+    }
+    final orderId = n.orderId;
+    if (orderId == null) return;
+    if (n.type == 'chat') {
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), orderId: orderId)));
+      return;
+    }
+    final order = await CustomerService().getOrder(orderId);
+    if (!mounted || order == null) return;
+    nav.push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(order: order)));
   }
 
   IconData _iconForType(String type) {
@@ -134,7 +179,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               itemBuilder: (context, i) {
                                 final n = _notifications[i];
                                 final color = _colorForType(n.type);
-                                return AnimatedContainer(
+                                return GestureDetector(
+                                  onTap: () => _open(n),
+                                  child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 200),
                                   decoration: BoxDecoration(
                                     color: n.isRead ? AppColors.card : AppColors.primary.withValues(alpha: 0.06),
@@ -211,6 +258,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                         ),
                                       ],
                                     ),
+                                  ),
                                   ),
                                 );
                               },

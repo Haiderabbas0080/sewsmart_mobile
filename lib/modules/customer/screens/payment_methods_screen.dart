@@ -244,7 +244,9 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
         ..._methods.asMap().entries.map((entry) {
           final i = entry.key;
           final m = entry.value;
-          return Container(
+          return GestureDetector(
+            onTap: m.isDefault ? null : () => _setDefault(i),
+            child: Container(
             margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -340,6 +342,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                   ],
                 ),
               ],
+            ),
             ),
           );
         }),
@@ -485,7 +488,30 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
   String _selectedType = 'JazzCash';
   final _numberCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
+  // Shown only for a card. The expiry is validated but not stored: the API
+  // keeps a card's last four digits only, and never the CVV (docs/API.md 3.7).
+  final _expiryCtrl = TextEditingController();
   String? _error;
+
+  bool get _isCard => _selectedType == 'Debit / Credit Card';
+
+  // The number field's label and icon change with the payment type.
+  String get _numberHint {
+    switch (_selectedType) {
+      case 'Debit / Credit Card':
+        return 'Card Number';
+      case 'JazzCash':
+      case 'EasyPaisa':
+        return 'Wallet Mobile Number';
+      case 'Bank Transfer':
+        return 'Account Number / IBAN';
+      default:
+        return 'Account Number / Mobile Number';
+    }
+  }
+
+  IconData get _numberIcon => _isCard ? Icons.credit_card_rounded : Icons.tag_rounded;
+  String get _nameHint => _isCard ? 'Cardholder Name' : 'Account Holder Name';
 
   // Returns what to fix before the method can be added, or null.
   String? _check() {
@@ -498,10 +524,20 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
       case 'Bank Transfer':
         if (Validators.digitsOnly(number).length < 8) return 'Enter the full account number or IBAN';
       case 'Debit / Credit Card':
-        if (Validators.digitsOnly(number).length != 16) return 'Enter the 16-digit card number';
+        final digits = Validators.digitsOnly(number).length;
+        if (digits < 13 || digits > 19) return 'Enter the card number (13 to 19 digits)';
+        if (!_validExpiry(_expiryCtrl.text.trim())) return 'Enter the expiry as MM/YY';
     }
-    if (_nameCtrl.text.trim().isEmpty) return 'Enter the account holder name';
+    if (_nameCtrl.text.trim().isEmpty) return _isCard ? 'Enter the cardholder name' : 'Enter the account holder name';
     return null;
+  }
+
+  // MM/YY with a month of 01 to 12.
+  bool _validExpiry(String value) {
+    final match = RegExp(r'^(\d{2})/(\d{2})$').firstMatch(value);
+    if (match == null) return false;
+    final month = int.parse(match.group(1)!);
+    return month >= 1 && month <= 12;
   }
 
   static List<_AcceptedMethod> get _types => [
@@ -522,6 +558,7 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
   void dispose() {
     _numberCtrl.dispose();
     _nameCtrl.dispose();
+    _expiryCtrl.dispose();
     super.dispose();
   }
 
@@ -622,14 +659,23 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
             if (_needsDetail) ...[
               const SizedBox(height: 18),
               AppTextField(
-                hint: 'Account Number / Mobile Number',
-                icon: Icons.tag_rounded,
+                hint: _numberHint,
+                icon: _numberIcon,
                 ctrl: _numberCtrl,
-                keyboard: TextInputType.phone,
+                keyboard: TextInputType.number,
               ),
+              if (_isCard) ...[
+                const SizedBox(height: 10),
+                AppTextField(
+                  hint: 'Expiry (MM/YY)',
+                  icon: Icons.calendar_month_rounded,
+                  ctrl: _expiryCtrl,
+                  keyboard: TextInputType.number,
+                ),
+              ],
               const SizedBox(height: 10),
               AppTextField(
-                hint: 'Account Holder Name',
+                hint: _nameHint,
                 icon: Icons.person_rounded,
                 ctrl: _nameCtrl,
               ),

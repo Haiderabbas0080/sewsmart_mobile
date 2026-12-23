@@ -157,6 +157,30 @@ class AuthService {
     }
   }
 
+  // POST /api/users/me/avatar — a profile picture (multipart).
+  Future<AuthResult> updateAvatar(UploadFile image) async {
+    if (_currentUser == null) return const AuthResult(success: false, error: 'Not signed in');
+    try {
+      final data = await _api.sendForm('POST', '/users/me/avatar', files: {'avatar': image});
+      _currentUser = UserModel.fromJson(ApiClient.asMap(data));
+      return AuthResult(success: true, user: _currentUser);
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
+  }
+
+  // DELETE /api/users/me/avatar — remove the profile picture.
+  Future<AuthResult> removeAvatar() async {
+    if (_currentUser == null) return const AuthResult(success: false, error: 'Not signed in');
+    try {
+      final data = await _api.delete('/users/me/avatar');
+      _currentUser = UserModel.fromJson(ApiClient.asMap(data));
+      return AuthResult(success: true, user: _currentUser);
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
+  }
+
   // ── Logout ─────────────────────────────────────────────────────────────────
   // POST /api/auth/logout, then forget the token on this device.
   Future<void> logout() async {

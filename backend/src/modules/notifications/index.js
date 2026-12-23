@@ -25,6 +25,8 @@ function notificationView(item) {
     title: item.title,
     body: item.body ?? '',
     type: item.type,
+    order_id: item.order_id ?? null,
+    chat_with: item.chat_with ?? null,
     is_read: Boolean(item.is_read),
     created_at: item.created_at,
   };

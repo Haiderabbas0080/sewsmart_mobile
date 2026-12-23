@@ -6,10 +6,14 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../auth/screens/login_screen.dart';
+import '../../../core/services/api_client.dart';
+import '../../../core/services/upload_picker.dart';
+import '../../../core/widgets/network_picture.dart';
 import '../services/customer_service.dart';
 import 'addresses_screen.dart';
 import 'payment_methods_screen.dart';
 import 'saved_designs_screen.dart';
+import 'order_history_screen.dart';
 // ignore_for_file: use_build_context_synchronously
 
 class CustomerProfileScreen extends StatefulWidget {
@@ -22,6 +26,7 @@ class CustomerProfileScreen extends StatefulWidget {
 class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   bool _notifications = true;
   bool _signingOut = false;
+  bool _uploadingAvatar = false;
   int _savedCount = 0;
   int _totalOrders = 0;
   int _reviewCount = 0;
@@ -40,6 +45,68 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   Future<void> _loadSavedCount() async {
     final saved = await CustomerService().getWishlist();
     if (mounted) setState(() => _savedCount = saved.length);
+  }
+
+  void _openOrders() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const OrderHistoryScreen()));
+  }
+
+  void _snack(String text, Color color) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text, style: GoogleFonts.poppins()), backgroundColor: color),
+    );
+  }
+
+  // Pick and upload a profile picture, or remove the current one.
+  Future<void> _changeAvatar(UserModel user) async {
+    if (_uploadingAvatar) return;
+    if (user.avatar != null) {
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: AppColors.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: Icon(Icons.photo_library_rounded, color: AppColors.primaryLight),
+                title: Text('Choose a new photo', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 14)),
+                onTap: () => Navigator.pop(ctx, 'choose'),
+              ),
+              ListTile(
+                leading: Icon(Icons.delete_outline_rounded, color: AppColors.error),
+                title: Text('Remove photo', style: GoogleFonts.poppins(color: AppColors.error, fontSize: 14)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (action == 'remove') {
+        setState(() => _uploadingAvatar = true);
+        final res = await AuthService().removeAvatar();
+        if (!mounted) return;
+        setState(() => _uploadingAvatar = false);
+        if (!res.success) _snack(res.error ?? 'Could not remove the photo', AppColors.error);
+        return;
+      }
+      if (action != 'choose') return;
+    }
+    final UploadFile? picture;
+    try {
+      picture = await UploadPicker.pickPicture();
+    } on UploadProblem catch (problem) {
+      _snack(problem.message, AppColors.error);
+      return;
+    }
+    if (picture == null || !mounted) return;
+    setState(() => _uploadingAvatar = true);
+    final res = await AuthService().updateAvatar(picture);
+    if (!mounted) return;
+    setState(() => _uploadingAvatar = false);
+    if (!res.success) _snack(res.error ?? 'Could not upload the photo', AppColors.error);
   }
 
   void _openSavedDesigns() {
@@ -130,12 +197,25 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                   ),
                   boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.4), blurRadius: 20)],
                 ),
-                child: Center(
-                  child: Text(user.initials, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
+                child: ClipOval(
+                  child: user.avatar != null && user.avatar!.isNotEmpty
+                      ? NetworkPicture(
+                          url: user.avatar,
+                          radius: 45,
+                          placeholder: Center(
+                            child: Text(user.initials,
+                                style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
+                          ),
+                        )
+                      : Center(
+                          child: Text(user.initials,
+                              style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
+                        ),
                 ),
               ),
+              // Tap to add, change or remove the profile picture.
               GestureDetector(
-                onTap: () => _showEditProfileDialog(user),
+                onTap: _uploadingAvatar ? null : () => _changeAvatar(user),
                 child: Container(
                   width: 28,
                   height: 28,
@@ -144,7 +224,12 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                     color: AppColors.surface,
                     border: Border.all(color: AppColors.divider),
                   ),
-                  child: Icon(Icons.edit_outlined, color: AppColors.textSecondary, size: 14),
+                  child: _uploadingAvatar
+                      ? const Padding(
+                          padding: EdgeInsets.all(7),
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(Icons.camera_alt_rounded, color: AppColors.textSecondary, size: 14),
                 ),
               ),
             ],
@@ -186,7 +271,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
       child: Row(
         children: [
-          _StatBox(label: 'Orders', value: '$_totalOrders', icon: Icons.receipt_long_rounded, color: AppColors.primary),
+          _StatBox(label: 'Orders', value: '$_totalOrders', icon: Icons.receipt_long_rounded, color: AppColors.primary, onTap: _openOrders),
           const SizedBox(width: 10),
           _StatBox(label: 'Reviews', value: '$_reviewCount', icon: Icons.star_rounded, color: AppColors.gold),
           const SizedBox(width: 10),

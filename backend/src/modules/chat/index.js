@@ -1,11 +1,16 @@
 'use strict';
 
 // C2 Chat, issue #20 (docs/API.md 3.13). Each order has one conversation,
-// between its customer and its tailor, so the order ID identifies it.
-//   GET  /api/conversations                 one entry per order, latest activity first
+// between its customer and its tailor, so the order ID identifies it. A
+// customer can also chat with a tailor before placing an order (a "direct"
+// thread, order_id null), identified by the other user's ID.
+//   GET  /api/conversations                 one entry per order and per direct thread, latest activity first
 //   GET  /api/orders/:id/messages           oldest first
 //   POST /api/orders/:id/messages           { text, type: 'text' }, or multipart with a file (image or PDF) and text?
 //   PUT  /api/orders/:id/messages/read      marks the messages to the signed-in user as read
+//   GET  /api/chats/:otherId/messages       a direct (pre-order) chat with that user, oldest first
+//   POST /api/chats/:otherId/messages       same body as the order chat
+//   PUT  /api/chats/:otherId/messages/read  marks the direct messages to the signed-in user as read
 
 const { Router } = require('express');
 
@@ -24,6 +29,7 @@ defineIdKind('message', { collection: 'messages', prefix: 'MSG' });
 const router = Router();
 const messages = store.collection('messages');
 const orders = store.collection('orders');
+const users = store.collection('users');
 const signedIn = requireRole('customer', 'tailor');
 const upload = createUpload({ folder: 'chat', allow: 'documents', maxFiles: 1 });
 
@@ -54,6 +60,22 @@ async function chatOrder(req) {
 const otherSide = (order, userId) => (order.customer_id === userId ? order.tailor_id : order.customer_id);
 const byTime = (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id, 'en', { numeric: true });
 
+// The customer<->tailor pair for a direct (pre-order) chat. The signed-in user
+// and :otherId must be one customer and one tailor.
+async function directPair(req) {
+  const me = req.user;
+  const need = me.role === 'customer' ? 'tailor' : 'customer';
+  const other = await users.findById(req.params.otherId);
+  if (!other || other.deleted_at || other.role !== need) throw notFound(`No ${need} with that ID`);
+  const customerId = me.role === 'customer' ? me.id : other.id;
+  const tailorId = me.role === 'tailor' ? me.id : other.id;
+  return { other, customerId, tailorId };
+}
+
+// Messages of a direct thread: no order, and the same customer and tailor.
+const directWhere = (customerId, tailorId) => (message) =>
+  !message.order_id && message.customer_id === customerId && message.tailor_id === tailorId;
+
 // GET /api/conversations
 router.get('/conversations', signedIn, async (req, res) => {
   const ownField = req.user.role === 'customer' ? 'customer_id' : 'tailor_id';
@@ -78,6 +100,31 @@ router.get('/conversations', signedIn, async (req, res) => {
     };
     return { entry, activity: last ? last.created_at : order.created_at };
   });
+
+  // Direct (pre-order) threads: group the order-less messages by the other user.
+  const directByOther = new Map();
+  for (const message of ownMessages.filter((message) => !message.order_id)) {
+    const otherId = message.sender_id === req.user.id ? message.receiver_id : message.sender_id;
+    if (!directByOther.has(otherId)) directByOther.set(otherId, []);
+    directByOther.get(otherId).push(message);
+  }
+  for (const [otherId, thread] of directByOther) {
+    thread.sort(byTime);
+    const last = thread.at(-1);
+    list.push({
+      entry: {
+        order_id: null,
+        garment_type: null,
+        other_user_id: otherId,
+        other_user_name: displayName(usersById.get(otherId)),
+        last_message: last.text || (last.type === 'image' ? 'Photo' : 'Document'),
+        last_message_at: last.created_at,
+        unread_count: thread.filter((message) => message.receiver_id === req.user.id && !message.is_read).length,
+      },
+      activity: last.created_at,
+    });
+  }
+
   list.sort((a, b) => b.activity.localeCompare(a.activity));
   res.json(list.map((item) => item.entry));
 });
@@ -121,6 +168,7 @@ router.post('/orders/:id/messages', signedIn, upload.single('file'), checkFiles,
       type: receiver.role === 'tailor' ? 'message' : 'chat',
       title: `New message from ${displayName(usersById.get(req.user.id))}`,
       body: preview.length > 100 ? `${preview.slice(0, 97)}...` : preview,
+      order_id: order.id,
     });
   }
   res.status(201).json(messageView(message));
@@ -130,6 +178,57 @@ router.post('/orders/:id/messages', signedIn, upload.single('file'), checkFiles,
 router.put('/orders/:id/messages/read', signedIn, async (req, res) => {
   const order = await chatOrder(req);
   for (const message of await messages.find({ order_id: order.id, receiver_id: req.user.id, is_read: false })) {
+    await messages.updateById(message.id, { is_read: true });
+  }
+  res.status(204).end();
+});
+
+// GET /api/chats/:otherId/messages — a direct (pre-order) chat, oldest first.
+router.get('/chats/:otherId/messages', signedIn, async (req, res) => {
+  const { customerId, tailorId } = await directPair(req);
+  res.json((await messages.find(directWhere(customerId, tailorId))).sort(byTime).map(messageView));
+});
+
+// POST /api/chats/:otherId/messages — start or continue a direct chat.
+router.post('/chats/:otherId/messages', signedIn, upload.single('file'), checkFiles, async (req, res) => {
+  const { other, customerId, tailorId } = await directPair(req);
+  const body = validate.body(req);
+  if (!req.file && body.type !== undefined && body.type !== 'text') {
+    throw badRequest('Send the picture or PDF as the file field');
+  }
+  const type = req.file ? (req.file.mimetype === 'application/pdf' ? 'document' : 'image') : 'text';
+  const text = validate.text(body.text, 'text', { required: !req.file, max: 2000 });
+
+  const message = await messages.insert({
+    id: nextId('message'),
+    order_id: null,
+    customer_id: customerId,
+    tailor_id: tailorId,
+    sender_id: req.user.id,
+    receiver_id: other.id,
+    text,
+    type,
+    file_url: req.file ? fileUrl(req, req.file) : null,
+    is_read: false,
+    created_at: nowIso(),
+  });
+
+  const usersById = await loadUsers();
+  const preview = text || (type === 'image' ? 'Sent a photo' : 'Sent a document');
+  await notify(other.id, {
+    type: other.role === 'tailor' ? 'message' : 'chat',
+    title: `New message from ${displayName(usersById.get(req.user.id))}`,
+    body: preview.length > 100 ? `${preview.slice(0, 97)}...` : preview,
+    chat_with: req.user.id,
+  });
+  res.status(201).json(messageView(message));
+});
+
+// PUT /api/chats/:otherId/messages/read
+router.put('/chats/:otherId/messages/read', signedIn, async (req, res) => {
+  const { customerId, tailorId } = await directPair(req);
+  const mine = directWhere(customerId, tailorId);
+  for (const message of await messages.find((message) => mine(message) && message.receiver_id === req.user.id && !message.is_read)) {
     await messages.updateById(message.id, { is_read: true });
   }
   res.status(204).end();

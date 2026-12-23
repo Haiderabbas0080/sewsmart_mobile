@@ -171,17 +171,23 @@ class MessageModel {
 // ── Notification ──────────────────────────────────────────────────────────────
 class NotificationModel {
   final String id, title, body, type;
+  // Where tapping leads: orderId for an order (its chat or tracking), chatWith
+  // for a direct chat (the other user's id). Both null for account notices.
+  final String? orderId, chatWith;
   final bool isRead;
   final DateTime createdAt;
 
   const NotificationModel({
     required this.id, required this.title, required this.body,
     required this.type, required this.isRead, required this.createdAt,
+    this.orderId, this.chatWith,
   });
 
   factory NotificationModel.fromJson(Map<String, dynamic> j) => NotificationModel(
     id: j['id'], title: j['title'], body: j['body'] ?? '',
     type: j['type'] ?? '',
+    orderId: j['order_id'] as String?,
+    chatWith: j['chat_with'] as String?,
     isRead: j['is_read'] ?? false,
     createdAt: DateTime.parse(j['created_at']),
   );
@@ -385,18 +391,23 @@ class WithdrawalModel {
 // ── Chat Conversation ─────────────────────────────────────────────────────────
 // One conversation per order, between its customer and its tailor.
 class ConversationModel {
-  final String orderId, garmentType, otherUserId, otherUserName, lastMessage;
+  // orderId and garmentType are null for a direct (pre-order) chat.
+  final String? orderId, garmentType;
+  final String otherUserId, otherUserName, lastMessage;
   final DateTime? lastMessageAt;
   final int unreadCount;
 
   const ConversationModel({
-    required this.orderId, required this.garmentType, required this.otherUserId,
+    this.orderId, this.garmentType, required this.otherUserId,
     required this.otherUserName, this.lastMessage = '', this.lastMessageAt,
     this.unreadCount = 0,
   });
 
+  // A conversation started before any order, keyed by the other user.
+  bool get isDirect => orderId == null;
+
   factory ConversationModel.fromJson(Map<String, dynamic> j) => ConversationModel(
-    orderId: j['order_id'], garmentType: j['garment_type'],
+    orderId: j['order_id'] as String?, garmentType: j['garment_type'] as String?,
     otherUserId: j['other_user_id'], otherUserName: j['other_user_name'],
     lastMessage: j['last_message'] ?? '',
     lastMessageAt: j['last_message_at'] == null ? null : DateTime.parse(j['last_message_at']),

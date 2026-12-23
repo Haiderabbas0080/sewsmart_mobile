@@ -155,6 +155,7 @@ router.post('/orders', customersOnly, upload.single('designRef'), checkFiles, as
     type: 'new_order',
     title: 'New order',
     body: `${displayName(customer)} ordered a ${order.garment_type} for Rs ${order.amount}. Order ${order.id}.`,
+    order_id: order.id,
   });
   await sendOrder(res, order, 201);
 });
@@ -176,6 +177,7 @@ router.put('/orders/:id/accept', tailorsOnly, async (req, res) => {
     type: 'order',
     title: 'Order accepted',
     body: `${displayName(tailor)} accepted your ${order.garment_type} order ${order.id}.`,
+    order_id: order.id,
   });
   await sendOrder(res, updated);
 });
@@ -202,6 +204,7 @@ router.put('/orders/:id/reject', tailorsOnly, async (req, res) => {
     type: 'order',
     title: 'Order rejected',
     body: `${displayName(tailor)} could not take your ${order.garment_type} order ${order.id}.${reason ? ` ${reason}` : ''}${refundText}`,
+    order_id: order.id,
   });
   await sendOrder(res, updated);
 });
@@ -230,12 +233,14 @@ router.put('/orders/:id/status', signedIn, async (req, res) => {
       type: status === 'delivered' ? 'delivery' : 'order',
       title: status === 'delivered' ? 'Order delivered' : 'Order update',
       body: `Your ${order.garment_type} (order ${order.id}) ${step.text}.`,
+      order_id: order.id,
     });
   } else {
     await notify(order.tailor_id, {
       type: 'order',
       title: 'Order completed',
       body: `${displayName(actor)} confirmed receiving the ${order.garment_type} of order ${order.id}.`,
+      order_id: order.id,
     });
   }
   await sendOrder(res, updated);

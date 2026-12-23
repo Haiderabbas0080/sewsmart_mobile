@@ -73,6 +73,7 @@ async function cancelOrder(req, res) {
     type: 'order',
     title: 'Order cancelled',
     body: `Order ${order.id} was cancelled by SewSmart support.`,
+    order_id: order.id,
   };
   await Promise.all([notify(order.customer_id, message), notify(order.tailor_id, message)]);
 

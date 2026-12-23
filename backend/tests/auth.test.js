@@ -5,7 +5,7 @@
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { request, store, createApp, freshData, tokenFor, bearer } = require('./helpers');
+const { request, store, createApp, freshData, tokenFor, bearer, FILES } = require('./helpers');
 const codes = require('../src/modules/auth/codes');
 
 const app = createApp();
@@ -190,5 +190,19 @@ describe('profile', () => {
     assert.equal(taken.status, 409);
     assert.equal((await request(app).put('/api/users/me').set(asAyesha).send({ phone: '0300-1234567' })).status, 200);
     assert.equal((await request(app).get('/api/users/me').set(bearer(tokenFor('AD001')))).status, 403);
+  });
+
+  it('uploads and removes a profile picture', async () => {
+    const asAyesha = bearer(tokenFor('C001'));
+    const up = await request(app).post('/api/users/me/avatar').set(asAyesha).attach('avatar', FILES.png, 'me.png');
+    assert.equal(up.status, 200);
+    assert.match(up.body.avatar, /\/uploads\/avatars\/.+\.png$/);
+    assert.equal((await request(app).get('/api/users/me').set(asAyesha)).body.avatar, up.body.avatar);
+    const noFile = await request(app).post('/api/users/me/avatar').set(asAyesha);
+    assert.equal(noFile.status, 400);
+    const pdf = await request(app).post('/api/users/me/avatar').set(asAyesha).attach('avatar', FILES.pdf, 'x.pdf');
+    assert.equal(pdf.status, 400, 'a PDF is not an image');
+    const removed = await request(app).delete('/api/users/me/avatar').set(asAyesha);
+    assert.equal(removed.body.avatar, null);
   });
 });

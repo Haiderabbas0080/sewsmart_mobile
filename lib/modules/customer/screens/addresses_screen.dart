@@ -205,7 +205,9 @@ class _AddressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = address;
     final landmark = a.landmark;
-    return Container(
+    return GestureDetector(
+      onTap: a.isDefault ? null : onSetDefault,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
       decoration: BoxDecoration(
@@ -287,6 +289,7 @@ class _AddressCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
       ),
     );
   }

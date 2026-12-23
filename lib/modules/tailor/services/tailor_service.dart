@@ -41,6 +41,12 @@ class TailorService {
         const <OrderModel>[],
       );
 
+  // GET /api/orders/:id — one of the tailor's own orders.
+  Future<OrderModel?> getOrder(String orderId) => _try(
+        () async => OrderModel.fromJson(ApiClient.asMap(await _api.get('/orders/$orderId'))),
+        null,
+      );
+
   // PUT /api/orders/:id/accept
   Future<bool> acceptOrder(String orderId) => _try(() async {
         await _api.put('/orders/$orderId/accept');

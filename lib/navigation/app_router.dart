@@ -130,10 +130,15 @@ class _CustomerChatListScreen extends StatelessWidget {
                             onTap: () => Navigator.push(
                               ctx,
                               MaterialPageRoute(
-                                builder: (_) => TailorChatScreen(
-                                  contactName: o.otherUserName,
-                                  orderId: o.orderId,
-                                ),
+                                builder: (_) => o.isDirect
+                                    ? TailorChatScreen(
+                                        contactName: o.otherUserName,
+                                        otherUserId: o.otherUserId,
+                                      )
+                                    : TailorChatScreen(
+                                        contactName: o.otherUserName,
+                                        orderId: o.orderId,
+                                      ),
                               ),
                             ),
                             child: Row(
@@ -166,7 +171,7 @@ class _CustomerChatListScreen extends StatelessWidget {
                                               color: AppColors.textPrimary,
                                               fontWeight: FontWeight.w600,
                                               fontSize: 13)),
-                                      Text(o.lastMessage.isEmpty ? 'Order: ${o.orderId} · ${o.garmentType}' : o.lastMessage,
+                                      Text(o.lastMessage.isNotEmpty ? o.lastMessage : (o.isDirect ? 'Chat' : 'Order: ${o.orderId} · ${o.garmentType}'),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.poppins(
@@ -303,10 +308,15 @@ class _TailorChatListScreen extends StatelessWidget {
                             onTap: () => Navigator.push(
                               ctx,
                               MaterialPageRoute(
-                                builder: (_) => TailorChatScreen(
-                                  contactName: o.otherUserName,
-                                  orderId: o.orderId,
-                                ),
+                                builder: (_) => o.isDirect
+                                    ? TailorChatScreen(
+                                        contactName: o.otherUserName,
+                                        otherUserId: o.otherUserId,
+                                      )
+                                    : TailorChatScreen(
+                                        contactName: o.otherUserName,
+                                        orderId: o.orderId,
+                                      ),
                               ),
                             ),
                             child: Row(
@@ -339,7 +349,7 @@ class _TailorChatListScreen extends StatelessWidget {
                                               color: AppColors.textPrimary,
                                               fontWeight: FontWeight.w600,
                                               fontSize: 13)),
-                                      Text(o.lastMessage.isEmpty ? 'Order: ${o.orderId} · ${o.garmentType}' : o.lastMessage,
+                                      Text(o.lastMessage.isNotEmpty ? o.lastMessage : (o.isDirect ? 'Chat' : 'Order: ${o.orderId} · ${o.garmentType}'),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: GoogleFonts.poppins(
