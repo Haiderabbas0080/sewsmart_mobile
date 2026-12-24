@@ -14,6 +14,17 @@ class AuthResult {
   const AuthResult({required this.success, this.token, this.user, this.error});
 }
 
+// Where a sign-up code was sent. channel is 'email' (emailed), 'log' (shown in
+// the API window) or 'sms'; destination is the masked email or the phone.
+class OtpSendResult {
+  final bool ok;
+  final String channel;
+  final String destination;
+  const OtpSendResult({required this.ok, required this.channel, required this.destination});
+
+  bool get emailed => channel == 'email';
+}
+
 class AuthService {
   // ── Singleton ──────────────────────────────────────────────────────────────
   static final AuthService _instance = AuthService._();
@@ -83,14 +94,25 @@ class AuthService {
   }
 
   // ── OTP ────────────────────────────────────────────────────────────────────
-  // POST /api/auth/send-otp and POST /api/auth/verify-otp. Until SMS is set up,
-  // the code is printed in the window where the API runs.
-  Future<bool> sendOtp(String phone) async {
+  // POST /api/auth/send-otp and POST /api/auth/verify-otp. With email set up on
+  // the server (Brevo) the code can be emailed; otherwise it is printed in the
+  // window where the API runs.
+  //
+  // channel 'email' asks the server to email the code; 'sms' keeps the old
+  // behaviour. The result says where the code actually went.
+  Future<OtpSendResult> sendOtp(String phone, {String? email, String? name, String channel = 'sms'}) async {
     try {
-      await _api.post('/auth/send-otp', {'phone': phone});
-      return true;
+      final body = <String, dynamic>{'phone': phone, 'channel': channel};
+      if (email != null && email.isNotEmpty) body['email'] = email;
+      if (name != null && name.isNotEmpty) body['name'] = name;
+      final res = ApiClient.asMap(await _api.post('/auth/send-otp', body));
+      return OtpSendResult(
+        ok: true,
+        channel: (res['channel'] as String?) ?? 'log',
+        destination: (res['destination'] as String?) ?? phone,
+      );
     } on ApiException {
-      return false;
+      return OtpSendResult(ok: false, channel: 'log', destination: phone);
     }
   }
 

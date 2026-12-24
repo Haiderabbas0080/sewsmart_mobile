@@ -76,6 +76,13 @@ function userView(user) {
   };
 }
 
+// a***@gmail.com, so the app can say where the code went without showing the
+// whole address.
+function maskEmail(email) {
+  const [user, domain] = email.split('@');
+  return `${user.slice(0, 1)}${'*'.repeat(Math.max(1, user.length - 1))}@${domain}`;
+}
+
 async function phoneTaken(mobile, exceptId) {
   const owner = await users.findOne((user) => user.phone === mobile && !user.deleted_at && user.id !== exceptId);
   return Boolean(owner);
@@ -83,8 +90,20 @@ async function phoneTaken(mobile, exceptId) {
 
 // POST /api/auth/send-otp
 router.post('/auth/send-otp', async (req, res) => {
-  await codes.sendOtp(validate.phone(validate.body(req).phone));
-  res.status(204).end();
+  const body = validate.body(req);
+  const phone = validate.phone(body.phone);
+  // The email and name are optional; they let the code go out by email.
+  const email = body.email ? validate.email(body.email) : null;
+  const name = body.name ? validate.text(body.name, 'name', { max: 80, fallback: '' }) : null;
+  // 'email' sends the code by email (when an email is given and Brevo is set
+  // up), otherwise it is shown in the server window as before.
+  const channel = body.channel === 'email' && email ? 'email' : 'sms';
+  const result = await codes.sendOtp(phone, { email, name, channel });
+  res.json({
+    sent: true,
+    channel: result.channel,
+    destination: result.channel === 'email' ? maskEmail(email) : phone,
+  });
 });
 
 // POST /api/auth/verify-otp

@@ -14,7 +14,7 @@ const PASSWORD = 'user-test-password';
 
 // The codes are random and go to the server log. The tests fix them and keep
 // what was sent.
-const original = { makeOtp: codes.makeOtp, makeResetCode: codes.makeResetCode, deliver: codes.deliver };
+const original = { makeOtp: codes.makeOtp, makeResetCode: codes.makeResetCode, deliver: codes.deliver, emailOtp: codes.emailOtp };
 let delivered;
 
 beforeEach(async () => {
@@ -32,17 +32,39 @@ const customer = {
 };
 
 async function confirmPhone(phone = customer.phone) {
-  assert.equal((await post('/api/auth/send-otp', { phone })).status, 204);
+  assert.equal((await post('/api/auth/send-otp', { phone })).status, 200);
   assert.equal((await post('/api/auth/verify-otp', { phone, otp: '4321' })).status, 204);
 }
 
 describe('sign-up codes', () => {
   it('sends a code and accepts it once', async () => {
-    assert.equal((await post('/api/auth/send-otp', { phone: '+92 301 7654321' })).status, 204);
+    const sent = await post('/api/auth/send-otp', { phone: '+92 301 7654321' });
+    assert.equal(sent.status, 200);
+    // Without Brevo configured the code stays in the server log.
+    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: '0301-7654321' });
     assert.deepEqual(delivered, ['Sign-up code for 0301-7654321: 4321']);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '1111' })).status, 400);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '4321' })).status, 204);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '4321' })).status, 400);
+  });
+
+  it('emails the code and masks the address when asked and email works', async () => {
+    const emailed = [];
+    codes.emailOtp = (email, name, code) => { emailed.push({ email, name, code }); return true; };
+    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', name: 'Hina', channel: 'email' });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(sent.body, { sent: true, channel: 'email', destination: 'h***@example.com' });
+    // The code is logged too, so the demo still works if the email bounces.
+    assert.deepEqual(delivered, ['Sign-up code for 0301-7654321: 4321']);
+    assert.deepEqual(emailed, [{ email: 'hina@example.com', name: 'Hina', code: '4321' }]);
+    // The verify path is unchanged.
+    assert.equal((await post('/api/auth/verify-otp', { phone: customer.phone, otp: '4321' })).status, 204);
+  });
+
+  it('falls back to the log when email is asked for but sending fails', async () => {
+    codes.emailOtp = () => false;
+    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', channel: 'email' });
+    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: '0301-7654321' });
   });
 
   it('refuses the right code after five wrong ones, and an expired code', async () => {

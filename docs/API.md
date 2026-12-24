@@ -87,7 +87,7 @@ Service: `lib/core/services/auth_service.dart`
 | --- | --- | --- |
 | `POST /api/auth/login` | `login` | Sign in with email and password. Returns a token and the user. |
 | `POST /api/auth/register` | `register` | Create a customer or tailor account. |
-| `POST /api/auth/send-otp` | `sendOtp` | Send a 4-digit code to a phone number. |
+| `POST /api/auth/send-otp` | `sendOtp` | Send a 4-digit sign-up code by email or to the server log. |
 | `POST /api/auth/verify-otp` | `verifyOtp` | Check the code. |
 | `POST /api/auth/forgot-password` | `forgotPassword` | Email a password reset link. |
 | `POST /api/auth/logout` | `logout` | End the session. |
@@ -185,11 +185,22 @@ Phone numbers are accepted as `03001234567`, `0300-1234567`, `+92 300 1234567` o
 
 ```json
 {
-  "phone": "0300-1234567"
+  "phone": "0300-1234567",
+  "email": "customer@example.com",
+  "name": "Hina",
+  "channel": "email"
 }
 ```
 
-Sends a 4-digit code to the phone of a customer who is signing up. Returns `204`. The code expires after 10 minutes, and sending again replaces it. Until an SMS service is set up, the server writes the code to its log.
+Sends a 4-digit code to a customer who is signing up. `email`, `name` and `channel` are optional. With `channel: "email"` and an email given, the code is emailed through Brevo when the server is set up for it (`BREVO_API_KEY` in `backend/.env`); otherwise, and for `channel: "sms"`, the code is written to the server log until an SMS service is connected. The code expires after 10 minutes, and sending again replaces it.
+
+Returns `200` with where the code went:
+
+```json
+{ "sent": true, "channel": "email", "destination": "c***@example.com" }
+```
+
+`channel` is `"email"` when it was emailed, else `"log"`. `destination` is the masked email for an emailed code, or the phone number otherwise.
 
 **`POST /api/auth/verify-otp`**
 
