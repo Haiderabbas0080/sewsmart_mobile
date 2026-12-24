@@ -310,7 +310,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
 
   Widget _buildOrderList(List<OrderModel> orders, {bool showActions = false, String emptyText = 'New orders will appear here'}) {
     if (orders.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.receipt_long_outlined,
         title: 'No orders here',
         subtitle: emptyText,
