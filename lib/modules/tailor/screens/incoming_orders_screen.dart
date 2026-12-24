@@ -396,6 +396,8 @@ class _OrderCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   StatusBadge(label: order.statusLabel, color: statusColor),
+                  const SizedBox(height: 4),
+                  PaymentBadge(status: order.paymentStatus),
                   if (order.hasDesignRef) ...[
                     const SizedBox(height: 4),
                     Container(

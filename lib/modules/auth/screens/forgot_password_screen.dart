@@ -34,7 +34,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with Single
     super.dispose();
   }
 
-  Future<void> _sendResetLink() async {
+  Future<void> _sendResetCode() async {
     final email = _emailCtrl.text.trim();
     if (email.isEmpty) {
       setState(() => _errorMsg = 'Please enter your email address');
@@ -51,7 +51,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with Single
     if (result) {
       _successCtrl.forward();
     } else {
-      setState(() => _errorMsg = 'No account found with this email');
+      setState(() => _errorMsg = 'The code could not be sent. Please try again.');
     }
   }
 
@@ -102,11 +102,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with Single
         ),
         const SizedBox(height: 8),
         Text(
-          "No worries! Enter your email and we'll send a reset link.",
+          "No worries! Enter your email and we'll send you a reset code.",
           style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
         ),
         const SizedBox(height: 32),
-        AppTextField(
+        AppTextField(onChanged: (_) { if (_errorMsg != null) setState(() => _errorMsg = null); }, 
           ctrl: _emailCtrl,
           hint: 'Email address',
           icon: Icons.email_outlined,
@@ -132,8 +132,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with Single
         ],
         const SizedBox(height: 28),
         GradientButton(
-          text: 'Send Reset Link',
-          onTap: _sendResetLink,
+          text: 'Send Reset Code',
+          onTap: _sendResetCode,
           loading: _loading,
         ),
         const SizedBox(height: 24),
@@ -182,7 +182,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with Single
         ),
         const SizedBox(height: 12),
         Text(
-          'We sent a password reset link to',
+          'We sent a password reset code to',
           style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
           textAlign: TextAlign.center,
         ),
@@ -202,7 +202,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> with Single
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'The email has a reset code and a link. Both expire in 15 minutes. If you did not receive it, check your spam folder.',
+                  'The code expires in 15 minutes. If you did not receive it, check your spam folder.',
                   style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
                 ),
               ),

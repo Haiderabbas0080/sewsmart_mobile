@@ -33,7 +33,7 @@ const users = store.collection('users');
 const avatarUpload = createUpload({ folder: 'avatars', allow: 'images', maxFiles: 1 });
 
 // The register screen accepts 4 characters (docs/API.md 3.3 and decision 13).
-const MIN_PASSWORD = 4;
+const MIN_PASSWORD = 8;
 // Compared against when the email is unknown, so a wrong email takes as long
 // to answer as a wrong password.
 const DUMMY_HASH = bcrypt.hashSync('no-account-has-this-password', config.bcryptRounds);

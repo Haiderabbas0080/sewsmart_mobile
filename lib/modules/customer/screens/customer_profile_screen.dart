@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/models/app_models.dart';
+import '../../../core/utils/validators.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../../core/services/api_client.dart';
@@ -34,12 +36,28 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _loadNotificationPref();
     _loadSavedCount();
     _loadCounts();
     // The order count changes when an order is placed.
     AppRefresh.orders.addListener(_loadCounts);
     // The saved count changes when a design is saved or removed anywhere.
     AppRefresh.wishlist.addListener(_loadSavedCount);
+  }
+
+  // The Notifications switch is a setting on this device, kept between visits.
+  static const _notifKey = 'pref_notifications_enabled';
+
+  Future<void> _loadNotificationPref() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) setState(() => _notifications = prefs.getBool(_notifKey) ?? true);
+  }
+
+  Future<void> _setNotifications(bool on) async {
+    setState(() => _notifications = on);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_notifKey, on);
+    _snack(on ? 'Notifications turned on' : 'Notifications turned off', AppColors.info);
   }
 
   Future<void> _loadSavedCount() async {
@@ -139,6 +157,20 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
 
 
   Future<void> _signOut() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: Text('Sign Out?', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+        content: Text('You will need to sign in again to use SewSmart.',
+            style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textMuted))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Sign Out', style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600))),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
     setState(() => _signingOut = true);
     await AuthService().logout();
     if (!mounted) return;
@@ -310,58 +342,95 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     );
   }
 
+  // PUT /api/users/me through AuthService.updateProfile. The dialog stays open
+  // with the reason when the API refuses, and closes only after a real save.
   void _showEditProfileDialog(UserModel user) {
     final nameCtrl = TextEditingController(text: user.name);
     final phoneCtrl = TextEditingController(text: user.phone);
+    String? error;
+    bool saving = false;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.card,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text('Edit Profile',
-            style: GoogleFonts.poppins(
-                color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppTextField(hint: 'Full Name', icon: Icons.person_rounded, ctrl: nameCtrl),
-            const SizedBox(height: 10),
-            AppTextField(
-                hint: 'Phone',
-                icon: Icons.phone_rounded,
-                ctrl: phoneCtrl,
-                keyboard: TextInputType.phone),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel',
-                style: GoogleFonts.poppins(color: AppColors.textMuted)),
-          ),
-          GestureDetector(
-            onTap: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Profile updated!', style: GoogleFonts.poppins()),
-                  backgroundColor: AppColors.success,
-                ),
-              );
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                    colors: [AppColors.primary, AppColors.primaryLight]),
-                borderRadius: BorderRadius.circular(10),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          Future<void> save() async {
+            final name = nameCtrl.text.trim();
+            final phone = phoneCtrl.text.trim();
+            if (name.length < 2) {
+              setDialog(() => error = 'Please enter your full name');
+              return;
+            }
+            if (!Validators.isMobile(phone)) {
+              setDialog(() => error = 'Please enter a valid mobile number, e.g. 0300-1234567');
+              return;
+            }
+            setDialog(() { saving = true; error = null; });
+            final result = await AuthService().updateProfile(
+              name: name == user.name ? null : name,
+              phone: phone == user.phone ? null : phone,
+            );
+            if (!ctx.mounted) return;
+            if (!result.success) {
+              setDialog(() { saving = false; error = result.error ?? 'Your profile could not be saved'; });
+              return;
+            }
+            Navigator.pop(ctx);
+            if (!mounted) return;
+            setState(() {});
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Profile updated', style: GoogleFonts.poppins()),
+                backgroundColor: AppColors.success,
               ),
-              child: Text('Save',
-                  style: GoogleFonts.poppins(
-                      color: Colors.white, fontWeight: FontWeight.w600)),
+            );
+          }
+
+          return AlertDialog(
+            backgroundColor: AppColors.card,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: Text('Edit Profile',
+                style: GoogleFonts.poppins(
+                    color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppTextField(hint: 'Full Name', label: 'Full Name', icon: Icons.person_rounded, ctrl: nameCtrl),
+                const SizedBox(height: 10),
+                AppTextField(
+                    hint: 'Phone number',
+                    label: 'Phone number',
+                    icon: Icons.phone_rounded,
+                    ctrl: phoneCtrl,
+                    keyboard: TextInputType.phone),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!, style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12)),
+                ],
+              ],
             ),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: Text('Cancel',
+                    style: GoogleFonts.poppins(color: AppColors.textMuted)),
+              ),
+              GestureDetector(
+                onTap: saving ? null : save,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                        colors: [AppColors.primary, AppColors.primaryLight]),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(saving ? 'Saving...' : 'Save',
+                      style: GoogleFonts.poppins(
+                          color: Colors.white, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -412,7 +481,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
           label: 'Notifications',
           trailing: Switch(
             value: _notifications,
-            onChanged: (v) => setState(() => _notifications = v),
+            onChanged: _setNotifications,
             activeThumbColor: AppColors.primaryLight,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
@@ -450,13 +519,13 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
           icon: Icons.help_center_outlined,
           label: 'Help Center',
           onTap: () => _showInfoDialog('Help Center',
-              'Frequently Asked Questions:\n\n• How to place an order?\n  Tap a tailor → Book → Fill details\n\n• How to track my order?\n  Go to Orders tab → Track Order\n\n• Contact: support@sewsmart.com\n• Call: 0300-SEWSMART (9AM–9PM)'),
+              'Frequently Asked Questions:\n\n• How do I place an order?\n  Open a tailor → Book Now → fill in the details\n\n• How do I track my order?\n  Orders tab → tap the order\n\n• Something wrong with an order?\n  Open the order → Report a problem with this order. Our team replies in the app.'),
         ),
         _SettingsTile(
           icon: Icons.privacy_tip_outlined,
           label: 'Privacy Policy',
           onTap: () => _showInfoDialog('Privacy Policy',
-              'SewSmart collects only the data needed to provide tailoring services. Your personal information is never shared with third parties without consent.\n\nFor the full policy visit: sewsmart.com/privacy'),
+              'SewSmart collects only the data needed to provide tailoring services: your name, contact details, addresses, measurements and orders. Your personal information is never shared with third parties without your consent, and you can ask us to delete your account at any time through Report a problem.'),
         ),
         _SettingsTile(
           icon: Icons.info_outline_rounded,

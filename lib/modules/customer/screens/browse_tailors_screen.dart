@@ -57,6 +57,10 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
     final query = _searchCtrl.text.trim().toLowerCase();
     if (query.length < 3 || query == _lastRecorded) return;
     _recordTimer = Timer(const Duration(milliseconds: 1200), () {
+      // Only searches for a kind of garment are saved: not a tailor's name,
+      // and not a search that found nothing.
+      final isTailorName = _allTailors.any((t) => t.name.toLowerCase().contains(query));
+      if (_filtered.isEmpty || isTailorName) return;
       _lastRecorded = query;
       CustomerService().recordSearch(query);
     });
@@ -96,7 +100,7 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
             children: [
               SewAppBar(
                 title: 'Find a Tailor',
-                subtitle: '${_filtered.length} tailors available',
+                subtitle: '${_filtered.length} ${_filtered.length == 1 ? 'tailor' : 'tailors'} available',
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),

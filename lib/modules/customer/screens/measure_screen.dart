@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/models/app_models.dart';
+import '../../../core/utils/date_format.dart';
 import '../../../core/utils/validators.dart';
+import '../services/customer_service.dart';
 import '../../../core/widgets/shared_widgets.dart';
 
 class MeasureScreen extends StatefulWidget {
@@ -17,20 +20,50 @@ class _MeasureScreenState extends State<MeasureScreen> {
 
   static const _weight = 'Weight (kg)';
 
-  // Body measurements with default values, in centimeters because the screen
-  // opens in cm. Weight is always in kilograms.
+  // Body measurements, filled from the customer's saved set (GET
+  // /api/measurements) and empty until one is saved. Lengths are in the
+  // chosen unit; weight is always in kilograms.
   final Map<String, TextEditingController> _ctrls = {
-    'Height': TextEditingController(text: '165'),
-    _weight: TextEditingController(text: '60'),
-    'Chest': TextEditingController(text: '91'),
-    'Waist': TextEditingController(text: '76'),
-    'Hips': TextEditingController(text: '97'),
-    'Shoulder': TextEditingController(text: '38'),
-    'Arm Length': TextEditingController(text: '61'),
-    'Inseam': TextEditingController(text: '71'),
-    'Neck': TextEditingController(text: '36'),
-    'Wrist': TextEditingController(text: '15'),
+    'Height': TextEditingController(),
+    _weight: TextEditingController(),
+    'Chest': TextEditingController(),
+    'Waist': TextEditingController(),
+    'Hips': TextEditingController(),
+    'Shoulder': TextEditingController(),
+    'Arm Length': TextEditingController(),
+    'Inseam': TextEditingController(),
+    'Neck': TextEditingController(),
+    'Wrist': TextEditingController(),
   };
+
+  DateTime? _savedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  static String _num(double v) {
+    final r = (v * 10).round() / 10;
+    return r == r.roundToDouble() ? r.toInt().toString() : r.toStringAsFixed(1);
+  }
+
+  Future<void> _load() async {
+    final saved = await CustomerService().getMeasurements();
+    if (saved == null || !mounted) return;
+    setState(() {
+      _isCm = saved.unit == 'cm';
+      _savedAt = saved.updatedAt;
+      final values = {
+        'Height': saved.height, _weight: saved.weight, 'Chest': saved.chest,
+        'Waist': saved.waist, 'Hips': saved.hips, 'Shoulder': saved.shoulder,
+        'Arm Length': saved.armLength, 'Inseam': saved.inseam,
+        'Neck': saved.neck, 'Wrist': saved.wrist,
+      };
+      values.forEach((key, value) => _ctrls[key]!.text = _num(value));
+    });
+  }
 
   // Switches the unit and converts every length, so 91 cm becomes 35.8 in.
   void _setUnit(bool toCm) {
@@ -85,19 +118,40 @@ class _MeasureScreenState extends State<MeasureScreen> {
       );
       return;
     }
-    setState(() => _saving = true);
-    await Future.delayed(const Duration(milliseconds: 900));
-    if (mounted) {
-      setState(() => _saving = false);
+    double v(String key) => Validators.positiveNumber(_ctrls[key]!.text)!;
+    // The server accepts 1 to 300 for every value.
+    final outOfRange = _ctrls.keys.where((k) => v(k) < 1 || v(k) > 300).toList();
+    if (outOfRange.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Measurements saved successfully!',
-              style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.success,
-          duration: const Duration(seconds: 2),
+          content: Text('${outOfRange.join(', ')} must be between 1 and 300', style: GoogleFonts.poppins()),
+          backgroundColor: AppColors.error,
         ),
       );
+      return;
     }
+    setState(() => _saving = true);
+    // PUT /api/measurements
+    final ok = await CustomerService().saveMeasurements(MeasurementModel(
+      unit: _isCm ? 'cm' : 'in',
+      height: v('Height'), weight: v(_weight), chest: v('Chest'),
+      waist: v('Waist'), hips: v('Hips'), shoulder: v('Shoulder'),
+      armLength: v('Arm Length'), inseam: v('Inseam'), neck: v('Neck'), wrist: v('Wrist'),
+    ));
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (ok) _savedAt = DateTime.now();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+            ok ? 'Measurements saved' : (CustomerService().lastError ?? 'Measurements could not be saved. Please try again.'),
+            style: GoogleFonts.poppins()),
+        backgroundColor: ok ? AppColors.success : AppColors.error,
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   @override
@@ -133,8 +187,13 @@ class _MeasureScreenState extends State<MeasureScreen> {
                         onTap: _save,
                         colors: [AppColors.secondary, const Color(0xFFEC4899)],
                       ),
-                      const SizedBox(height: 12),
-                      _buildScanButton(),
+                      if (_savedAt != null) ...[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: Text('Last saved ${formatDateTime(_savedAt!)}',
+                              style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+                        ),
+                      ],
                       const SizedBox(height: 40),
                     ],
                   ),
@@ -407,42 +466,6 @@ class _MeasureScreenState extends State<MeasureScreen> {
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  // ── Scan Button ──────────────────────────────────────────────────────────────
-  Widget _buildScanButton() {
-    return GestureDetector(
-      onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('AR body scan coming soon!',
-              style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.info,
-          duration: const Duration(seconds: 2),
-        ),
-      ),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 13),
-        decoration: BoxDecoration(
-          color: AppColors.info.withValues(alpha: 0.07),
-          borderRadius: BorderRadius.circular(12),
-          border:
-              Border.all(color: AppColors.info.withValues(alpha: 0.3)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.camera_enhance_rounded,
-                color: AppColors.info, size: 20),
-            const SizedBox(width: 8),
-            Text('Auto-Scan with Camera (AR)',
-                style: GoogleFonts.poppins(
-                    color: AppColors.info,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13)),
-          ],
-        ),
       ),
     );
   }

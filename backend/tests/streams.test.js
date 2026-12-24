@@ -201,6 +201,17 @@ describe('L1 gifts', () => {
   });
 });
 
+describe('L1 gifts and expired cards', () => {
+  it('refuses a gift charged to an expired default card', async () => {
+    const methods = store.collection('payment_methods');
+    await methods.updateById('PM001', { is_default: false });
+    await methods.insert({ id: 'PM900', customer_id: 'C001', type: 'card', detail: '•••• 1111', account_name: 'Ayesha', expiry: '01/20', is_default: true });
+    const res = await post('/api/streams/LIVE1002/gifts', 'C001', { gift: 'Rose' });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.message, 'Your default card has expired. Choose another default payment method to send gifts');
+  });
+});
+
 describe('L1 live frames', () => {
   const sendFrame = (streamId, id = 'T001', file = FILES.jpg, name = 'frame.jpg') =>
     request(app).post(`/api/streams/${streamId}/frame`).set(as(id)).attach('frame', file, name);
@@ -239,3 +250,19 @@ describe('L1 live frames', () => {
     assert.equal((await sendFrame(body.id)).status, 409);
   });
 });
+
+describe('L1 abandoned live streams', () => {
+  it('ends a live stream that has sent no frame for six hours', async () => {
+    const old = new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString();
+    await store.collection('streams').insert({
+      id: 'LS9001', tailor_id: 'T002', title: 'Left open', category: 'Q&A Session', status: 'live', gifts_enabled: true,
+      viewers: 3, peak_viewers: 3, likes: 0, earnings: 0, pinned_garment_id: null, started_at: old, ended_at: null,
+    });
+    const live = await get('/api/streams?status=live');
+    assert.ok(!live.body.some((item) => item.id === 'LS9001'));
+    const stored = await store.collection('streams').findById('LS9001');
+    assert.equal(stored.status, 'ended');
+    assert.equal(stored.viewers, 0);
+  });
+});
+

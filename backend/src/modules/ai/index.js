@@ -73,8 +73,10 @@ router.get('/searches', customersOnly, async (req, res) => {
 });
 
 // GET /api/searches/trending?limit=10
-// Searches are grouped without regard to capitals. Each group shows the
-// spelling used most, and ties go to the most recent search.
+// Searches are grouped without regard to capitals. count is the number of
+// different customers who searched it, so one customer searching the same
+// thing often does not make it trend. Each group shows the spelling used
+// most, and ties go to the most recent search.
 router.get('/searches/trending', customersOnly, async (req, res) => {
   const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 50, fallback: 10 });
   const since = Date.now() - 7 * DAY_MS;
@@ -83,8 +85,9 @@ router.get('/searches/trending', customersOnly, async (req, res) => {
   const groups = new Map();
   for (const item of recent) {
     const key = item.query.toLowerCase();
-    const group = groups.get(key) || { count: 0, spellings: new Map(), latest: item.created_at };
-    group.count += 1;
+    const group = groups.get(key) || { customers: new Set(), spellings: new Map(), latest: item.created_at };
+    group.customers.add(item.customer_id);
+    group.count = group.customers.size;
     group.spellings.set(item.query, (group.spellings.get(item.query) || 0) + 1);
     groups.set(key, group);
   }

@@ -9,6 +9,7 @@ import '../../../core/utils/app_refresh.dart';
 import '../../support/screens/raise_dispute_screen.dart';
 import '../services/tailor_service.dart';
 import 'tailor_chat_screen.dart';
+import '../../../core/utils/date_format.dart';
 
 class OrderDetailScreen extends StatefulWidget {
   final OrderModel order;
@@ -303,9 +304,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ],
                 ),
               ),
-              StatusBadge(
-                label: order.statusLabel,
-                color: _statusColor(_selectedStatus ?? order.status),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  StatusBadge(
+                    label: order.statusLabel,
+                    color: _statusColor(_selectedStatus ?? order.status),
+                  ),
+                  const SizedBox(height: 4),
+                  PaymentBadge(status: order.paymentStatus),
+                ],
               ),
             ],
           ),
@@ -318,7 +326,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               _InfoItem(label: 'Amount', value: 'Rs ${order.amount.toInt()}'),
               _InfoItem(
                 label: 'Date',
-                value: '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}',
+                value: formatDate(order.createdAt),
               ),
             ],
           ),

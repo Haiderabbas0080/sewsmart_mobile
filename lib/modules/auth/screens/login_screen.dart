@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
@@ -32,32 +33,44 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     _fadeCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
     _fadeAnim = CurvedAnimation(parent: _fadeCtrl, curve: Curves.easeIn);
     _fadeCtrl.forward();
-    _setMockEmail();
+    // The demo account is filled in only in debug builds, never in the APK.
+    if (kDebugMode) _emailCtrl.text = _demoEmail(_selectedRole);
   }
 
-  void _setMockEmail() {
-    _emailCtrl.text = 'ayesha@email.com';
-  }
+  static String _demoEmail(UserRole role) =>
+      role == UserRole.customer ? 'ayesha@email.com' : 'sana@couture.com';
 
+  // Changing the role keeps what the user typed. Only in debug builds is an
+  // untouched demo email swapped for the other role's demo email.
   void _onRoleChanged(UserRole role) {
     setState(() {
+      final current = _emailCtrl.text.trim();
+      if (kDebugMode && (current.isEmpty || current == _demoEmail(_selectedRole))) {
+        _emailCtrl.text = _demoEmail(role);
+      }
       _selectedRole = role;
       _errorMsg = null;
-      switch (role) {
-        case UserRole.customer:
-          _emailCtrl.text = 'ayesha@email.com';
-        case UserRole.tailor:
-          _emailCtrl.text = 'sana@couture.com';
-      }
-      _passCtrl.text = '';
     });
+  }
+
+  void _clearError(String _) {
+    if (_errorMsg != null) setState(() => _errorMsg = null);
   }
 
   Future<void> _login() async {
     final email = _emailCtrl.text.trim();
-    final pass = _passCtrl.text.trim();
-    if (email.isEmpty || pass.isEmpty) {
-      setState(() => _errorMsg = 'Please enter email and password');
+    // Passwords are sent exactly as typed, spaces included.
+    final pass = _passCtrl.text;
+    if (email.isEmpty && pass.isEmpty) {
+      setState(() => _errorMsg = 'Please enter your email and password');
+      return;
+    }
+    if (email.isEmpty) {
+      setState(() => _errorMsg = 'Please enter your email address');
+      return;
+    }
+    if (pass.isEmpty) {
+      setState(() => _errorMsg = 'Please enter your password');
       return;
     }
     if (!Validators.isEmail(email)) {
@@ -90,7 +103,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         MaterialPageRoute(builder: (_) => destination),
       );
     } else {
-      setState(() => _errorMsg = result.error ?? 'Login failed');
+      setState(() => _errorMsg = result.error ?? 'Sign in failed. Please try again.');
     }
   }
 
@@ -176,13 +189,16 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     ],
                   ),
                   const SizedBox(height: 24),
-                  _buildMockHint(),
-                  const SizedBox(height: 16),
+                  if (kDebugMode) ...[
+                    _buildMockHint(),
+                    const SizedBox(height: 16),
+                  ],
                   AppTextField(
                     ctrl: _emailCtrl,
                     hint: 'Email address',
                     icon: Icons.email_outlined,
                     keyboard: TextInputType.emailAddress,
+                    onChanged: _clearError,
                   ),
                   const SizedBox(height: 14),
                   AppTextField(
@@ -190,7 +206,9 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     hint: 'Password',
                     icon: Icons.lock_outline_rounded,
                     obscure: _obscurePass,
+                    onChanged: _clearError,
                     suffix: IconButton(
+                      tooltip: _obscurePass ? 'Show password' : 'Hide password',
                       icon: Icon(
                         _obscurePass ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                         color: AppColors.textMuted,
@@ -205,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     child: GestureDetector(
                       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ForgotPasswordScreen())),
                       child: Text(
-                        'Forgot password?',
+                        'Forgot Password?',
                         style: GoogleFonts.poppins(color: AppColors.primaryLight, fontSize: 12),
                       ),
                     ),
@@ -240,14 +258,14 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                   const SizedBox(height: 28),
                   Center(
                     child: GestureDetector(
-                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const RegisterScreen())),
+                      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => RegisterScreen(initialRole: _selectedRole))),
                       child: RichText(
                         text: TextSpan(
                           style: GoogleFonts.poppins(fontSize: 13),
                           children: [
                             TextSpan(text: "Don't have an account? ", style: TextStyle(color: AppColors.textSecondary)),
                             TextSpan(
-                              text: 'Register',
+                              text: 'Sign Up',
                               style: TextStyle(color: AppColors.primaryLight, fontWeight: FontWeight.w600),
                             ),
                           ],

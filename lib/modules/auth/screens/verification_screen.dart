@@ -7,6 +7,7 @@ import '../../../core/services/api_client.dart';
 import '../../../core/services/upload_picker.dart';
 import '../../../core/services/verification_service.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/utils/date_format.dart';
 
 // Tailors send their CNIC and proof of their business, and the admin verifies
 // them on the Verifications screen. The screen shows the state of the last
@@ -455,7 +456,7 @@ class _UploadTile extends StatelessWidget {
   }
 }
 
-String _date(DateTime date) => '${date.day}/${date.month}/${date.year}';
+String _date(DateTime date) => formatDate(date);
 
 // 3520212345671 as "35202-*******-1".
 String _maskCnic(String cnic) {

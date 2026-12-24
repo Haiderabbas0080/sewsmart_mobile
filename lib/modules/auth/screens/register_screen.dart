@@ -8,14 +8,16 @@ import '../../../core/utils/validators.dart';
 import '../../../navigation/app_router.dart';
 
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  // The role chosen on the sign-in screen, so it carries over.
+  final UserRole initialRole;
+  const RegisterScreen({super.key, this.initialRole = UserRole.customer});
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
-  UserRole _role = UserRole.customer;
+  late UserRole _role = widget.initialRole;
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
@@ -53,12 +55,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
+  void _clearError(String _) {
+    if (_errorMsg != null) setState(() => _errorMsg = null);
+  }
+
   Future<void> _register() async {
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
-    final pass = _passCtrl.text.trim();
-    final confirm = _confirmPassCtrl.text.trim();
+    // Passwords are taken exactly as typed, spaces included.
+    final pass = _passCtrl.text;
+    final confirm = _confirmPassCtrl.text;
 
     if (name.isEmpty || email.isEmpty || phone.isEmpty || pass.isEmpty) {
       setState(() => _errorMsg = 'Please fill in all required fields');
@@ -77,12 +84,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _errorMsg = 'Years of experience must be a whole number, e.g. 5');
       return;
     }
-    if (pass != confirm) {
-      setState(() => _errorMsg = 'Passwords do not match');
+    if (pass.length < 8) {
+      setState(() => _errorMsg = 'Password must be at least 8 characters');
       return;
     }
-    if (pass.length < 4) {
-      setState(() => _errorMsg = 'Password must be at least 4 characters');
+    if (pass != confirm) {
+      setState(() => _errorMsg = 'Passwords do not match');
       return;
     }
 
@@ -97,10 +104,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _step = 2;
           _otpEmailed = res.emailed;
           _otpDest = res.destination;
-          _successMsg = res.emailed ? 'Code sent to ${res.destination}' : 'OTP sent to $phone';
+          _successMsg = res.emailed ? 'Code sent to ${res.destination}' : 'Code sent to $phone';
         });
       } else {
-        setState(() => _errorMsg = 'Failed to send OTP');
+        setState(() => _errorMsg = 'The code could not be sent. Please try again.');
       }
     } else {
       await _completeRegistration();
@@ -133,7 +140,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Future<void> _verifyOtp() async {
     final otp = _otpCtrl.text.trim();
     if (otp.isEmpty) {
-      setState(() => _errorMsg = 'Please enter OTP');
+      setState(() { _errorMsg = 'Please enter the 4-digit code'; _successMsg = null; });
       return;
     }
     setState(() { _loading = true; _errorMsg = null; });
@@ -142,7 +149,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (verified) {
       await _completeRegistration();
     } else {
-      setState(() { _loading = false; _errorMsg = 'The code is wrong or has expired.'; });
+      setState(() { _loading = false; _errorMsg = 'The code is wrong or has expired.'; _successMsg = null; });
     }
   }
 
@@ -156,7 +163,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       name: _nameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
       phone: _phoneCtrl.text.trim(),
-      password: _passCtrl.text.trim(),
+      password: _passCtrl.text,
       role: _role,
       city: _cityCtrl.text.trim().isEmpty ? null : _cityCtrl.text.trim(),
       experienceYears: int.tryParse(_experienceCtrl.text.trim()),
@@ -177,7 +184,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         (route) => false,
       );
     } else {
-      setState(() => _errorMsg = result.error ?? 'Registration failed');
+      setState(() => _errorMsg = result.error ?? 'Sign up failed. Please try again.');
     }
   }
 
@@ -196,6 +203,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 Row(
                   children: [
                     IconButton(
+                      tooltip: 'Back',
                       icon: Icon(Icons.arrow_back_ios_new, color: AppColors.textPrimary, size: 18),
                       onPressed: () {
                         if (_step == 2) {
@@ -207,7 +215,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      _step == 2 ? 'Verify Phone' : 'Create Account',
+                      _step == 2 ? 'Verify Your Account' : 'Sign Up',
                       style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.bold),
                     ),
                   ],
@@ -233,7 +241,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ],
                 const SizedBox(height: 24),
                 GradientButton(
-                  text: _step == 2 ? 'Verify & Register' : (_role == UserRole.customer ? 'Send OTP' : 'Create Account'),
+                  text: _step == 2 ? 'Verify & Sign Up' : (_role == UserRole.customer ? 'Send Code' : 'Sign Up'),
                   onTap: _step == 2 ? _verifyOtp : _register,
                   loading: _loading,
                 ),
@@ -275,37 +283,39 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ],
         ),
         const SizedBox(height: 22),
-        AppTextField(ctrl: _nameCtrl, hint: 'Full Name', icon: Icons.person_outline),
+        AppTextField(onChanged: _clearError, ctrl: _nameCtrl, hint: 'Full Name', icon: Icons.person_outline),
         const SizedBox(height: 14),
-        AppTextField(ctrl: _emailCtrl, hint: 'Email address', icon: Icons.email_outlined, keyboard: TextInputType.emailAddress),
+        AppTextField(onChanged: _clearError, ctrl: _emailCtrl, hint: 'Email address', icon: Icons.email_outlined, keyboard: TextInputType.emailAddress),
         const SizedBox(height: 14),
-        AppTextField(ctrl: _phoneCtrl, hint: 'Phone number (e.g. 03001234567)', icon: Icons.phone_outlined, keyboard: TextInputType.phone),
+        AppTextField(onChanged: _clearError, ctrl: _phoneCtrl, hint: 'Phone number (e.g. 03001234567)', icon: Icons.phone_outlined, keyboard: TextInputType.phone),
         const SizedBox(height: 14),
-        AppTextField(ctrl: _cityCtrl, hint: 'City (optional)', icon: Icons.location_city_outlined),
+        AppTextField(onChanged: _clearError, ctrl: _cityCtrl, hint: 'City (optional)', icon: Icons.location_city_outlined),
         if (_role == UserRole.tailor) ...[
           const SizedBox(height: 14),
-          AppTextField(ctrl: _experienceCtrl, hint: 'Years of experience (e.g. 5)', icon: Icons.workspace_premium_outlined, keyboard: TextInputType.number),
+          AppTextField(onChanged: _clearError, ctrl: _experienceCtrl, hint: 'Years of experience (e.g. 5)', icon: Icons.workspace_premium_outlined, keyboard: TextInputType.number),
           const SizedBox(height: 14),
-          AppTextField(ctrl: _specialtiesCtrl, hint: 'Specialties (e.g. Bridal, Formal)', icon: Icons.star_outline_rounded),
+          AppTextField(onChanged: _clearError, ctrl: _specialtiesCtrl, hint: 'Specialties (e.g. Bridal, Formal)', icon: Icons.star_outline_rounded),
         ],
         const SizedBox(height: 14),
-        AppTextField(
+        AppTextField(onChanged: _clearError, 
           ctrl: _passCtrl,
-          hint: 'Password',
+          hint: 'Password (at least 8 characters)',
           icon: Icons.lock_outline_rounded,
           obscure: _obscurePass,
           suffix: IconButton(
+            tooltip: _obscurePass ? 'Show password' : 'Hide password',
             icon: Icon(_obscurePass ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.textMuted, size: 18),
             onPressed: () => setState(() => _obscurePass = !_obscurePass),
           ),
         ),
         const SizedBox(height: 14),
-        AppTextField(
+        AppTextField(onChanged: _clearError, 
           ctrl: _confirmPassCtrl,
           hint: 'Confirm Password',
           icon: Icons.lock_outline_rounded,
           obscure: _obscureConfirm,
           suffix: IconButton(
+            tooltip: _obscureConfirm ? 'Show password' : 'Hide password',
             icon: Icon(_obscureConfirm ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.textMuted, size: 18),
             onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
           ),
@@ -348,7 +358,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ],
         ),
         const SizedBox(height: 20),
-        AppTextField(
+        AppTextField(onChanged: _clearError, 
           ctrl: _otpCtrl,
           hint: 'Enter 4-digit code',
           icon: Icons.pin_outlined,

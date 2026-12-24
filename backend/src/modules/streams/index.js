@@ -29,6 +29,7 @@ const { nowIso } = require('../../common/time');
 const { displayName, shortName, loadUsers } = require('../../common/people');
 const { requireRole } = require('../../middleware/auth');
 const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
+const { isExpired } = require('../payments/expiry');
 
 defineIdKind('stream', { collection: 'streams', prefix: 'LIVE', digits: 4, start: 1001 });
 defineIdKind('streamMessage', { collection: 'stream_messages', prefix: 'LM' });
@@ -53,6 +54,9 @@ const GIFTS = { Star: 10, Rose: 50, Diamond: 100, Crown: 500 };
 const CHAT_LINES = 40;
 // The gifts named in recent_gifts, so the host and the viewers see who sent what.
 const RECENT_GIFTS = 5;
+// A live stream with no camera frame for this long is treated as abandoned
+// (the app closed without ending it) and ended when it is next read.
+const STALE_MS = 6 * 60 * 60 * 1000;
 
 // userId is the caller, so each recent gift says whether it is their own
 // (mine), and the app does not show their own gift twice.
@@ -101,10 +105,25 @@ async function sendStream(req, res, stream, status = 200) {
   res.status(status).json(await streamView(stream, await loadUsers(), req.user.id));
 }
 
+// Ends a stream the way PUT /end does: viewers leave, the last frame goes.
+async function endStream(stream) {
+  await viewers.deleteMany({ stream_id: stream.id });
+  if (stream.frame_path) await fsp.rm(stream.frame_path, { force: true }).catch(() => {});
+  return streams.updateById(stream.id, {
+    status: 'ended', viewers: 0, ended_at: nowIso(), frame_path: null, frame_url: null, frame_at: null,
+  });
+}
+
+async function endIfStale(stream) {
+  if (stream.status !== 'live') return stream;
+  const lastActive = Date.parse(stream.frame_at ?? stream.started_at);
+  return Date.now() - lastActive > STALE_MS ? endStream(stream) : stream;
+}
+
 async function findStream(id) {
   const stream = await streams.findById(id);
   if (!stream) throw notFound('Live stream not found');
-  return stream;
+  return endIfStale(stream);
 }
 
 async function ownLiveStream(req) {
@@ -131,7 +150,8 @@ router.post('/streams', tailorsOnly, async (req, res) => {
   const title = validate.text(body.title, 'title', { min: 3, max: 80 });
   const category = validate.oneOf(body.category, 'category', CATEGORIES);
   const giftsEnabled = body.gifts_enabled === undefined ? true : validate.boolean(body.gifts_enabled, 'gifts_enabled');
-  if (await streams.findOne({ tailor_id: req.user.id, status: 'live' })) {
+  const current = await streams.findOne({ tailor_id: req.user.id, status: 'live' });
+  if (current && (await endIfStale(current)).status === 'live') {
     throw conflict('End your current live stream first');
   }
   const stream = await streams.insert({
@@ -155,6 +175,7 @@ router.post('/streams', tailorsOnly, async (req, res) => {
 // GET /api/streams?status=live
 router.get('/streams', signedIn, async (req, res) => {
   const status = validate.oneOf(req.query.status, 'status', ['live', 'ended'], { required: false, fallback: 'live' });
+  await Promise.all((await streams.find({ status: 'live' })).map(endIfStale));
   const list = (await streams.find({ status })).sort((a, b) => b.viewers - a.viewers || b.started_at.localeCompare(a.started_at));
   const usersById = await loadUsers();
   res.json(await Promise.all(list.map((stream) => streamView(stream, usersById, req.user.id))));
@@ -213,11 +234,7 @@ router.put('/streams/:id/pin', tailorsOnly, async (req, res) => {
 // deleted so nothing of the video is kept after the stream.
 router.put('/streams/:id/end', tailorsOnly, async (req, res) => {
   const stream = await ownLiveStream(req);
-  await viewers.deleteMany({ stream_id: stream.id });
-  if (stream.frame_path) await fsp.rm(stream.frame_path, { force: true }).catch(() => {});
-  await sendStream(req, res, await streams.updateById(stream.id, {
-    status: 'ended', viewers: 0, ended_at: nowIso(), frame_path: null, frame_url: null, frame_at: null,
-  }));
+  await sendStream(req, res, await endStream(stream));
 });
 
 // GET /api/streams/:id/messages
@@ -287,6 +304,9 @@ router.post('/streams/:id/gifts', customersOnly, async (req, res) => {
     (item) => item.customer_id === req.user.id && item.is_default && item.type !== 'cashOnDelivery',
   );
   if (!method) throw conflict('Choose a default payment method other than cash on delivery to send gifts');
+  if (method.type === 'card' && isExpired(method.expiry)) {
+    throw conflict('Your default card has expired. Choose another default payment method to send gifts');
+  }
 
   await gifts.insert({
     id: nextId('streamGift'),

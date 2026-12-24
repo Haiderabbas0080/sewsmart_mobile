@@ -58,6 +58,25 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   void initState() {
     super.initState();
     _loadGarments();
+    _prefillMeasurements();
+  }
+
+  // The measurements saved in Smart Measure fill the boxes the customer has
+  // not typed in, in inches. Length is not part of the saved set.
+  Future<void> _prefillMeasurements() async {
+    final saved = await CustomerService().getMeasurements();
+    if (saved == null || !mounted) return;
+    String inches(double value) {
+      final v = saved.unit == 'cm' ? value / 2.54 : value;
+      final r = (v * 10).round() / 10;
+      return r == r.roundToDouble() ? r.toInt().toString() : r.toStringAsFixed(1);
+    }
+    setState(() {
+      if (_chestCtrl.text.isEmpty) _chestCtrl.text = inches(saved.chest);
+      if (_waistCtrl.text.isEmpty) _waistCtrl.text = inches(saved.waist);
+      if (_hipCtrl.text.isEmpty) _hipCtrl.text = inches(saved.hips);
+      if (_shoulderCtrl.text.isEmpty) _shoulderCtrl.text = inches(saved.shoulder);
+    });
   }
 
   Future<void> _loadGarments() async {
@@ -103,6 +122,15 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
         setState(() => _errorMsg = 'Enter each measurement as a number of inches, e.g. 36');
         return;
       }
+      // Body measurements in inches fall between 5 and 100.
+      const names = ['Chest', 'Waist', 'Hip', 'Length', 'Shoulder'];
+      for (var i = 0; i < fields.length; i++) {
+        final value = Validators.positiveNumber(fields[i].text)!;
+        if (value < 5 || value > 100) {
+          setState(() => _errorMsg = '${names[i]} must be between 5 and 100 inches');
+          return;
+        }
+      }
       setState(() => _currentStep = 3);
     }
   }
@@ -112,7 +140,13 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
   Future<void> _applyCoupon() async {
     final code = _couponCtrl.text.trim();
     final garment = _selectedGarment;
-    if (code.isEmpty || garment == null) return;
+    if (code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Enter a coupon code', style: GoogleFonts.poppins(fontSize: 12)), backgroundColor: AppColors.warning),
+      );
+      return;
+    }
+    if (garment == null) return;
     final result = await CustomerService().validateCoupon(
       code: code, amount: garment.price, tailorId: widget.tailor.id,
     );
@@ -243,7 +277,8 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
               children: [
                 GestureDetector(
                   onTap: isDone ? () => setState(() => _currentStep = step) : null,
-                  child: Container(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
                     width: 30,
                     height: 30,
                     decoration: BoxDecoration(
@@ -260,8 +295,15 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
                           : Text('$step', style: GoogleFonts.poppins(color: isActive ? Colors.white : AppColors.textMuted, fontWeight: FontWeight.w600, fontSize: 12)),
                     ),
                   ),
+                  const SizedBox(height: 4),
+                  Text(const ['Garment', 'Measurements', 'Review'][i],
+                      style: GoogleFonts.poppins(
+                          color: isActive || isDone ? AppColors.primaryLight : AppColors.textMuted,
+                          fontSize: 10,
+                          fontWeight: isActive ? FontWeight.w600 : FontWeight.normal)),
+                  ]),
                 ),
-                if (i < 2) Expanded(child: Container(height: 2, color: isDone ? AppColors.primary : AppColors.divider)),
+                if (i < 2) Expanded(child: Padding(padding: const EdgeInsets.only(bottom: 16), child: Container(height: 2, color: isDone ? AppColors.primary : AppColors.divider))),
               ],
             ),
           );

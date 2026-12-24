@@ -81,6 +81,16 @@ describe('I2 searches', () => {
     assert.ok(!(await get('/api/searches/trending?limit=50')).body.some((item) => item.query === 'Old search'));
   });
 
+  it('counts each customer once in the trending list', async () => {
+    const at = (hours) => new Date(Date.now() - hours * 3600000).toISOString();
+    for (const [id, hours] of [['S9101', 1], ['S9102', 2], ['S9103', 3]]) {
+      await store.collection('searches').insert({ id, customer_id: 'C004', query: 'Sana Couture', category: 'General', created_at: at(hours) });
+    }
+    const res = await get('/api/searches/trending?limit=50');
+    assert.deepEqual(res.body.find((item) => item.query === 'Sana Couture'), { query: 'Sana Couture', count: 1 });
+    assert.deepEqual(res.body[0], { query: 'Bridal Lehenga', count: 3 });
+  });
+
   it('is for customers', async () => {
     assert.equal((await post('/api/searches', { query: 'lehenga' }, 'T001')).status, 403);
   });

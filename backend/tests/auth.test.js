@@ -127,7 +127,7 @@ describe('register', () => {
     assert.equal((await post('/api/auth/register', { ...customer, role: 'rider' })).status, 400);
     assert.equal((await post('/api/auth/register', { ...customer, email: 'not-an-email' })).status, 400);
     const short = await post('/api/auth/register', { ...customer, password: 'abc' });
-    assert.equal(short.body.message, 'password must be at least 4 characters');
+    assert.equal(short.body.message, 'password must be at least 8 characters');
     const taken = await post('/api/auth/register', { ...customer, email: 'AYESHA@email.com' });
     assert.equal(taken.status, 409);
     const phoneTaken = await post('/api/auth/register', { ...customer, role: 'tailor', email: 'new@example.com', phone: '0300-1234567' });

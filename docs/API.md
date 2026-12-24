@@ -102,6 +102,7 @@ Service: `lib/modules/customer/services/customer_service.dart`
 | `GET /api/tailors/:id` | `getTailorById` | One tailor's public profile. |
 | `GET /api/orders?customerId=` | `getMyOrders` | The customer's orders. |
 | `POST /api/orders` | `placeOrder` | Place an order. |
+| `PUT /api/orders/:id/cancel` | `cancelOrder` | Cancel a pending order. |
 | `GET /api/delivery-slots` | `getDeliverySlots` | The time slots to choose from. |
 | `PUT /api/orders/:id/delivery-schedule` | `setDeliverySchedule` | Choose pickup and delivery dates and time slots. |
 | `POST /api/payments` | `makePayment` | Pay for an order. |
@@ -146,6 +147,7 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `PUT /api/measurements` | `CustomerService.saveMeasurements` | Measure |
 | `GET /api/payment-methods` | `CustomerService.getPaymentMethods` | Payment methods |
 | `POST /api/payment-methods` | `CustomerService.addPaymentMethod` | Payment methods |
+| `PUT /api/payment-methods/:id` | `CustomerService.updatePaymentMethod` | Payment methods |
 | `PUT /api/payment-methods/:id/default` | `CustomerService.setDefaultPaymentMethod` | Payment methods |
 | `DELETE /api/payment-methods/:id` | `CustomerService.removePaymentMethod` | Payment methods |
 | `GET /api/wishlist` | `CustomerService.getWishlist` | Customer profile, saved designs, AI recommendations |
@@ -316,7 +318,7 @@ A profile picture (JPG, PNG or WebP, up to 5 MB) as multipart form data with the
 }
 ```
 
-Returns `204`. `400` when the token is wrong or older than 15 minutes, or the password is shorter than 4 characters, which is the rule the register screen applies. The app does not open links yet, so the email must also show the token as a code. The customer types it on the Reset Password screen, which opens from Enter Reset Code after the email is sent. When the app can open links, the link passes the token to the same screen and the code box is hidden.
+Returns `204`. `400` when the token is wrong or older than 15 minutes, or the password is shorter than 8 characters, which is the rule the register screen applies. The app does not open links yet, so the email must also show the token as a code. The customer types it on the Reset Password screen, which opens from Enter Reset Code after the email is sent. When the app can open links, the link passes the token to the same screen and the code box is hidden.
 
 ### 3.4 Tailor profile, portfolio and price list
 
@@ -532,12 +534,13 @@ These measurements are separate from an order. The place order screen still send
     "type": "jazzCash",
     "detail": "0301-2345678",
     "account_name": "Ayesha Khan",
+    "expiry": null,
     "is_default": true
   }
 ]
 ```
 
-`detail` is the text the list shows: the wallet or bank account number, `•••• 1234` for a card, and an empty string for cash on delivery. For customers only.
+`expiry` is a card's expiry as `MM/YY`, or null. `detail` is the text the list shows: the wallet or bank account number, `•••• 1234` for a card, and an empty string for cash on delivery. For customers only.
 
 **`POST /api/payment-methods`**
 
@@ -549,7 +552,19 @@ These measurements are separate from an order. The place order screen still send
 }
 ```
 
-Returns `201` with the new item. The first method a customer saves becomes the default. `account_number` is the mobile number for `jazzCash` and `easyPaisa`, 8 to 24 digits for `bank` and 13 to 19 digits for `card`. Cash on delivery needs neither field. `409` when the same method is already saved. Never store a full card number. Keep the last four digits only.
+Returns `201` with the new item. The first method a customer saves becomes the default. `account_number` is the mobile number for `jazzCash` and `easyPaisa`, 8 to 24 digits for `bank` and 13 to 19 digits for `card`. A card may send `expiry` as `MM/YY`: `400` for another shape or a month outside 1 to 12, and `400` "This card has expired" for a past month (a card works until the end of its expiry month). Cash on delivery needs neither field. `409` when the same method is already saved. Never store a full card number or the CVV. Keep the last four digits only.
+
+**`PUT /api/payment-methods/:id`**
+
+```json
+{
+  "account_number": "4111111111111111",
+  "account_name": "Ayesha Khan",
+  "expiry": "08/29"
+}
+```
+
+Changes a saved method. Every field is optional and checked as in POST. Returns the updated item. `400` "Send the details to change" for an empty body. `409` for cash on delivery, which has nothing to change, and when the change would repeat another saved method.
 
 **`PUT /api/payment-methods/:id/default`**
 
@@ -609,7 +624,7 @@ The signed-in customer's own searches, newest first, as an array of the object a
 
 **`GET /api/searches/trending?limit=10`**
 
-The most frequent searches of all customers in the last seven days, highest count first. Searches are counted together without regard to capitals, and each shows the spelling used most. `limit` is 1 to 50 and defaults to 10.
+The searches made by the most customers in the last seven days, highest count first. `count` is the number of different customers, so one customer searching the same words again does not raise it. Searches are counted together without regard to capitals, and each shows the spelling used most. The app saves a search only when it found tailors and is not a tailor's name. `limit` is 1 to 50 and defaults to 10.
 
 ```json
 [
@@ -943,6 +958,8 @@ Pins an item from the tailor's price list so viewers can order it. `null` unpins
 
 No body. Returns the stream with `status` `ended`, `ended_at`, the final numbers, and one `gifts` entry per gift type received. The viewers leave with it. `409` when it has already ended. Pin and end are for the stream's own tailor, and another tailor gets `403`.
 
+A live stream that has sent no camera frame for six hours (from its start when it never sent one) is ended the same way the next time it is read, so a stream left open when the app closed does not stay in the live list.
+
 ```json
 {
   "id": "LIVE1001",
@@ -1217,11 +1234,12 @@ The order endpoints of 3.1, and `GET /api/orders/:id`. An order moves through th
 
 `pending` → `accepted` → `inProgress` → `qualityCheck` → `readyForDelivery` → `delivered` → `completed`
 
-The tailor can also reject a `pending` order, and the admin can cancel an open one (4.6). Who makes each step:
+The tailor can also reject a `pending` order, the customer can cancel their own `pending` order, and the admin can cancel an open one (4.6). Who makes each step:
 
 | Step | Who | Endpoint |
 | --- | --- | --- |
 | `pending` to `accepted` or `rejected` | Tailor | `PUT /api/orders/:id/accept`, `PUT /api/orders/:id/reject` |
+| `pending` to `cancelled` | Customer | `PUT /api/orders/:id/cancel` |
 | To `inProgress` or `qualityCheck` | Tailor | `PUT /api/orders/:id/status`. A step forward may skip `inProgress`. |
 | To `readyForDelivery` | Tailor | `POST /api/orders/:id/delivery-request` (3.26) |
 | `readyForDelivery` to `delivered` | Tailor | `PUT /api/orders/:id/status` |
@@ -1238,6 +1256,7 @@ The order object:
   "tailor_name": "Sana's Couture",
   "garment_type": "Shalwar Kameez",
   "status": "pending",
+  "payment_status": "unpaid",
   "amount": 1530,
   "subtotal": 1800,
   "discount": 270,
@@ -1252,7 +1271,7 @@ The order object:
 }
 ```
 
-`amount` is what the customer pays: `subtotal`, the tailor's price for the garment, less the `discount` of `coupon_code`. `design_ref_url` is the design picture, or null. `delivery_schedule` is null until the tailor sends a delivery request (3.26). `tailor_name` is the business name. `OrderModel.fromJson` reads the fields it knows and ignores the rest.
+`payment_status` is `unpaid` until the order is paid (3.4), then `paid`, and `refunded` when a paid order is rejected or cancelled. `amount` is what the customer pays: `subtotal`, the tailor's price for the garment, less the `discount` of `coupon_code`. `design_ref_url` is the design picture, or null. `delivery_schedule` is null until the tailor sends a delivery request (3.26). `tailor_name` is the business name. `OrderModel.fromJson` reads the fields it knows and ignores the rest.
 
 **`GET /api/orders?customerId=&tailorId=&status=`**
 
@@ -1275,7 +1294,7 @@ One order, for its customer and its tailor. Anyone else gets `404`. Added on 19 
 }
 ```
 
-For customers. Returns `201` with the order as `pending`, and the tailor gets a `new_order` notification. `garment_type` must be in the tailor's own price list, without regard to capitals, and the price comes from that list (decision 9). `notes`, `has_design_ref` and `coupon_code` are optional. The coupon is checked again as in 3.5, and a code that does not apply gets `400` with its message. An `amount` sent by the app is ignored. `400` for a garment the tailor does not make. `404` when the tailor is suspended, deleted or not a tailor.
+For customers. Returns `201` with the order as `pending` and `unpaid`. The tailor gets a `new_order` notification, and the customer an `order` notification "Order placed" that asks them to pay. `garment_type` must be in the tailor's own price list, without regard to capitals, and the price comes from that list (decision 9). `notes`, `has_design_ref` and `coupon_code` are optional. The coupon is checked again as in 3.5, and a code that does not apply gets `400` with its message. An `amount` sent by the app is ignored. `400` for a garment the tailor does not make. `404` when the tailor is suspended, deleted or not a tailor.
 
 To send a design picture, use multipart form data with the same fields and the picture as `designRef`, a JPG, PNG or WebP image. `has_design_ref` is then true.
 
@@ -1291,7 +1310,11 @@ No body. For the order's tailor. Returns the order as `accepted`, and the custom
 }
 ```
 
-For the order's tailor. `reason` is optional and is shown to the customer. Returns the order as `rejected`. A completed payment for the order is refunded in full (decision 19). `409` when the order is not `pending`.
+For the order's tailor. `reason` is optional and is shown to the customer. Returns the order as `rejected`. A completed payment for the order is refunded in full (decision 19), and `payment_status` becomes `refunded`. `409` when the order is not `pending`.
+
+**`PUT /api/orders/:id/cancel`**
+
+No body. For the order's customer, while the tailor has not accepted it. Returns the order as `cancelled` with `cancelled_at`. A completed payment is refunded in full and `payment_status` becomes `refunded`. The tailor gets an `order` notification "Order cancelled". `409` when the order is no longer `pending`.
 
 **`PUT /api/orders/:id/status`**
 
@@ -2182,7 +2205,7 @@ Each item states what this draft assumes. Change the draft if the team decides o
 10. **Recommended designs.** The recommendations come from a catalogue of designs with a name, a category and a price range. This draft seeds the catalogue with the 24 designs of the mobile mock. Building it from the tailors' portfolio samples instead is still open.
 11. **Try-on result.** The screen shows a 3D viewer with rotate buttons. This draft returns one image, in one request that waits for the result.
 12. **Live video.** The stream endpoints carry the title, the numbers and the chat. The video needs a streaming service, and the response to `POST /api/streams` will have to carry that service's channel and token once one is chosen.
-13. **Password length.** The register screen accepts 4 characters, and this draft asks for 8 on the admin password. One rule for both would be simpler.
+13. **Password length.** Settled: every password, customer, tailor and admin, needs at least 8 characters.
 14. **One review per order.** A customer reviews each delivered or completed order once, and cannot edit it afterwards.
 15. **Delivery address.** The tailor delivers the order. The customer picks one of their addresses when choosing the delivery time (3.26), and the default address is used when they pick none.
 16. **Rider assignment.** Dropped on 19 December 2026 with the rider role.

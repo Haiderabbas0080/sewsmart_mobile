@@ -51,6 +51,10 @@ class OrderModel {
   // From the order's delivery_schedule (docs/API.md 3.26): pending_reply,
   // confirmed or rescheduled, and the time slot the customer chose.
   final String? scheduleStatus, deliverySlot;
+  // unpaid, paid or refunded (docs/API.md 3.5).
+  final String paymentStatus;
+  final double subtotal, discount;
+  final String? couponCode;
 
   const OrderModel({
     required this.id, required this.customerId, required this.tailorId,
@@ -59,7 +63,13 @@ class OrderModel {
     required this.measurements, required this.createdAt,
     this.hasDesignRef = false, this.designRefUrl, this.scheduledPickup, this.scheduledDelivery,
     this.notes, this.scheduleStatus, this.deliverySlot,
-  });
+    this.paymentStatus = 'paid', double? subtotal, this.discount = 0, this.couponCode,
+  }) : subtotal = subtotal ?? amount;
+
+  bool get isPaid => paymentStatus == 'paid';
+  bool get isUnpaid => paymentStatus == 'unpaid';
+  // A customer can still cancel while the tailor has not accepted.
+  bool get canCancel => status == OrderStatus.pending;
 
   factory OrderModel.fromJson(Map<String, dynamic> j) {
     final schedule = j['delivery_schedule'] is Map
@@ -82,6 +92,10 @@ class OrderModel {
       scheduledDelivery: day('delivery_date'),
       scheduleStatus: schedule?['status'] as String?,
       deliverySlot: schedule?['delivery_slot'] as String?,
+      paymentStatus: (j['payment_status'] as String?) ?? 'paid',
+      subtotal: (j['subtotal'] as num?)?.toDouble(),
+      discount: ((j['discount'] ?? 0) as num).toDouble(),
+      couponCode: j['coupon_code'] as String?,
     );
   }
 
@@ -96,6 +110,7 @@ class OrderModel {
     designRefUrl: designRefUrl,
     scheduledPickup: scheduledPickup, scheduledDelivery: scheduledDelivery,
     notes: notes, scheduleStatus: scheduleStatus, deliverySlot: deliverySlot,
+    paymentStatus: paymentStatus, subtotal: subtotal, discount: discount, couponCode: couponCode,
   );
 
   String get statusLabel {
@@ -317,21 +332,24 @@ class SavedPaymentMethod {
   final String id;
   final String type; // jazzCash, easyPaisa, bank, card, cashOnDelivery
   final String detail, accountName;
+  // A card's expiry as MM/YY, null for other types.
+  final String? expiry;
   final bool isDefault;
 
   const SavedPaymentMethod({
     required this.id, required this.type, required this.detail,
-    this.accountName = '', this.isDefault = false,
+    this.accountName = '', this.expiry, this.isDefault = false,
   });
 
   factory SavedPaymentMethod.fromJson(Map<String, dynamic> j) => SavedPaymentMethod(
     id: j['id'], type: j['type'], detail: j['detail'] ?? '',
-    accountName: j['account_name'] ?? '', isDefault: j['is_default'] ?? false,
+    accountName: j['account_name'] ?? '', expiry: j['expiry'],
+    isDefault: j['is_default'] ?? false,
   );
 
   SavedPaymentMethod copyWith({bool? isDefault}) => SavedPaymentMethod(
     id: id, type: type, detail: detail, accountName: accountName,
-    isDefault: isDefault ?? this.isDefault,
+    expiry: expiry, isDefault: isDefault ?? this.isDefault,
   );
 }
 

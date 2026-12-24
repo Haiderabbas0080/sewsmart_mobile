@@ -18,8 +18,16 @@ const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 async function sendEmail({ to, name, subject, html }) {
   const key = process.env.BREVO_API_KEY;
   if (!key) return false;
+  // Brevo accepts the request from an unverified sender and then drops the
+  // email, so the app would say "sent" for an email that never arrives. Without
+  // a sender the code stays in the server log instead.
+  const senderEmail = (process.env.BREVO_SENDER_EMAIL || '').trim();
+  if (!senderEmail) {
+    console.warn('[mailer] BREVO_SENDER_EMAIL is not set. Set it to a sender verified in Brevo; the code is only logged.');
+    return false;
+  }
   const sender = {
-    email: process.env.BREVO_SENDER_EMAIL || 'no-reply@sewsmart.app',
+    email: senderEmail,
     name: process.env.BREVO_SENDER_NAME || 'SewSmart',
   };
   try {

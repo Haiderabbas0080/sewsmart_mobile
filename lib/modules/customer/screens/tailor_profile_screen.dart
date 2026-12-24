@@ -9,6 +9,7 @@ import '../../support/screens/report_content_sheet.dart';
 import '../../tailor/screens/tailor_chat_screen.dart';
 import '../services/customer_service.dart';
 import 'place_order_screen.dart';
+import '../../../core/utils/date_format.dart';
 
 class TailorProfileScreen extends StatefulWidget {
   final TailorModel tailor;
@@ -122,14 +123,6 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                     onPressed: () => Navigator.pop(context),
                   ),
                   const Spacer(),
-                  IconButton(
-                    icon: Icon(Icons.share_outlined, color: AppColors.textPrimary, size: 20),
-                    onPressed: () => showComingSoon(context, 'Sharing tailor profiles'),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.bookmark_border_rounded, color: AppColors.textPrimary, size: 20),
-                    onPressed: () => showComingSoon(context, 'Saving tailors'),
-                  ),
                   PopupMenuButton<String>(
                     color: AppColors.cardAlt,
                     icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary, size: 20),
@@ -236,7 +229,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
         children: [
           _StatBox(label: 'Orders', value: '${t.totalOrders}', icon: Icons.receipt_long_rounded, color: AppColors.primary),
           const SizedBox(width: 10),
-          _StatBox(label: 'Rating', value: '${t.rating}', icon: Icons.star_rounded, color: AppColors.gold),
+          _StatBox(label: 'Rating', value: t.rating > 0 ? t.rating.toStringAsFixed(1) : 'New', icon: Icons.star_rounded, color: AppColors.gold),
           const SizedBox(width: 10),
           _StatBox(label: 'From', value: 'Rs ${t.priceFrom.toInt()}', icon: Icons.payments_outlined, color: AppColors.teal),
         ],
@@ -406,7 +399,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                       children: [
                         Text(r.customerName, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
                         Text(
-                          '${r.createdAt.day}/${r.createdAt.month}/${r.createdAt.year}',
+                          formatDate(r.createdAt),
                           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 10),
                         ),
                       ],
@@ -473,7 +466,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
           Expanded(
             flex: 2,
             child: GradientButton(
-              text: 'Place Order',
+              text: 'Book Now',
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaceOrderScreen(tailor: t))),
             ),
           ),

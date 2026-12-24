@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/input_formatters.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
@@ -21,7 +22,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
   // The names this screen shows for the API's types.
   static const Map<String, String> _labels = {
     'jazzCash': 'JazzCash',
-    'easyPaisa': 'EasyPaisa',
+    'easyPaisa': 'Easypaisa',
     'bank': 'Bank Transfer',
     'card': 'Debit / Credit Card',
     'cashOnDelivery': 'Cash on Delivery',
@@ -45,10 +46,16 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
   _PayMethod _fromApi(SavedPaymentMethod m) {
     final label = _labels[m.type] ?? m.type;
     final look = _AddMethodSheet.lookFor(label);
+    final expiry = m.expiry;
     return _PayMethod(
       id: m.id,
+      apiType: m.type,
       type: label,
-      detail: m.type == 'cashOnDelivery' ? 'Pay when received' : m.detail,
+      accountName: m.accountName,
+      expiry: expiry,
+      detail: m.type == 'cashOnDelivery'
+          ? 'Pay when received'
+          : (expiry != null ? '${m.detail}  ·  Exp $expiry' : m.detail),
       icon: look.icon,
       color: look.color,
       isDefault: m.isDefault,
@@ -110,7 +117,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
               if (!mounted) return;
               if (ok) {
                 await _load();
-                if (mounted) _show('Payment method removed', AppColors.error);
+                if (mounted) _show('Payment method removed', AppColors.success);
               } else {
                 _show(CustomerService().lastError ?? 'Could not remove the method', AppColors.error);
               }
@@ -134,20 +141,48 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       builder: (ctx) => _AddMethodSheet(
         // POST /api/payment-methods with the full number. The server keeps
         // only the last four digits of a card.
-        onAdd: (label, number, name) async {
+        onSave: (label, number, name, expiry) async {
           final type = _labels.entries.firstWhere((e) => e.value == label).key;
           final saved = await CustomerService().addPaymentMethod(
             type: type,
-            accountNumber: type == 'cashOnDelivery' ? null : number,
-            accountName: type == 'cashOnDelivery' ? null : name,
+            accountNumber: number,
+            accountName: name,
+            expiry: expiry,
           );
-          if (!mounted) return;
-          if (saved == null) {
-            _show(CustomerService().lastError ?? 'Could not add $label', AppColors.error);
-            return;
-          }
+          if (!mounted) return null;
+          if (saved == null) return CustomerService().lastError ?? 'Could not add $label';
           await _load();
-          if (mounted) _show('$label added!', AppColors.success);
+          if (mounted) _show('$label added', AppColors.success);
+          return null;
+        },
+      ),
+    );
+  }
+
+  // PUT /api/payment-methods/:id. The type stays; a card's number may be left
+  // blank to keep the saved one.
+  void _openEditSheet(int index) {
+    final method = _methods[index];
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      isScrollControlled: true,
+      builder: (ctx) => _AddMethodSheet(
+        editing: method,
+        onSave: (label, number, name, expiry) async {
+          final saved = await CustomerService().updatePaymentMethod(
+            method.id,
+            accountNumber: number,
+            accountName: name,
+            expiry: expiry,
+          );
+          if (!mounted) return null;
+          if (saved == null) return CustomerService().lastError ?? 'Could not save the changes';
+          await _load();
+          if (mounted) _show('${method.type} updated', AppColors.success);
+          return null;
         },
       ),
     );
@@ -310,11 +345,26 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                       color: AppColors.textMuted, size: 18),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
+                  tooltip: 'Options',
                   onSelected: (v) {
+                    if (v == 'edit') _openEditSheet(i);
                     if (v == 'default') _setDefault(i);
                     if (v == 'remove') _removeMethod(i);
                   },
                   itemBuilder: (_) => [
+                    if (m.apiType != 'cashOnDelivery')
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: Row(children: [
+                          Icon(Icons.edit_outlined,
+                              color: AppColors.textSecondary, size: 16),
+                          const SizedBox(width: 8),
+                          Text('Edit',
+                              style: GoogleFonts.poppins(
+                                  color: AppColors.textPrimary,
+                                  fontSize: 13)),
+                        ]),
+                      ),
                     if (!m.isDefault)
                       PopupMenuItem(
                         value: 'default',
@@ -328,6 +378,8 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                                   fontSize: 13)),
                         ]),
                       ),
+                    // The default can go only when it is the last method.
+                    if (!m.isDefault || _methods.length == 1)
                     PopupMenuItem(
                       value: 'remove',
                       child: Row(children: [
@@ -391,10 +443,10 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
       _AcceptedMethod('JazzCash', Icons.account_balance_wallet_rounded,
           AppColors.warning),
       _AcceptedMethod(
-          'EasyPaisa', Icons.mobile_friendly_rounded, AppColors.success),
+          'Easypaisa', Icons.mobile_friendly_rounded, AppColors.success),
       _AcceptedMethod(
           'Bank Transfer', Icons.account_balance_rounded, AppColors.info),
-      _AcceptedMethod('Card', Icons.credit_card_rounded, AppColors.primary),
+      _AcceptedMethod('Debit / Credit Card', Icons.credit_card_rounded, AppColors.primary),
     ];
 
     return Column(
@@ -460,7 +512,7 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
         const SizedBox(width: 10),
         Expanded(
           child: Text(
-            'Your payment information is encrypted and securely stored.',
+            'Only the last four digits and the expiry of a card are saved. The CVV is never asked for or stored.',
             style: GoogleFonts.poppins(
                 color: AppColors.textSecondary, fontSize: 11),
           ),
@@ -470,89 +522,112 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
   }
 }
 
-// ── Add Method Bottom Sheet ────────────────────────────────────────────────────
+// ── Add / Edit Method Bottom Sheet ───────────────────────────────────────────
 class _AddMethodSheet extends StatefulWidget {
-  // The type's label, the number typed and the account holder's name.
-  final void Function(String label, String number, String name) onAdd;
-  const _AddMethodSheet({required this.onAdd});
+  // Saves the method; returns the reason when the API refuses, else null.
+  final Future<String?> Function(String label, String number, String name, String? expiry) onSave;
+  // The method being edited, or null to add a new one.
+  final _PayMethod? editing;
+  const _AddMethodSheet({required this.onSave, this.editing});
 
   // The icon and colour of a method type, by its label.
-  static _AcceptedMethod lookFor(String label) => _AddMethodSheetState._types
-      .firstWhere((t) => t.name == label, orElse: () => _AddMethodSheetState._types.first);
+  static _AcceptedMethod lookFor(String label) => _AddMethodSheetState._looks
+      .firstWhere((t) => t.name == label, orElse: () => _AddMethodSheetState._looks.first);
 
   @override
   State<_AddMethodSheet> createState() => _AddMethodSheetState();
 }
 
 class _AddMethodSheetState extends State<_AddMethodSheet> {
-  String _selectedType = 'JazzCash';
+  late String _selectedType = widget.editing?.type ?? 'JazzCash';
   final _numberCtrl = TextEditingController();
-  final _nameCtrl = TextEditingController();
-  // Shown only for a card. The expiry is validated but not stored: the API
-  // keeps a card's last four digits only, and never the CVV (docs/API.md 3.7).
-  final _expiryCtrl = TextEditingController();
+  late final _nameCtrl = TextEditingController(text: widget.editing?.accountName ?? '');
+  // Shown only for a card. Only the last four digits and the expiry are
+  // stored, never the CVV (docs/API.md 3.7).
+  late final _expiryCtrl = TextEditingController(text: widget.editing?.expiry ?? '');
   String? _error;
+  bool _saving = false;
 
+  bool get _editing => widget.editing != null;
   bool get _isCard => _selectedType == 'Debit / Credit Card';
+  bool get _isWallet => _selectedType == 'JazzCash' || _selectedType == 'Easypaisa';
 
-  // The number field's label and icon change with the payment type.
-  String get _numberHint {
-    switch (_selectedType) {
-      case 'Debit / Credit Card':
-        return 'Card Number';
-      case 'JazzCash':
-      case 'EasyPaisa':
-        return 'Wallet Mobile Number';
-      case 'Bank Transfer':
-        return 'Account Number / IBAN';
-      default:
-        return 'Account Number / Mobile Number';
+  @override
+  void initState() {
+    super.initState();
+    // A wallet or bank number can be shown again; a card's cannot.
+    final editing = widget.editing;
+    if (editing != null && editing.apiType != 'card') {
+      _numberCtrl.text = editing.detail;
     }
   }
 
-  IconData get _numberIcon => _isCard ? Icons.credit_card_rounded : Icons.tag_rounded;
-  String get _nameHint => _isCard ? 'Cardholder Name' : 'Account Holder Name';
+  // The number field's label and icon change with the payment type.
+  String get _numberHint {
+    if (_isCard) return _editing ? 'New card number (leave blank to keep)' : 'Card number';
+    if (_isWallet) return 'Wallet mobile number';
+    return 'Account number / IBAN';
+  }
 
-  // Returns what to fix before the method can be added, or null.
+  IconData get _numberIcon => _isCard ? Icons.credit_card_rounded : (_isWallet ? Icons.phone_iphone_rounded : Icons.tag_rounded);
+  String get _nameHint => _isCard ? 'Cardholder name' : 'Account holder name';
+
+  // Returns what to fix before the method can be saved, or null.
   String? _check() {
-    if (!_needsDetail) return null;
     final number = _numberCtrl.text.trim();
-    switch (_selectedType) {
-      case 'JazzCash':
-      case 'EasyPaisa':
-        if (!Validators.isMobile(number)) return 'Enter the wallet mobile number, e.g. 0300-1234567';
-      case 'Bank Transfer':
-        if (Validators.digitsOnly(number).length < 8) return 'Enter the full account number or IBAN';
-      case 'Debit / Credit Card':
-        final digits = Validators.digitsOnly(number).length;
-        if (digits < 13 || digits > 19) return 'Enter the card number (13 to 19 digits)';
-        if (!_validExpiry(_expiryCtrl.text.trim())) return 'Enter the expiry as MM/YY';
+    if (_isWallet && !Validators.isMobile(number)) return 'Enter the wallet mobile number, e.g. 0300-1234567';
+    if (_selectedType == 'Bank Transfer' && Validators.digitsOnly(number).length < 8) return 'Enter the full account number or IBAN';
+    if (_isCard) {
+      final digits = Validators.digitsOnly(number).length;
+      final keepCard = _editing && digits == 0;
+      if (!keepCard && (digits < 13 || digits > 19)) return 'Enter the card number (13 to 19 digits)';
+      final expiryProblem = Validators.expiryProblem(_expiryCtrl.text.trim());
+      if (expiryProblem != null) return expiryProblem;
     }
     if (_nameCtrl.text.trim().isEmpty) return _isCard ? 'Enter the cardholder name' : 'Enter the account holder name';
     return null;
   }
 
-  // MM/YY with a month of 01 to 12.
-  bool _validExpiry(String value) {
-    final match = RegExp(r'^(\d{2})/(\d{2})$').firstMatch(value);
-    if (match == null) return false;
-    final month = int.parse(match.group(1)!);
-    return month >= 1 && month <= 12;
+  Future<void> _save() async {
+    final problem = _check();
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() { _saving = true; _error = null; });
+    final number = _isCard ? Validators.digitsOnly(_numberCtrl.text) : _numberCtrl.text.trim();
+    final refused = await widget.onSave(
+      _selectedType,
+      number,
+      _nameCtrl.text.trim(),
+      _isCard ? _expiryCtrl.text.trim() : null,
+    );
+    if (!mounted) return;
+    if (refused != null) {
+      setState(() { _saving = false; _error = refused; });
+      return;
+    }
+    Navigator.pop(context);
   }
 
+  // Every type the app knows, for the icons of saved methods.
+  static List<_AcceptedMethod> get _looks => [
+    ..._types,
+    _AcceptedMethod('Cash on Delivery', Icons.payments_rounded, AppColors.teal),
+  ];
+
+  // The types that can be added. Cash on delivery cannot be paid with yet
+  // (decision 8), so it is not offered.
   static List<_AcceptedMethod> get _types => [
     _AcceptedMethod('JazzCash', Icons.account_balance_wallet_rounded,
         AppColors.warning),
     _AcceptedMethod(
-        'EasyPaisa', Icons.mobile_friendly_rounded, AppColors.success),
+        'Easypaisa', Icons.mobile_friendly_rounded, AppColors.success),
     _AcceptedMethod(
         'Bank Transfer', Icons.account_balance_rounded, AppColors.info),
-    _AcceptedMethod('Cash on Delivery', Icons.payments_rounded, AppColors.teal),
     _AcceptedMethod(
         'Debit / Credit Card', Icons.credit_card_rounded, AppColors.primary),
   ];
-
-  bool get _needsDetail => _selectedType != 'Cash on Delivery';
 
   @override
   void dispose() {
@@ -562,8 +637,13 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
     super.dispose();
   }
 
+  void _clearError(String _) {
+    if (_error != null) setState(() => _error = null);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final types = _editing ? _types.where((t) => t.name == _selectedType).toList() : _types;
     return Padding(
       padding:
           EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -598,7 +678,7 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
                 ),
               ),
               const SizedBox(width: 12),
-              Text('Add Payment Method',
+              Text(_editing ? 'Edit Payment Method' : 'Add Payment Method',
                   style: GoogleFonts.poppins(
                       color: AppColors.textPrimary,
                       fontWeight: FontWeight.bold,
@@ -615,12 +695,16 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: _types
+              children: types
                   .map((t) => GestureDetector(
-                        onTap: () => setState(() {
-                          _selectedType = t.name;
-                          _error = null;
-                        }),
+                        onTap: _editing
+                            ? null
+                            : () => setState(() {
+                                  _selectedType = t.name;
+                                  _numberCtrl.clear();
+                                  _expiryCtrl.clear();
+                                  _error = null;
+                                }),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
                           padding: const EdgeInsets.symmetric(
@@ -656,46 +740,45 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
                       ))
                   .toList(),
             ),
-            if (_needsDetail) ...[
-              const SizedBox(height: 18),
-              AppTextField(
-                hint: _numberHint,
-                icon: _numberIcon,
-                ctrl: _numberCtrl,
-                keyboard: TextInputType.number,
-              ),
-              if (_isCard) ...[
-                const SizedBox(height: 10),
-                AppTextField(
-                  hint: 'Expiry (MM/YY)',
-                  icon: Icons.calendar_month_rounded,
-                  ctrl: _expiryCtrl,
-                  keyboard: TextInputType.number,
-                ),
-              ],
+            const SizedBox(height: 18),
+            AppTextField(
+              hint: _numberHint,
+              label: _numberHint,
+              icon: _numberIcon,
+              ctrl: _numberCtrl,
+              keyboard: _isWallet ? TextInputType.phone : TextInputType.number,
+              inputFormatters: _isCard ? [CardNumberFormatter()] : null,
+              onChanged: _clearError,
+            ),
+            if (_isCard) ...[
               const SizedBox(height: 10),
               AppTextField(
-                hint: _nameHint,
-                icon: Icons.person_rounded,
-                ctrl: _nameCtrl,
+                hint: 'Expiry (MM/YY)',
+                label: 'Expiry (MM/YY)',
+                icon: Icons.calendar_month_rounded,
+                ctrl: _expiryCtrl,
+                keyboard: TextInputType.number,
+                inputFormatters: [ExpiryFormatter()],
+                onChanged: _clearError,
               ),
             ],
+            const SizedBox(height: 10),
+            AppTextField(
+              hint: _nameHint,
+              label: _nameHint,
+              icon: Icons.person_rounded,
+              ctrl: _nameCtrl,
+              onChanged: _clearError,
+            ),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(_error!, style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12)),
             ],
             const SizedBox(height: 22),
             GradientButton(
-              text: 'Add Method',
-              onTap: () {
-                final problem = _check();
-                if (problem != null) {
-                  setState(() => _error = problem);
-                  return;
-                }
-                Navigator.pop(context);
-                widget.onAdd(_selectedType, _numberCtrl.text.trim(), _nameCtrl.text.trim());
-              },
+              text: _editing ? 'Save Changes' : 'Add Payment Method',
+              loading: _saving,
+              onTap: _save,
             ),
           ],
         ),
@@ -708,7 +791,11 @@ class _AddMethodSheetState extends State<_AddMethodSheet> {
 
 class _PayMethod {
   final String id;
+  // The API's type (jazzCash, card...) and the label shown for it.
+  final String apiType;
   final String type;
+  final String accountName;
+  final String? expiry;
   final String detail;
   final IconData icon;
   final Color color;
@@ -716,7 +803,10 @@ class _PayMethod {
 
   const _PayMethod({
     required this.id,
+    required this.apiType,
     required this.type,
+    this.accountName = '',
+    this.expiry,
     required this.detail,
     required this.icon,
     required this.color,
@@ -725,7 +815,10 @@ class _PayMethod {
 
   _PayMethod copyWith({bool? isDefault}) => _PayMethod(
         id: id,
+        apiType: apiType,
         type: type,
+        accountName: accountName,
+        expiry: expiry,
         detail: detail,
         icon: icon,
         color: color,
