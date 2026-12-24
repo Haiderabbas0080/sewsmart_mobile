@@ -154,6 +154,8 @@ async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10
 
   const notificationDocs = notifications.map(({ days_ago: days, ...notification }) => ({
     is_read: false,
+    order_id: null,
+    chat_with: null,
     ...notification,
     created_at: at(days),
   }));

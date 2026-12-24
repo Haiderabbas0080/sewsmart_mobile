@@ -197,14 +197,16 @@ class _CustomerChatListScreen extends StatelessWidget {
 
 // ─── Tailor Navigation ─────────────────────────────────────────────────────────
 class MainNavigationTailor extends StatefulWidget {
-  const MainNavigationTailor({super.key});
+  // The tab to open first: 0 Dashboard, 1 Orders, 2 Chat, 3 Earnings, 4 Profile.
+  final int initialIndex;
+  const MainNavigationTailor({super.key, this.initialIndex = 0});
 
   @override
   State<MainNavigationTailor> createState() => _MainNavigationTailorState();
 }
 
 class _MainNavigationTailorState extends State<MainNavigationTailor> {
-  int _currentIndex = 0;
+  late int _currentIndex = widget.initialIndex;
 
   final List<Widget> _screens = const [
     TailorDashboardScreen(),

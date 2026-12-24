@@ -206,6 +206,12 @@ class NotificationModel {
     isRead: j['is_read'] ?? false,
     createdAt: DateTime.parse(j['created_at']),
   );
+
+  // The same notification marked read, keeping where it leads.
+  NotificationModel asRead() => NotificationModel(
+    id: id, title: title, body: body, type: type, isRead: true,
+    createdAt: createdAt, orderId: orderId, chatWith: chatWith,
+  );
 }
 
 // ── Delivery Schedule ─────────────────────────────────────────────────────────

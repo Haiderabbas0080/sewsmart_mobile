@@ -7,6 +7,10 @@ import '../../../core/services/notification_service.dart';
 import '../services/tailor_service.dart';
 import 'order_detail_screen.dart';
 import 'tailor_chat_screen.dart';
+import 'tailor_payment_screen.dart';
+import '../../auth/screens/verification_screen.dart';
+import '../../../core/utils/notification_links.dart';
+import '../../../navigation/app_router.dart';
 
 class TailorNotificationsScreen extends StatefulWidget {
   const TailorNotificationsScreen({super.key});
@@ -70,52 +74,59 @@ class _TailorNotificationsScreenState
     return '${diff.inDays}d ago';
   }
 
-  String _contactName(NotificationModel n) {
-    const prefix = 'New message from ';
-    return n.title.startsWith(prefix) ? n.title.substring(prefix.length) : n.title;
-  }
-
   // Marks the notification read and opens what it is about: a direct chat, an
-  // order's chat, or the order's detail page. Account notices just mark read.
+  // order's chat or detail page, the Chat tab, payouts for a withdrawal, or
+  // verification. A notice with nothing to open shows its full text.
   Future<void> _open(NotificationModel n, int i) async {
     if (!n.isRead) {
       NotificationService().markRead(n.id);
-      setState(() {
-        _notifications[i] = NotificationModel(
-          id: n.id, title: n.title, body: n.body, type: n.type,
-          isRead: true, createdAt: n.createdAt, orderId: n.orderId, chatWith: n.chatWith,
-        );
-      });
+      setState(() => _notifications[i] = n.asRead());
     }
     final nav = Navigator.of(context);
     if (n.chatWith != null) {
-      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), otherUserId: n.chatWith)));
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), otherUserId: n.chatWith)));
       return;
     }
-    final orderId = n.orderId;
-    if (orderId == null) return;
-    if (n.type == 'message') {
-      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), orderId: orderId)));
+    final orderId = orderIdOf(n);
+    if (isChatNotification(n)) {
+      if (orderId != null) {
+        nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), orderId: orderId)));
+      } else {
+        nav.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainNavigationTailor(initialIndex: 2)),
+          (route) => false,
+        );
+      }
       return;
     }
-    final order = await TailorService().getOrder(orderId);
-    if (!mounted || order == null) return;
-    nav.push(MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)));
+    if (orderId != null) {
+      final order = await TailorService().getOrder(orderId);
+      if (!mounted) return;
+      if (order == null) {
+        showOrderGone(context);
+        return;
+      }
+      nav.push(MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)));
+      return;
+    }
+    // Withdrawal paid or failed.
+    if (n.type == 'payment') {
+      nav.push(MaterialPageRoute(builder: (_) => const TailorPaymentScreen()));
+      return;
+    }
+    // Verified, not approved, or more documents needed.
+    final text = '${n.title} ${n.body}'.toLowerCase();
+    if (n.type == 'verified' || text.contains('verif') || text.contains('documents')) {
+      nav.push(MaterialPageRoute(builder: (_) => const VerificationScreen()));
+      return;
+    }
+    showNotificationDetail(context, n);
   }
 
-  // PUT /api/notifications/read-all
+  // PUT /api/notifications/read-all. Each keeps where it leads.
   void _markAllRead() {
     NotificationService().markAllRead();
-    setState(() {
-      _notifications = _notifications.map((n) => NotificationModel(
-        id: n.id,
-        title: n.title,
-        body: n.body,
-        type: n.type,
-        isRead: true,
-        createdAt: n.createdAt,
-      )).toList();
-    });
+    setState(() => _notifications = _notifications.map((n) => n.asRead()).toList());
   }
 
   @override

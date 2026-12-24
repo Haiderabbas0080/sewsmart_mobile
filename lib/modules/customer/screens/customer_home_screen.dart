@@ -138,7 +138,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             ),
           ),
           GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+            // The unread count is loaded again on return, as some were read.
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()))
+                .then((_) => _loadData()),
             child: Stack(
               children: [
                 Container(

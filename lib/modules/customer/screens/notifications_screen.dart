@@ -8,6 +8,8 @@ import '../services/customer_service.dart';
 import '../../../core/services/notification_service.dart';
 import 'order_tracking_screen.dart';
 import '../../tailor/screens/tailor_chat_screen.dart';
+import '../../../core/utils/notification_links.dart';
+import '../../../navigation/app_router.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -33,57 +35,52 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (mounted) setState(() { _notifications = list; _loading = false; });
   }
 
-  // PUT /api/notifications/read-all
+  // PUT /api/notifications/read-all. Each keeps where it leads.
   void _markAllRead() {
     NotificationService().markAllRead();
-    setState(() {
-      _notifications = _notifications.map((n) => NotificationModel(
-        id: n.id, title: n.title, body: n.body,
-        type: n.type, isRead: true, createdAt: n.createdAt,
-      )).toList();
-    });
-  }
-
-  // "New message from Sana's Couture" -> "Sana's Couture", for the chat header.
-  String _contactName(NotificationModel n) {
-    const prefix = 'New message from ';
-    return n.title.startsWith(prefix) ? n.title.substring(prefix.length) : n.title;
+    setState(() => _notifications = _notifications.map((n) => n.asRead()).toList());
   }
 
   void _markOneRead(NotificationModel n) {
     if (n.isRead) return;
     NotificationService().markRead(n.id);
     setState(() {
-      _notifications = [
-        for (final x in _notifications)
-          if (x.id == n.id)
-            NotificationModel(
-              id: x.id, title: x.title, body: x.body, type: x.type,
-              isRead: true, createdAt: x.createdAt, orderId: x.orderId, chatWith: x.chatWith,
-            )
-          else
-            x,
-      ];
+      _notifications = [for (final x in _notifications) x.id == n.id ? x.asRead() : x];
     });
   }
 
-  // Opens what the notification is about: a direct chat, an order's chat, or an
-  // order's tracking page. Account notices (no order, no chat) just mark read.
+  // Opens what the notification is about: a direct chat, an order's chat, the
+  // order's tracking page, or the Chat tab. A notice with nothing to open
+  // shows its full text.
   Future<void> _open(NotificationModel n) async {
     _markOneRead(n);
     final nav = Navigator.of(context);
     if (n.chatWith != null) {
-      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), otherUserId: n.chatWith)));
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), otherUserId: n.chatWith)));
       return;
     }
-    final orderId = n.orderId;
-    if (orderId == null) return;
-    if (n.type == 'chat') {
-      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: _contactName(n), orderId: orderId)));
+    final orderId = orderIdOf(n);
+    if (isChatNotification(n)) {
+      if (orderId != null) {
+        nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), orderId: orderId)));
+      } else {
+        nav.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainNavigationCustomer(initialIndex: 3)),
+          (route) => false,
+        );
+      }
+      return;
+    }
+    if (orderId == null) {
+      showNotificationDetail(context, n);
       return;
     }
     final order = await CustomerService().getOrder(orderId);
-    if (!mounted || order == null) return;
+    if (!mounted) return;
+    if (order == null) {
+      showOrderGone(context);
+      return;
+    }
     nav.push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(order: order)));
   }
 

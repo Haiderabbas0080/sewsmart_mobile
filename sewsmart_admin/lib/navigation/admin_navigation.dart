@@ -445,6 +445,7 @@ _BellEntry _bellEntry(AdminNotificationItem item) {
         color: AdminColors.error,
         title: '${_plural(n, 'tailor is', 'tailors are')} live now',
         subtitle: 'Watch in the SewSmart app',
+        section: AdminSection.tailors,
       );
     default:
       return _BellEntry(icon: Icons.notifications_rounded, color: AdminColors.textSecondary, title: '$n ${item.type}');

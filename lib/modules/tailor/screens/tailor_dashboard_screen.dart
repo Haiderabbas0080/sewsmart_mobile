@@ -200,10 +200,11 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         ),
         const SizedBox(width: 12),
         GestureDetector(
+          // The unread count is loaded again on return, as some were read.
           onTap: () => Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const TailorNotificationsScreen()),
-          ),
+          ).then((_) => _loadData()),
           child: Stack(
             children: [
               Container(
