@@ -161,6 +161,7 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `PUT /api/ai/try-on/:id/save` | `CustomerService.saveTryOn` | Virtual try-on |
 | `GET /api/payout-accounts` | `PayoutService.getPayoutAccounts` | Tailor payment |
 | `POST /api/payout-accounts` | `PayoutService.addPayoutAccount` | Tailor payment |
+| `PUT /api/payout-accounts/:id` | `PayoutService.updatePayoutAccount` | Tailor payment |
 | `PUT /api/payout-accounts/:id/default` | `PayoutService.setDefaultPayoutAccount` | Tailor payment |
 | `DELETE /api/payout-accounts/:id` | `PayoutService.removePayoutAccount` | Tailor payment |
 | `GET /api/withdrawals` | `PayoutService.getWithdrawals` | Tailor payment |
@@ -715,6 +716,17 @@ For tailors.
 ```
 
 Returns `201` with the new account. `bank_name` is required for `bank` and `iban` is optional. An IBAN is a Pakistani one such as PK36HABB0000123456789012, and spaces are allowed. For `jazzCash` and `easyPaisa`, `account_number` is the mobile number. For `bank` it is 8 to 24 digits. The first account becomes the default. `409` when the same account is already saved.
+
+**`PUT /api/payout-accounts/:id`**
+
+```json
+{
+  "account_number": "0301-2345678",
+  "account_name": "Sana Fatima"
+}
+```
+
+Changes a saved account. The fields and checks are those of POST; a bank account also sends `bank_name`, and an empty `iban` removes it. The type stays as it is, and a `type` in the body is ignored. Returns the updated account. `409` when the change would repeat another saved account, `404` for another tailor's account.
 
 **`PUT /api/payout-accounts/:id/default`**
 

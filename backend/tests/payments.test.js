@@ -198,6 +198,23 @@ describe('P5 payout accounts', () => {
     assert.equal((await del('/api/payout-accounts/PA001', 'T001')).status, 204);
     assert.equal((await del('/api/payout-accounts/PA002', 'T002')).status, 404);
   });
+  it('edits a saved account but not its type', async () => {
+    const res = await put('/api/payout-accounts/PA001', 'T001', {
+      type: 'jazzCash', account_number: '9876543210', account_name: 'Sana F.', bank_name: 'Meezan', iban: '',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.type, 'bank');
+    assert.equal(res.body.account_number, '9876543210');
+    assert.equal(res.body.bank_name, 'Meezan');
+    assert.equal(res.body.iban, null);
+    assert.equal(res.body.is_default, true);
+    await post('/api/payout-accounts', 'T001', wallet);
+    const clash = await put('/api/payout-accounts/PA002', 'T001', { account_number: '0302-3456789', account_name: 'Sana' });
+    assert.equal(clash.status, 200, 'its own number is not a clash');
+    await post('/api/payout-accounts', 'T001', { ...wallet, account_number: '03111111111' });
+    assert.equal((await put('/api/payout-accounts/PA003', 'T001', { account_number: '03023456789', account_name: 'Sana' })).status, 409);
+    assert.equal((await put('/api/payout-accounts/PA001', 'T002', { account_number: '1234567890', account_name: 'X', bank_name: 'MCB' })).status, 404);
+  });
 });
 
 describe('P6 withdrawals', () => {

@@ -25,7 +25,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadOrders();
     // Load again when an order changes here or on the order detail screen.
     AppRefresh.orders.addListener(_loadOrders);
@@ -65,6 +65,12 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
           o.status == OrderStatus.delivered)
       .toList();
 
+  // Orders that ended without being made: rejected by the tailor or
+  // cancelled by the customer or support.
+  List<OrderModel> get _closedOrders => _orders
+      .where((o) => o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled)
+      .toList();
+
   Future<void> _handleAccept(OrderModel order) async {
     setState(() => _actionLoading['accept_${order.id}'] = true);
     final ok = await TailorService().acceptOrder(order.id);
@@ -75,7 +81,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              ok ? 'Order accepted!' : (TailorService().lastError ?? 'Could not accept the order'),
+              ok ? 'Order accepted' : (TailorService().lastError ?? 'Could not accept the order'),
               style: GoogleFonts.poppins(),
             ),
             backgroundColor: ok ? AppColors.success : AppColors.error,
@@ -141,10 +147,12 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         return AppColors.secondary;
       case OrderStatus.readyForDelivery:
         return AppColors.teal;
+      case OrderStatus.delivered:
       case OrderStatus.completed:
         return AppColors.success;
-      default:
-        return AppColors.textMuted;
+      case OrderStatus.rejected:
+      case OrderStatus.cancelled:
+        return AppColors.error;
     }
   }
 
@@ -174,6 +182,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
                           _buildOrderList(_pendingOrders, showActions: true),
                           _buildOrderList(_inProgressOrders),
                           _buildOrderList(_completedOrders),
+                          _buildOrderList(_closedOrders),
                         ],
                       ),
               ),
@@ -204,17 +213,21 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
               ),
             ),
           ),
-          GestureDetector(
-            onTap: _loadOrders,
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.divider),
+          // Loads the orders again. It was a filter icon, but it never filtered.
+          Tooltip(
+            message: 'Refresh',
+            child: GestureDetector(
+              onTap: _loadOrders,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.divider),
+                ),
+                child: Icon(Icons.refresh_rounded, color: AppColors.textPrimary, size: 18),
               ),
-              child: Icon(Icons.filter_list_rounded, color: AppColors.textPrimary, size: 18),
             ),
           ),
         ],
@@ -268,6 +281,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
           ),
           const Tab(text: 'In Progress'),
           const Tab(text: 'Completed'),
+          const Tab(text: 'Closed'),
         ],
       ),
     );

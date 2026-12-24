@@ -118,7 +118,7 @@ class _CustomerChatListScreen extends StatelessWidget {
                     ? const EmptyState(
                         icon: Icons.chat_bubble_outline_rounded,
                         title: 'No conversations yet',
-                        subtitle: 'Place an order to chat with your tailor',
+                        subtitle: 'Tap Chat on a tailor\'s profile, before or after you order',
                       )
                     : ListView.builder(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -298,7 +298,7 @@ class _TailorChatListScreen extends StatelessWidget {
                     ? const EmptyState(
                         icon: Icons.chat_bubble_outline_rounded,
                         title: 'No conversations yet',
-                        subtitle: 'Conversations will appear when customers place orders',
+                        subtitle: 'Customers can message you before and after they order',
                       )
                     : ListView.builder(
                         padding: const EdgeInsets.symmetric(horizontal: 20),

@@ -4,7 +4,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/services/verification_service.dart';
+import '../../../core/widgets/network_picture.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
@@ -31,6 +33,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   // The shop's public profile and this month's earnings, from the API.
   TailorModel? _profile;
   double _thisMonthEarnings = 0;
+  int _unreadNotifications = 0;
 
   @override
   void initState() {
@@ -53,6 +56,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
       VerificationService().getMyVerification(),
       TailorService().getMyProfile(),
       TailorService().getEarnings(me),
+      NotificationService().getNotifications(),
     ]);
     if (mounted) {
       setState(() {
@@ -60,6 +64,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         _verification = results[1] as VerificationRequest?;
         _profile = results[2] as TailorModel?;
         _thisMonthEarnings = (results[3] as Map<String, dynamic>)['thisMonth'] as double;
+        _unreadNotifications = (results[4] as List<NotificationModel>).where((n) => !n.isRead).length;
         _loading = false;
       });
     }
@@ -217,20 +222,23 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
                 ),
                 child: Icon(Icons.notifications_outlined, color: AppColors.textPrimary, size: 20),
               ),
+              // The unread count, hidden when everything is read.
+              if (_unreadNotifications > 0)
               Positioned(
                 right: 0,
                 top: 0,
                 child: Container(
-                  width: 16,
+                  constraints: const BoxConstraints(minWidth: 16),
                   height: 16,
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
                   decoration: BoxDecoration(
                     color: AppColors.error,
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppColors.bg, width: 2),
                   ),
                   child: Center(
                     child: Text(
-                      '3',
+                      _unreadNotifications > 9 ? '9+' : '$_unreadNotifications',
                       style: GoogleFonts.poppins(color: Colors.white, fontSize: 8, fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -240,19 +248,23 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
           ),
         ),
         const SizedBox(width: 10),
+        // The signed-in tailor's photo, or their initial without one.
         Container(
           width: 42,
           height: 42,
+          clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(colors: [AppColors.teal, AppColors.tealLight]),
           ),
-          child: Center(
-            child: Text(
-              'S',
-              style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-          ),
+          child: (user?.avatar ?? '').isNotEmpty
+              ? NetworkPicture(url: user!.avatar, radius: 21)
+              : Center(
+                  child: Text(
+                    initialsOf(_profile?.name ?? user?.name ?? '', max: 1),
+                    style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                ),
         ),
       ],
     );
@@ -320,7 +332,8 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
       },
       {
         'label': 'Rating',
-        'value': '4.9',
+        // A tailor with no reviews yet shows New, not a made-up number.
+        'value': (_profile?.rating ?? 0) > 0 ? _profile!.rating.toStringAsFixed(1) : 'New',
         'icon': Icons.star_rounded,
         'color': AppColors.gold,
       },
@@ -366,7 +379,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
       },
       {
         'icon': Icons.account_balance_wallet_rounded,
-        'label': 'Payments',
+        'label': 'Payouts',
         'gradient': [AppColors.teal, AppColors.tealLight],
         'onTap': () => Navigator.push(
               context,

@@ -378,7 +378,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> with SingleTickerProvid
           children: [
             _Dropdown(
               value: _methodFilter,
-              items: const ['All', 'JazzCash', 'EasyPaisa', 'Bank', 'Card'],
+              items: const ['All', 'JazzCash', 'Easypaisa', 'Bank', 'Card'],
               onChanged: (v) {
                 _methodFilter = v;
                 _applyFilters();
@@ -728,7 +728,7 @@ class _MethodBadge extends StatelessWidget {
   Color get _color {
     switch (method) {
       case 'JazzCash': return const Color(0xFFCC0000);
-      case 'EasyPaisa': return const Color(0xFF00A651);
+      case 'Easypaisa': return const Color(0xFF00A651);
       case 'Bank': return AdminColors.primary;
       case 'Card': return AdminColors.info;
       default: return AdminColors.primary;
