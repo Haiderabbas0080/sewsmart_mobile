@@ -25,7 +25,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _loadOrders();
     // Load again when an order changes here or on the order detail screen.
     AppRefresh.orders.addListener(_loadOrders);
@@ -65,6 +65,12 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
           o.status == OrderStatus.delivered)
       .toList();
 
+  // Orders that ended without being made: rejected by the tailor or
+  // cancelled by the customer or support.
+  List<OrderModel> get _closedOrders => _orders
+      .where((o) => o.status == OrderStatus.rejected || o.status == OrderStatus.cancelled)
+      .toList();
+
   Future<void> _handleAccept(OrderModel order) async {
     setState(() => _actionLoading['accept_${order.id}'] = true);
     final ok = await TailorService().acceptOrder(order.id);
@@ -75,7 +81,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              ok ? 'Order accepted!' : (TailorService().lastError ?? 'Could not accept the order'),
+              ok ? 'Order accepted' : (TailorService().lastError ?? 'Could not accept the order'),
               style: GoogleFonts.poppins(),
             ),
             backgroundColor: ok ? AppColors.success : AppColors.error,
@@ -86,7 +92,9 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
   }
 
   Future<void> _handleReject(OrderModel order) async {
-    // Rejecting cannot be undone, so ask first.
+    // Rejecting cannot be undone, so ask first. The optional reason is shown
+    // to the customer in their notification.
+    final reasonCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -94,9 +102,22 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Reject Order?',
             style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-        content: Text(
-          'Reject the ${order.garmentType} order from ${order.customerName}? This cannot be undone.',
-          style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Reject the ${order.garmentType} order from ${order.customerName}? This cannot be undone.'
+              '${order.isPaid ? ' The customer\'s payment is refunded in full.' : ''}',
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            AppTextField(
+              hint: 'Reason for the customer (optional)',
+              ctrl: reasonCtrl,
+              maxLines: 2,
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -111,9 +132,14 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) {
+      reasonCtrl.dispose();
+      return;
+    }
     setState(() => _actionLoading['reject_${order.id}'] = true);
-    final ok = await TailorService().rejectOrder(order.id);
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    final ok = await TailorService().rejectOrder(order.id, reason: reason.isEmpty ? null : reason);
     if (mounted) {
       setState(() => _actionLoading['reject_${order.id}'] = false);
       if (ok) AppRefresh.ordersChanged();
@@ -123,7 +149,8 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
             ok ? 'Order rejected' : (TailorService().lastError ?? 'Could not reject the order'),
             style: GoogleFonts.poppins(),
           ),
-          backgroundColor: AppColors.error,
+          // A reject that worked is not an error.
+          backgroundColor: ok ? AppColors.textSecondary : AppColors.error,
         ),
       );
     }
@@ -141,10 +168,12 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         return AppColors.secondary;
       case OrderStatus.readyForDelivery:
         return AppColors.teal;
+      case OrderStatus.delivered:
       case OrderStatus.completed:
         return AppColors.success;
-      default:
-        return AppColors.textMuted;
+      case OrderStatus.rejected:
+      case OrderStatus.cancelled:
+        return AppColors.error;
     }
   }
 
@@ -172,8 +201,9 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
                         controller: _tabController,
                         children: [
                           _buildOrderList(_pendingOrders, showActions: true),
-                          _buildOrderList(_inProgressOrders),
-                          _buildOrderList(_completedOrders),
+                          _buildOrderList(_inProgressOrders, emptyText: 'Orders you accept appear here'),
+                          _buildOrderList(_completedOrders, emptyText: 'Delivered and completed orders appear here'),
+                          _buildOrderList(_closedOrders, emptyText: 'Rejected and cancelled orders appear here'),
                         ],
                       ),
               ),
@@ -204,17 +234,21 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
               ),
             ),
           ),
-          GestureDetector(
-            onTap: _loadOrders,
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.divider),
+          // Loads the orders again. It was a filter icon, but it never filtered.
+          Tooltip(
+            message: 'Refresh',
+            child: GestureDetector(
+              onTap: _loadOrders,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.divider),
+                ),
+                child: Icon(Icons.refresh_rounded, color: AppColors.textPrimary, size: 18),
               ),
-              child: Icon(Icons.filter_list_rounded, color: AppColors.textPrimary, size: 18),
             ),
           ),
         ],
@@ -268,17 +302,18 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
           ),
           const Tab(text: 'In Progress'),
           const Tab(text: 'Completed'),
+          const Tab(text: 'Closed'),
         ],
       ),
     );
   }
 
-  Widget _buildOrderList(List<OrderModel> orders, {bool showActions = false}) {
+  Widget _buildOrderList(List<OrderModel> orders, {bool showActions = false, String emptyText = 'New orders will appear here'}) {
     if (orders.isEmpty) {
       return const EmptyState(
         icon: Icons.receipt_long_outlined,
         title: 'No orders here',
-        subtitle: 'New orders will appear here',
+        subtitle: emptyText,
       );
     }
     return RefreshIndicator(
@@ -383,7 +418,7 @@ class _OrderCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            order.measurements,
+                            order.measurementsText,
                             style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 9),
                           ),
                         ),
@@ -396,6 +431,8 @@ class _OrderCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   StatusBadge(label: order.statusLabel, color: statusColor),
+                  const SizedBox(height: 4),
+                  PaymentBadge(status: order.paymentStatus),
                   if (order.hasDesignRef) ...[
                     const SizedBox(height: 4),
                     Container(

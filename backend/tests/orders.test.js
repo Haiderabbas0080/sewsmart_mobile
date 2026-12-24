@@ -21,7 +21,7 @@ const order = (body = {}) => ({ tailor_id: 'T001', garment_type: 'Shalwar Kameez
 
 const ORDER_KEYS = [
   'amount', 'coupon_code', 'created_at', 'customer_id', 'customer_name', 'delivery_schedule', 'design_ref_url',
-  'discount', 'garment_type', 'has_design_ref', 'id', 'measurements', 'notes', 'status', 'subtotal',
+  'discount', 'garment_type', 'has_design_ref', 'id', 'measurements', 'notes', 'payment_status', 'status', 'subtotal',
   'tailor_id', 'tailor_name', 'updated_at',
 ];
 
@@ -354,5 +354,39 @@ describe('O7 addresses', () => {
     assert.equal((await put('/api/addresses/ADR003', 'C001', home)).status, 404);
     assert.equal((await del('/api/addresses/ADR003', 'C001')).status, 404);
     assert.equal((await get('/api/addresses', 'T001')).status, 403);
+  });
+});
+
+describe('O payment status and customer cancel', () => {
+  it('starts unpaid, becomes paid after payment, and tells the customer the order was placed', async () => {
+    const placed = await post('/api/orders', 'C001', order());
+    assert.equal(placed.status, 201);
+    assert.equal(placed.body.payment_status, 'unpaid');
+    const notice = await lastNotification('C001');
+    assert.equal(notice.title, 'Order placed');
+    assert.equal(notice.order_id, placed.body.id);
+    assert.equal((await post('/api/payments', 'C001', { order_id: placed.body.id, method: 'card' })).status, 201);
+    assert.equal((await get(`/api/orders/${placed.body.id}`, 'C001')).body.payment_status, 'paid');
+  });
+
+  it('lets the customer cancel a pending order and refunds a payment', async () => {
+    const placed = await post('/api/orders', 'C001', order());
+    await post('/api/payments', 'C001', { order_id: placed.body.id, method: 'jazzCash' });
+    assert.equal((await put(`/api/orders/${placed.body.id}/cancel`, 'T001')).status, 403);
+    const cancelled = await put(`/api/orders/${placed.body.id}/cancel`, 'C001');
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.body.status, 'cancelled');
+    assert.equal(cancelled.body.payment_status, 'refunded');
+    assert.equal((await lastNotification('T001')).title, 'Order cancelled');
+    const refund = await lastNotification('C001');
+    assert.equal(refund.title, 'Refund on its way');
+    assert.equal(refund.order_id, placed.body.id);
+    assert.equal((await put(`/api/orders/${placed.body.id}/cancel`, 'C001')).status, 409);
+  });
+
+  it('does not cancel an order the tailor accepted', async () => {
+    const placed = await post('/api/orders', 'C001', order());
+    await put(`/api/orders/${placed.body.id}/accept`, 'T001');
+    assert.equal((await put(`/api/orders/${placed.body.id}/cancel`, 'C001')).status, 409);
   });
 });

@@ -7,6 +7,8 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../services/customer_service.dart';
 import 'browse_tailors_screen.dart';
+import '../../../core/widgets/network_picture.dart';
+import 'place_order_screen.dart';
 import 'tailor_profile_screen.dart';
 import 'order_tracking_screen.dart';
 import 'order_history_screen.dart';
@@ -138,7 +140,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
             ),
           ),
           GestureDetector(
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+            // The unread count is loaded again on return, as some were read.
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()))
+                .then((_) => _loadData()),
             child: Stack(
               children: [
                 Container(
@@ -319,18 +323,18 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text('Eid Special', style: GoogleFonts.poppins(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                Text('20% off on all bridal orders', style: GoogleFonts.poppins(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+                Text('20% off orders of Rs 2,000+ with code EID20', style: GoogleFonts.poppins(color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
                 const SizedBox(height: 12),
-                // The offer is for bridal orders, so open the tailor list on Bridal.
+                // EID20 works on any order, so open the full tailor list.
                 GestureDetector(
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => const BrowseTailorsScreen(initialCategory: 'Bridal')),
+                    MaterialPageRoute(builder: (_) => const BrowseTailorsScreen()),
                   ),
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                    child: Text('Book Now', style: GoogleFonts.poppins(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.bold)),
+                    child: Text('Find a Tailor', style: GoogleFonts.poppins(color: AppColors.primary, fontSize: 11, fontWeight: FontWeight.bold)),
                   ),
                 ),
               ],
@@ -483,9 +487,13 @@ class _TailorListCard extends StatelessWidget {
               shape: BoxShape.circle,
               gradient: LinearGradient(colors: [AppColors.primary, AppColors.teal]),
             ),
-            child: Center(
-              child: Text(tailor.userAvatar, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
-            ),
+            clipBehavior: Clip.antiAlias,
+            // avatar is the tailor's photo URL; without one, the initial.
+            child: tailor.userAvatar.startsWith('http')
+                ? NetworkPicture(url: tailor.userAvatar, radius: 0)
+                : Center(
+                    child: Text(initialsOf(tailor.name, max: 1), style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 20)),
+                  ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -527,13 +535,17 @@ class _TailorListCard extends StatelessWidget {
             children: [
               Text('Rs ${tailor.priceFrom.toInt()}+', style: GoogleFonts.poppins(color: AppColors.primaryLight, fontWeight: FontWeight.w600, fontSize: 12)),
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [AppColors.primary, AppColors.primaryLight]),
-                  borderRadius: BorderRadius.circular(8),
+              // Book Now starts the order; the rest of the card opens the profile.
+              GestureDetector(
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaceOrderScreen(tailor: tailor))),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(colors: [AppColors.primary, AppColors.primaryLight]),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text('Book Now', style: GoogleFonts.poppins(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
                 ),
-                child: Text('Book', style: GoogleFonts.poppins(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
               ),
             ],
           ),

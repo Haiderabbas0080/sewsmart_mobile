@@ -3,10 +3,12 @@
 // P2 Saved payment methods, issue #19 (docs/API.md 3.7). Customers only.
 //   GET    /api/payment-methods
 //   POST   /api/payment-methods             { type, account_number, account_name }
+//   PUT    /api/payment-methods/:id                 { account_number?, account_name?, expiry? } edit
 //   PUT    /api/payment-methods/:id/default
 //   DELETE /api/payment-methods/:id
 //
-// A card keeps its last four digits only, never the full number.
+// A card keeps its last four digits only, never the full number, and its
+// expiry as MM/YY. The CVV is never sent or stored.
 
 const { Router } = require('express');
 
@@ -17,6 +19,7 @@ const { nextId } = require('../../common/ids');
 const { nowIso } = require('../../common/time');
 const { newestFirst } = require('../../common/lists');
 const { requireRole } = require('../../middleware/auth');
+const { checkExpiry } = require('./expiry');
 
 const router = Router();
 const methods = store.collection('payment_methods');
@@ -29,6 +32,7 @@ function methodView(method) {
     type: method.type,
     detail: method.detail,
     account_name: method.account_name,
+    expiry: method.expiry ?? null,
     is_default: Boolean(method.is_default),
   };
 }
@@ -67,6 +71,10 @@ router.post('/payment-methods', customersOnly, async (req, res) => {
   const type = validate.oneOf(body.type, 'type', TYPES);
   const detail = detailFor(type, body.account_number);
   const accountName = validate.text(body.account_name, 'account_name', { required: type !== 'cashOnDelivery', max: 60 });
+  // The app always sends a card's expiry; older clients may leave it out.
+  const expiry = type === 'card' && body.expiry !== undefined && body.expiry !== null && body.expiry !== ''
+    ? checkExpiry(body.expiry)
+    : null;
 
   const own = await methods.find({ customer_id: req.user.id });
   if (own.some((item) => item.type === type && item.detail === detail)) {
@@ -78,10 +86,38 @@ router.post('/payment-methods', customersOnly, async (req, res) => {
     type,
     detail,
     account_name: accountName,
+    expiry,
     is_default: own.length === 0,
     created_at: nowIso(),
   });
   res.status(201).json(methodView(method));
+});
+
+// PUT /api/payment-methods/:id — edit a saved method. Each field is optional;
+// a card's number may be left out to keep the saved one.
+router.put('/payment-methods/:id', customersOnly, async (req, res) => {
+  const method = await ownMethod(req);
+  if (method.type === 'cashOnDelivery') throw conflict('Cash on delivery has nothing to edit');
+  const body = validate.body(req);
+  const changes = {};
+  if (body.account_number !== undefined && body.account_number !== null && body.account_number !== '') {
+    changes.detail = detailFor(method.type, body.account_number);
+  }
+  if (body.account_name !== undefined) {
+    changes.account_name = validate.text(body.account_name, 'account_name', { max: 60 });
+  }
+  if (method.type === 'card' && body.expiry !== undefined && body.expiry !== null && body.expiry !== '') {
+    changes.expiry = checkExpiry(body.expiry);
+  }
+  if (Object.keys(changes).length === 0) throw badRequest('Send the details to change');
+  if (changes.detail) {
+    const own = await methods.find({ customer_id: req.user.id });
+    if (own.some((item) => item.id !== method.id && item.type === method.type && item.detail === changes.detail)) {
+      throw conflict('This payment method is already saved');
+    }
+  }
+  changes.updated_at = nowIso();
+  res.json(methodView(await methods.updateById(method.id, changes)));
 });
 
 // PUT /api/payment-methods/:id/default

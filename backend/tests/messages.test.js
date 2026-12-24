@@ -26,7 +26,7 @@ describe('C1 notifications', () => {
     const res = await get('/api/notifications', 'C001');
     assert.equal(res.status, 200);
     assert.ok(res.body.length > 0);
-    assert.deepEqual(Object.keys(res.body[0]).sort(), ['body', 'created_at', 'id', 'is_read', 'title', 'type']);
+    assert.deepEqual(Object.keys(res.body[0]).sort(), ['body', 'chat_with', 'created_at', 'id', 'is_read', 'order_id', 'title', 'type']);
     for (let i = 1; i < res.body.length; i += 1) assert.ok(res.body[i - 1].created_at >= res.body[i].created_at);
     const own = await store.collection('notifications').count({ user_id: 'C001' });
     assert.equal(res.body.length, own);
@@ -83,6 +83,7 @@ describe('C2 chat', () => {
     const toCustomer = await latest('C001');
     assert.equal(toCustomer.type, 'chat');
     assert.equal(toCustomer.title, "New message from Sana's Couture");
+    assert.equal(toCustomer.order_id, 'ORD-1001', 'the notification carries the order so the app can open its chat');
     await post('/api/orders/ORD-1001/messages', 'C001', { text: 'Thanks!' });
     assert.equal((await latest('T001')).type, 'message');
   });
@@ -114,6 +115,48 @@ describe('C2 chat', () => {
     assert.equal((await put('/api/orders/ORD-1001/messages/read', 'T001')).status, 204);
     assert.equal((await get('/api/conversations', 'T001')).body[0].unread_count, 0);
     assert.equal((await put('/api/orders/ORD-1001/messages/read', 'C002')).status, 403);
+  });
+});
+
+describe('C2b direct (pre-order) chat', () => {
+  it('lets a customer chat with a tailor before any order, and the tailor reply', async () => {
+    const res = await post('/api/chats/T003/messages', 'C001', { text: 'Hi, can you make a party dress?' });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.order_id, null);
+    assert.equal(res.body.sender_id, 'C001');
+    assert.equal(res.body.receiver_id, 'T003');
+    assert.deepEqual(Object.keys(res.body).sort(), [
+      'created_at', 'file_url', 'id', 'is_read', 'order_id', 'receiver_id', 'sender_id', 'text', 'type',
+    ]);
+    const note = await latest('T003');
+    assert.equal(note.type, 'message');
+    assert.equal(note.chat_with, 'C001', 'the notification points back to this chat');
+    assert.equal(note.order_id, null);
+    const seen = await get('/api/chats/C001/messages', 'T003');
+    assert.deepEqual(seen.body.map((m) => m.text), ['Hi, can you make a party dress?']);
+    const reply = await post('/api/chats/C001/messages', 'T003', { text: 'Yes, of course!' });
+    assert.equal(reply.body.sender_id, 'T003');
+    assert.equal((await get('/api/chats/T003/messages', 'C001')).body.length, 2);
+  });
+
+  it('shows the direct thread in both lists and marks it read', async () => {
+    await post('/api/chats/T003/messages', 'C001', { text: 'Hello' });
+    const direct = (await get('/api/conversations', 'C001')).body.find((c) => c.order_id === null && c.other_user_id === 'T003');
+    assert.ok(direct, 'the direct thread appears for the customer');
+    assert.equal(direct.garment_type, null);
+    assert.equal(direct.last_message, 'Hello');
+    const forTailor = (await get('/api/conversations', 'T003')).body.find((c) => c.order_id === null && c.other_user_id === 'C001');
+    assert.equal(forTailor.unread_count, 1);
+    assert.equal((await put('/api/chats/C001/messages/read', 'T003')).status, 204);
+    const after = (await get('/api/conversations', 'T003')).body.find((c) => c.order_id === null && c.other_user_id === 'C001');
+    assert.equal(after.unread_count, 0);
+  });
+
+  it('pairs only a customer with a tailor', async () => {
+    assert.equal((await post('/api/chats/C002/messages', 'C001', { text: 'hi' })).status, 404, 'customer to customer');
+    assert.equal((await post('/api/chats/ZZZ/messages', 'C001', { text: 'hi' })).status, 404, 'unknown user');
+    assert.equal((await post('/api/chats/T003/messages', 'C001', { text: '' })).status, 400, 'empty message');
+    assert.equal((await request(app).get('/api/chats/T003/messages')).status, 401, 'signed out');
   });
 });
 

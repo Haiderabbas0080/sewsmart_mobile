@@ -17,15 +17,19 @@
 //   POST /api/streams/:id/join, /leave, /like
 //   POST /api/streams/:id/gifts       { gift } charged to the default payment method
 
+const fsp = require('node:fs/promises');
+
 const { Router } = require('express');
 
 const store = require('../../db/store');
 const validate = require('../../common/validate');
-const { notFound, forbidden, conflict } = require('../../common/errors');
+const { notFound, forbidden, conflict, badRequest } = require('../../common/errors');
 const { nextId, defineIdKind } = require('../../common/ids');
 const { nowIso } = require('../../common/time');
 const { displayName, shortName, loadUsers } = require('../../common/people');
 const { requireRole } = require('../../middleware/auth');
+const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
+const { isExpired } = require('../payments/expiry');
 
 defineIdKind('stream', { collection: 'streams', prefix: 'LIVE', digits: 4, start: 1001 });
 defineIdKind('streamMessage', { collection: 'stream_messages', prefix: 'LM' });
@@ -40,6 +44,9 @@ const garments = store.collection('garments');
 const signedIn = requireRole('customer', 'tailor');
 const tailorsOnly = requireRole('tailor');
 const customersOnly = requireRole('customer');
+// The live "video" is sent as camera snapshots (~1 per second). Only the newest
+// frame is kept per stream; the previous file is deleted as the next arrives.
+const frameUpload = createUpload({ folder: 'streams', allow: 'images', maxFiles: 1 });
 
 const CATEGORIES = ['Bridal Work', 'Stitching Tutorial', 'Design Showcase', 'Q&A Session'];
 // The gifts the app offers, in rupees.
@@ -47,6 +54,9 @@ const GIFTS = { Star: 10, Rose: 50, Diamond: 100, Crown: 500 };
 const CHAT_LINES = 40;
 // The gifts named in recent_gifts, so the host and the viewers see who sent what.
 const RECENT_GIFTS = 5;
+// A live stream with no camera frame for this long is treated as abandoned
+// (the app closed without ending it) and ended when it is next read.
+const STALE_MS = 6 * 60 * 60 * 1000;
 
 // userId is the caller, so each recent gift says whether it is their own
 // (mine), and the app does not show their own gift twice.
@@ -95,10 +105,25 @@ async function sendStream(req, res, stream, status = 200) {
   res.status(status).json(await streamView(stream, await loadUsers(), req.user.id));
 }
 
+// Ends a stream the way PUT /end does: viewers leave, the last frame goes.
+async function endStream(stream) {
+  await viewers.deleteMany({ stream_id: stream.id });
+  if (stream.frame_path) await fsp.rm(stream.frame_path, { force: true }).catch(() => {});
+  return streams.updateById(stream.id, {
+    status: 'ended', viewers: 0, ended_at: nowIso(), frame_path: null, frame_url: null, frame_at: null,
+  });
+}
+
+async function endIfStale(stream) {
+  if (stream.status !== 'live') return stream;
+  const lastActive = Date.parse(stream.frame_at ?? stream.started_at);
+  return Date.now() - lastActive > STALE_MS ? endStream(stream) : stream;
+}
+
 async function findStream(id) {
   const stream = await streams.findById(id);
   if (!stream) throw notFound('Live stream not found');
-  return stream;
+  return endIfStale(stream);
 }
 
 async function ownLiveStream(req) {
@@ -125,7 +150,8 @@ router.post('/streams', tailorsOnly, async (req, res) => {
   const title = validate.text(body.title, 'title', { min: 3, max: 80 });
   const category = validate.oneOf(body.category, 'category', CATEGORIES);
   const giftsEnabled = body.gifts_enabled === undefined ? true : validate.boolean(body.gifts_enabled, 'gifts_enabled');
-  if (await streams.findOne({ tailor_id: req.user.id, status: 'live' })) {
+  const current = await streams.findOne({ tailor_id: req.user.id, status: 'live' });
+  if (current && (await endIfStale(current)).status === 'live') {
     throw conflict('End your current live stream first');
   }
   const stream = await streams.insert({
@@ -149,6 +175,7 @@ router.post('/streams', tailorsOnly, async (req, res) => {
 // GET /api/streams?status=live
 router.get('/streams', signedIn, async (req, res) => {
   const status = validate.oneOf(req.query.status, 'status', ['live', 'ended'], { required: false, fallback: 'live' });
+  await Promise.all((await streams.find({ status: 'live' })).map(endIfStale));
   const list = (await streams.find({ status })).sort((a, b) => b.viewers - a.viewers || b.started_at.localeCompare(a.started_at));
   const usersById = await loadUsers();
   res.json(await Promise.all(list.map((stream) => streamView(stream, usersById, req.user.id))));
@@ -157,6 +184,37 @@ router.get('/streams', signedIn, async (req, res) => {
 // GET /api/streams/:id
 router.get('/streams/:id', signedIn, async (req, res) => {
   await sendStream(req, res, await findStream(req.params.id));
+});
+
+// POST /api/streams/:id/frame — the host's camera sends its latest snapshot
+// (multipart field "frame"), about once a second. Only the newest frame is
+// kept, so the previous file is removed. 204, no body: the host does not need
+// an answer each second.
+router.post('/streams/:id/frame', tailorsOnly, frameUpload.single('frame'), checkFiles, async (req, res) => {
+  const stream = await ownLiveStream(req);
+  if (!req.file) throw badRequest('frame is required');
+  const previous = stream.frame_path;
+  await streams.updateById(stream.id, {
+    frame_path: req.file.path,
+    frame_url: fileUrl(req, req.file),
+    frame_at: nowIso(),
+  });
+  if (previous && previous !== req.file.path) {
+    await fsp.rm(previous, { force: true }).catch(() => {});
+  }
+  res.status(204).end();
+});
+
+// GET /api/streams/:id/frame — the latest frame for a viewer to show, or nulls
+// before the first frame or once the stream has ended. Kept separate from the
+// stream view so a viewer can refresh the picture often without the rest.
+router.get('/streams/:id/frame', signedIn, async (req, res) => {
+  const stream = await findStream(req.params.id);
+  const live = stream.status === 'live';
+  res.json({
+    frame_url: live ? (stream.frame_url ?? null) : null,
+    frame_at: live ? (stream.frame_at ?? null) : null,
+  });
 });
 
 // PUT /api/streams/:id/pin
@@ -172,11 +230,11 @@ router.put('/streams/:id/pin', tailorsOnly, async (req, res) => {
   await sendStream(req, res, await streams.updateById(stream.id, { pinned_garment_id: garmentId }));
 });
 
-// PUT /api/streams/:id/end — the viewers leave with it.
+// PUT /api/streams/:id/end — the viewers leave with it, and the last frame is
+// deleted so nothing of the video is kept after the stream.
 router.put('/streams/:id/end', tailorsOnly, async (req, res) => {
   const stream = await ownLiveStream(req);
-  await viewers.deleteMany({ stream_id: stream.id });
-  await sendStream(req, res, await streams.updateById(stream.id, { status: 'ended', viewers: 0, ended_at: nowIso() }));
+  await sendStream(req, res, await endStream(stream));
 });
 
 // GET /api/streams/:id/messages
@@ -246,6 +304,9 @@ router.post('/streams/:id/gifts', customersOnly, async (req, res) => {
     (item) => item.customer_id === req.user.id && item.is_default && item.type !== 'cashOnDelivery',
   );
   if (!method) throw conflict('Choose a default payment method other than cash on delivery to send gifts');
+  if (method.type === 'card' && isExpired(method.expiry)) {
+    throw conflict('Your default card has expired. Choose another default payment method to send gifts');
+  }
 
   await gifts.insert({
     id: nextId('streamGift'),

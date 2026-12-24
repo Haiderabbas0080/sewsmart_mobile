@@ -61,6 +61,10 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   // The clock ticks every second; the numbers, the chat and the gifts come
   // from the API every 3 seconds (docs/API.md 3.16).
   Timer? _clock, _pollTimer;
+  // The live picture: the tailor's camera snapshots, refreshed about once a
+  // second. Null until the first frame arrives (then the avatar shows).
+  StreamFrame? _frame;
+  Timer? _frameTimer;
   late final AnimationController _pulseCtrl;
   late final Animation<double> _pulse;
 
@@ -91,6 +95,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   void dispose() {
     _clock?.cancel();
     _pollTimer?.cancel();
+    _frameTimer?.cancel();
     _pulseCtrl.dispose();
     _chatCtrl.dispose();
     _chatScroll.dispose();
@@ -125,8 +130,18 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
       _endLocally();
     } else {
       _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
+      _frameTimer = Timer.periodic(const Duration(milliseconds: 1100), (_) => _pollFrame());
+      _pollFrame();
     }
     _scrollChatToEnd();
+  }
+
+  // The latest camera snapshot for the stage. A null answer (before the first
+  // frame or a dropped poll) keeps the last picture rather than flickering.
+  Future<void> _pollFrame() async {
+    if (_ended) return;
+    final frame = await CustomerService().getStreamFrame(_stream.id);
+    if (mounted && !_ended && frame != null) setState(() => _frame = frame);
   }
 
   void _applyStream(LiveStream stream) {
@@ -201,7 +216,8 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   void _endLocally() {
     _clock?.cancel();
     _pollTimer?.cancel();
-    if (mounted) setState(() => _ended = true);
+    _frameTimer?.cancel();
+    if (mounted) setState(() { _ended = true; _frame = null; });
   }
 
   String get _duration {
@@ -442,7 +458,27 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
                 ),
               ),
             ),
-            Center(child: _buildStage()),
+            // The live picture: the tailor's camera frames fill the stage; the
+            // avatar shows only until the first frame (or after the stream ends).
+            if (_frame != null && !_ended) ...[
+              Positioned.fill(child: _buildFrameLayer()),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.30),
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.55),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (_frame == null || _ended) Center(child: _buildStage()),
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 8, 4, 0),
@@ -522,6 +558,19 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   }
 
   // The tailor's avatar where the video will be.
+  // The latest camera frame, filling the stage. gaplessPlayback keeps the
+  // current picture while the next loads, so the ~1s refresh does not flicker;
+  // frame.at makes each URL unique so a new frame is fetched, not the cached one.
+  Widget _buildFrameLayer() {
+    final frame = _frame!;
+    return Image.network(
+      '${frame.url}?v=${Uri.encodeComponent(frame.at)}',
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+    );
+  }
+
   Widget _buildStage() {
     return AnimatedBuilder(
       animation: _pulse,

@@ -6,6 +6,10 @@ import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../services/customer_service.dart';
 import '../../../core/services/notification_service.dart';
+import 'order_tracking_screen.dart';
+import '../../tailor/screens/tailor_chat_screen.dart';
+import '../../../core/utils/notification_links.dart';
+import '../../../navigation/app_router.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -31,15 +35,53 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (mounted) setState(() { _notifications = list; _loading = false; });
   }
 
-  // PUT /api/notifications/read-all
+  // PUT /api/notifications/read-all. Each keeps where it leads.
   void _markAllRead() {
     NotificationService().markAllRead();
+    setState(() => _notifications = _notifications.map((n) => n.asRead()).toList());
+  }
+
+  void _markOneRead(NotificationModel n) {
+    if (n.isRead) return;
+    NotificationService().markRead(n.id);
     setState(() {
-      _notifications = _notifications.map((n) => NotificationModel(
-        id: n.id, title: n.title, body: n.body,
-        type: n.type, isRead: true, createdAt: n.createdAt,
-      )).toList();
+      _notifications = [for (final x in _notifications) x.id == n.id ? x.asRead() : x];
     });
+  }
+
+  // Opens what the notification is about: a direct chat, an order's chat, the
+  // order's tracking page, or the Chat tab. A notice with nothing to open
+  // shows its full text.
+  Future<void> _open(NotificationModel n) async {
+    _markOneRead(n);
+    final nav = Navigator.of(context);
+    if (n.chatWith != null) {
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), otherUserId: n.chatWith)));
+      return;
+    }
+    final orderId = orderIdOf(n);
+    if (isChatNotification(n)) {
+      if (orderId != null) {
+        nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), orderId: orderId)));
+      } else {
+        nav.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainNavigationCustomer(initialIndex: 3)),
+          (route) => false,
+        );
+      }
+      return;
+    }
+    if (orderId == null) {
+      showNotificationDetail(context, n);
+      return;
+    }
+    final order = await CustomerService().getOrder(orderId);
+    if (!mounted) return;
+    if (order == null) {
+      showOrderGone(context);
+      return;
+    }
+    nav.push(MaterialPageRoute(builder: (_) => OrderTrackingScreen(order: order)));
   }
 
   IconData _iconForType(String type) {
@@ -64,6 +106,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   String _timeAgo(DateTime dt) {
     final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     return '${diff.inDays}d ago';
@@ -134,7 +177,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                               itemBuilder: (context, i) {
                                 final n = _notifications[i];
                                 final color = _colorForType(n.type);
-                                return AnimatedContainer(
+                                return GestureDetector(
+                                  onTap: () => _open(n),
+                                  child: AnimatedContainer(
                                   duration: const Duration(milliseconds: 200),
                                   decoration: BoxDecoration(
                                     color: n.isRead ? AppColors.card : AppColors.primary.withValues(alpha: 0.06),
@@ -211,6 +256,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                         ),
                                       ],
                                     ),
+                                  ),
                                   ),
                                 );
                               },

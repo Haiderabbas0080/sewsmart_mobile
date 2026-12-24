@@ -152,6 +152,7 @@ router.put('/admin/disputes/:id/resolve', requireAdmin, async (req, res) => {
       type: 'issue_resolved',
       title: 'Dispute resolved',
       body: `The problem reported on order ${order.id} was resolved: ${RESOLUTION_TEXT[resolution]}.${notes ? ` ${notes}` : ''}`,
+      order_id: order.id,
     };
     await Promise.all([notify(order.customer_id, message), notify(order.tailor_id, message)]);
   }

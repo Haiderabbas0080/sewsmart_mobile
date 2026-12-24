@@ -80,16 +80,20 @@ router.post('/payments', requireRole('customer'), async (req, res) => {
       ...paid,
     });
 
+  await orders.updateById(order.id, { payment_status: 'paid' });
+
   const customer = await users.findById(req.user.id);
   await notify(order.tailor_id, {
     type: 'payment',
     title: 'Payment received',
     body: `${displayName(customer)} paid Rs ${payment.amount} for order ${order.id}.`,
+    order_id: order.id,
   });
   await notify(order.customer_id, {
     type: 'payment',
     title: 'Payment successful',
     body: `Rs ${payment.amount} paid for order ${order.id}. Transaction ${payment.transaction_id}.`,
+    order_id: order.id,
   });
   res.status(201).json(paymentView(payment));
 });

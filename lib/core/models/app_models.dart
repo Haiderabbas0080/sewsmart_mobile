@@ -51,6 +51,10 @@ class OrderModel {
   // From the order's delivery_schedule (docs/API.md 3.26): pending_reply,
   // confirmed or rescheduled, and the time slot the customer chose.
   final String? scheduleStatus, deliverySlot;
+  // unpaid, paid or refunded (docs/API.md 3.5).
+  final String paymentStatus;
+  final double subtotal, discount;
+  final String? couponCode;
 
   const OrderModel({
     required this.id, required this.customerId, required this.tailorId,
@@ -59,7 +63,43 @@ class OrderModel {
     required this.measurements, required this.createdAt,
     this.hasDesignRef = false, this.designRefUrl, this.scheduledPickup, this.scheduledDelivery,
     this.notes, this.scheduleStatus, this.deliverySlot,
-  });
+    this.paymentStatus = 'paid', double? subtotal, this.discount = 0, this.couponCode,
+  }) : subtotal = subtotal ?? amount;
+
+  bool get isPaid => paymentStatus == 'paid';
+  bool get isUnpaid => paymentStatus == 'unpaid';
+  // A customer can still cancel while the tailor has not accepted.
+  // The measurements by name, in inches. Orders placed in the app store them
+  // as "C:36 W:30 H:38 L:42 S:15"; the sample orders as "36-30-38" (chest,
+  // waist, hip). A value the order does not have is left out.
+  Map<String, String> get measurementValues {
+    const names = ['Chest', 'Waist', 'Hip', 'Length', 'Shoulder'];
+    final raw = measurements.trim();
+    final values = <String, String>{};
+    if (raw.contains(':')) {
+      const keys = {'C': 'Chest', 'W': 'Waist', 'H': 'Hip', 'L': 'Length', 'S': 'Shoulder'};
+      for (final part in raw.split(RegExp(r'\s+'))) {
+        final pair = part.split(':');
+        final name = keys[pair.first];
+        if (pair.length == 2 && name != null && pair[1].isNotEmpty) values[name] = pair[1];
+      }
+    } else {
+      final parts = raw.split('-');
+      for (var i = 0; i < parts.length && i < names.length; i++) {
+        if (parts[i].trim().isNotEmpty) values[names[i]] = parts[i].trim();
+      }
+    }
+    return {for (final name in names) if (values[name] != null) name: values[name]!};
+  }
+
+  // "Chest 36" · Waist 30" · ...", or the stored text if it cannot be read.
+  String get measurementsText {
+    final values = measurementValues;
+    if (values.isEmpty) return measurements.trim();
+    return values.entries.map((e) => '${e.key} ${e.value}"').join(' · ');
+  }
+
+  bool get canCancel => status == OrderStatus.pending;
 
   factory OrderModel.fromJson(Map<String, dynamic> j) {
     final schedule = j['delivery_schedule'] is Map
@@ -82,6 +122,10 @@ class OrderModel {
       scheduledDelivery: day('delivery_date'),
       scheduleStatus: schedule?['status'] as String?,
       deliverySlot: schedule?['delivery_slot'] as String?,
+      paymentStatus: (j['payment_status'] as String?) ?? 'paid',
+      subtotal: (j['subtotal'] as num?)?.toDouble(),
+      discount: ((j['discount'] ?? 0) as num).toDouble(),
+      couponCode: j['coupon_code'] as String?,
     );
   }
 
@@ -96,6 +140,7 @@ class OrderModel {
     designRefUrl: designRefUrl,
     scheduledPickup: scheduledPickup, scheduledDelivery: scheduledDelivery,
     notes: notes, scheduleStatus: scheduleStatus, deliverySlot: deliverySlot,
+    paymentStatus: paymentStatus, subtotal: subtotal, discount: discount, couponCode: couponCode,
   );
 
   String get statusLabel {
@@ -171,19 +216,31 @@ class MessageModel {
 // ── Notification ──────────────────────────────────────────────────────────────
 class NotificationModel {
   final String id, title, body, type;
+  // Where tapping leads: orderId for an order (its chat or tracking), chatWith
+  // for a direct chat (the other user's id). Both null for account notices.
+  final String? orderId, chatWith;
   final bool isRead;
   final DateTime createdAt;
 
   const NotificationModel({
     required this.id, required this.title, required this.body,
     required this.type, required this.isRead, required this.createdAt,
+    this.orderId, this.chatWith,
   });
 
   factory NotificationModel.fromJson(Map<String, dynamic> j) => NotificationModel(
     id: j['id'], title: j['title'], body: j['body'] ?? '',
     type: j['type'] ?? '',
+    orderId: j['order_id'] as String?,
+    chatWith: j['chat_with'] as String?,
     isRead: j['is_read'] ?? false,
     createdAt: DateTime.parse(j['created_at']),
+  );
+
+  // The same notification marked read, keeping where it leads.
+  NotificationModel asRead() => NotificationModel(
+    id: id, title: title, body: body, type: type, isRead: true,
+    createdAt: createdAt, orderId: orderId, chatWith: chatWith,
   );
 }
 
@@ -311,21 +368,24 @@ class SavedPaymentMethod {
   final String id;
   final String type; // jazzCash, easyPaisa, bank, card, cashOnDelivery
   final String detail, accountName;
+  // A card's expiry as MM/YY, null for other types.
+  final String? expiry;
   final bool isDefault;
 
   const SavedPaymentMethod({
     required this.id, required this.type, required this.detail,
-    this.accountName = '', this.isDefault = false,
+    this.accountName = '', this.expiry, this.isDefault = false,
   });
 
   factory SavedPaymentMethod.fromJson(Map<String, dynamic> j) => SavedPaymentMethod(
     id: j['id'], type: j['type'], detail: j['detail'] ?? '',
-    accountName: j['account_name'] ?? '', isDefault: j['is_default'] ?? false,
+    accountName: j['account_name'] ?? '', expiry: j['expiry'],
+    isDefault: j['is_default'] ?? false,
   );
 
   SavedPaymentMethod copyWith({bool? isDefault}) => SavedPaymentMethod(
     id: id, type: type, detail: detail, accountName: accountName,
-    isDefault: isDefault ?? this.isDefault,
+    expiry: expiry, isDefault: isDefault ?? this.isDefault,
   );
 }
 
@@ -385,18 +445,23 @@ class WithdrawalModel {
 // ── Chat Conversation ─────────────────────────────────────────────────────────
 // One conversation per order, between its customer and its tailor.
 class ConversationModel {
-  final String orderId, garmentType, otherUserId, otherUserName, lastMessage;
+  // orderId and garmentType are null for a direct (pre-order) chat.
+  final String? orderId, garmentType;
+  final String otherUserId, otherUserName, lastMessage;
   final DateTime? lastMessageAt;
   final int unreadCount;
 
   const ConversationModel({
-    required this.orderId, required this.garmentType, required this.otherUserId,
+    this.orderId, this.garmentType, required this.otherUserId,
     required this.otherUserName, this.lastMessage = '', this.lastMessageAt,
     this.unreadCount = 0,
   });
 
+  // A conversation started before any order, keyed by the other user.
+  bool get isDirect => orderId == null;
+
   factory ConversationModel.fromJson(Map<String, dynamic> j) => ConversationModel(
-    orderId: j['order_id'], garmentType: j['garment_type'],
+    orderId: j['order_id'] as String?, garmentType: j['garment_type'] as String?,
     otherUserId: j['other_user_id'], otherUserName: j['other_user_name'],
     lastMessage: j['last_message'] ?? '',
     lastMessageAt: j['last_message_at'] == null ? null : DateTime.parse(j['last_message_at']),
@@ -467,6 +532,15 @@ class TryOnResult {
 }
 
 // ── Live Stream ───────────────────────────────────────────────────────────────
+// The latest live-stream frame (docs/API.md 3.16): a camera snapshot URL and
+// when it was taken. `at` is added to the URL so the newest frame loads instead
+// of a cached one.
+class StreamFrame {
+  final String url;
+  final String at;
+  const StreamFrame({required this.url, required this.at});
+}
+
 class LiveGift {
   final String name;
   final int amount, count;

@@ -1,5 +1,6 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/models/app_models.dart';
@@ -45,7 +46,6 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   int    _likes      = 0;
   double _earnings   = 0;
   int    _durSec     = 0;
-  bool   _muted      = false;
 
   // ── Chat ──────────────────────────────────────────────────────────────────
   final List<_Msg> _msgs = [];
@@ -71,6 +71,16 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   // The clock ticks every second; the numbers and the chat come every 3 seconds.
   Timer? _clockTmr, _pollTmr;
 
+  // ── Camera ──────────────────────────────────────────────────────────────────
+  // The real camera. Its preview shows here, and while live a snapshot goes to
+  // the server about once a second (the viewer's "video"). _frameTmr drives it.
+  CameraController? _cam;
+  List<CameraDescription> _cameras = [];
+  bool _camReady = false;
+  String? _camError;
+  Timer? _frameTmr;
+  bool _sendingFrame = false;
+
   // ── Animations ────────────────────────────────────────────────────────────
   late final AnimationController _pulseCtrl;
   late final Animation<double>   _pulseAnim;
@@ -95,6 +105,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
       ..repeat(reverse: true);
     _pulseAnim = Tween<double>(begin: 0.88, end: 1.0).animate(
         CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+    _initCamera();
   }
 
   @override
@@ -103,8 +114,98 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     _chatScroll.dispose();
     _clockTmr?.cancel();
     _pollTmr?.cancel();
+    _frameTmr?.cancel();
+    _cam?.dispose();
     _pulseCtrl.dispose();
     super.dispose();
+  }
+
+  // ── Camera ──────────────────────────────────────────────────────────────────
+  // Opens the camera so the preview works in setup and the snapshots work while
+  // live. A missing camera or a denied permission just leaves a friendly note;
+  // the stream still runs (chat, gifts, numbers) without the picture.
+  Future<void> _initCamera() async {
+    try {
+      _cameras = await availableCameras();
+      if (_cameras.isEmpty) {
+        if (mounted) setState(() => _camError = 'No camera found on this device');
+        return;
+      }
+      await _openCamera();
+    } catch (_) {
+      if (mounted) setState(() => _camError = 'Camera unavailable — allow camera access');
+    }
+  }
+
+  Future<void> _openCamera() async {
+    final want = _frontCam ? CameraLensDirection.front : CameraLensDirection.back;
+    final desc = _cameras.firstWhere((c) => c.lensDirection == want, orElse: () => _cameras.first);
+    final controller = CameraController(
+      desc,
+      ResolutionPreset.medium, // ~480p keeps each snapshot small over the network
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+    try {
+      await controller.initialize();
+    } catch (_) {
+      await controller.dispose();
+      if (mounted) setState(() { _camReady = false; _camError = 'Camera unavailable — allow camera access'; });
+      return;
+    }
+    if (!mounted) { await controller.dispose(); return; }
+    final old = _cam;
+    setState(() { _cam = controller; _camReady = true; _camError = null; });
+    await old?.dispose();
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2) return;
+    setState(() { _frontCam = !_frontCam; _camReady = false; });
+    await _openCamera();
+  }
+
+  // Starts sending snapshots while live. Each tick captures one frame and posts
+  // it; a slow or failed send simply skips that frame.
+  void _startFrames(String streamId) {
+    _frameTmr?.cancel();
+    _frameTmr = Timer.periodic(const Duration(milliseconds: 1300), (_) => _sendFrame(streamId));
+  }
+
+  void _stopFrames() {
+    _frameTmr?.cancel();
+    _frameTmr = null;
+  }
+
+  Future<void> _sendFrame(String streamId) async {
+    final cam = _cam;
+    if (cam == null || !_camReady || _sendingFrame || _phase != _Phase.live) return;
+    if (cam.value.isTakingPicture) return;
+    _sendingFrame = true;
+    try {
+      final shot = await cam.takePicture();
+      final bytes = await shot.readAsBytes();
+      await _tailors.sendStreamFrame(streamId, bytes);
+    } catch (_) {
+      // Skip this frame; the next tick tries again.
+    }
+    _sendingFrame = false;
+  }
+
+  // The live camera preview filling its box, or the given placeholder until the
+  // camera is ready. previewSize is landscape, so width and height are swapped
+  // for the portrait screen.
+  Widget _cameraLayer({required Widget placeholder}) {
+    final cam = _cam;
+    if (!_camReady || cam == null) return placeholder;
+    return FittedBox(
+      fit: BoxFit.cover,
+      child: SizedBox(
+        width: cam.value.previewSize?.height ?? 1080,
+        height: cam.value.previewSize?.width ?? 1920,
+        child: CameraPreview(cam),
+      ),
+    );
   }
 
   // The first letter of the business name, for the avatar.
@@ -188,6 +289,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     _pollTmr = Timer.periodic(const Duration(seconds: 3), (_) => _poll());
     _poll();
     _loadGarments();
+    _startFrames(stream.id);
   }
 
   void _applyNumbers(LiveStream stream) {
@@ -334,6 +436,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   void _finish(LiveStream ended) {
     _clockTmr?.cancel();
     _pollTmr?.cancel();
+    _stopFrames();
     setState(() {
       _stream = ended;
       _applyNumbers(ended);
@@ -344,11 +447,12 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   }
 
   void _resetToSetup() {
+    _stopFrames();
     setState(() {
       _phase = _Phase.setup;
       _stream = null;
       _viewers = 0; _peakView = 0; _likes = 0;
-      _earnings = 0; _durSec = 0; _muted = false;
+      _earnings = 0; _durSec = 0;
       _msgs.clear(); _pops.clear(); _giftCounts.clear();
       _seenLines.clear(); _seenGifts.clear();
       _titleCtrl.clear();
@@ -430,7 +534,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       Text('Live Stream', style: GoogleFonts.poppins(
                           color: DarkColors.textPrimary,
                           fontWeight: FontWeight.bold, fontSize: 18)),
-                      Text('Go live & earn passive income',
+                      Text('Show your work live, get orders and gifts',
                           style: GoogleFonts.poppins(
                               color: DarkColors.textMuted, fontSize: 11)),
                     ]),
@@ -445,35 +549,40 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(color: DarkColors.divider),
                   ),
-                  child: Stack(alignment: Alignment.center, children: [
-                    // Animated glow ring
-                    AnimatedBuilder(
-                      animation: _pulseAnim,
-                      builder: (ctx, child) => Transform.scale(
-                        scale: _pulseAnim.value,
-                        child: Container(
-                          width: 98, height: 98,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: DarkColors.tealLight.withValues(alpha: 0.35),
-                                width: 2),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Stack(alignment: Alignment.center, children: [
+                    // Real camera preview, or the avatar until the camera is ready.
+                    Positioned.fill(
+                      child: _cameraLayer(
+                        placeholder: Stack(alignment: Alignment.center, children: [
+                          AnimatedBuilder(
+                            animation: _pulseAnim,
+                            builder: (ctx, child) => Transform.scale(
+                              scale: _pulseAnim.value,
+                              child: Container(
+                                width: 98, height: 98,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                      color: DarkColors.tealLight.withValues(alpha: 0.35),
+                                      width: 2),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    ),
-                    // Avatar circle
-                    Container(
-                      width: 72, height: 72,
-                      decoration: const BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                            colors: [DarkColors.teal, DarkColors.tealLight]),
-                      ),
-                      child: const Center(
-                        child: Text('S',
-                            style: TextStyle(color: Colors.white,
-                                fontWeight: FontWeight.bold, fontSize: 38)),
+                          Container(
+                            width: 72, height: 72,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                  colors: [DarkColors.teal, DarkColors.tealLight]),
+                            ),
+                            child: const Center(
+                              child: Icon(Icons.videocam_rounded, color: Colors.white, size: 34),
+                            ),
+                          ),
+                        ]),
                       ),
                     ),
                     // PREVIEW badge
@@ -488,10 +597,11 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                             fontWeight: FontWeight.bold)),
                       ),
                     ),
-                    // Flip camera
+                    // Flip camera, only with a second camera to flip to.
+                    if (_cameras.length > 1)
                     Positioned(top: 8, right: 10,
                       child: GestureDetector(
-                        onTap: () => setState(() => _frontCam = !_frontCam),
+                        onTap: _switchCamera,
                         child: Container(
                           width: 36, height: 36,
                           decoration: BoxDecoration(
@@ -502,15 +612,24 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                         ),
                       ),
                     ),
-                    // Camera label
+                    // Camera label / status
                     Positioned(bottom: 10,
-                      child: Text(
-                        _frontCam ? '📷 Front Camera' : '📷 Back Camera',
-                        style: GoogleFonts.poppins(
-                            color: DarkColors.textMuted, fontSize: 11),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                            color: Colors.black38,
+                            borderRadius: BorderRadius.circular(8)),
+                        child: Text(
+                          _camError ?? (!_camReady
+                              ? 'Starting camera… allow camera access if asked'
+                              : (_frontCam ? '📷 Front Camera' : '📷 Back Camera')),
+                          style: GoogleFonts.poppins(
+                              color: _camError != null ? DarkColors.gold : Colors.white70, fontSize: 11),
+                        ),
                       ),
                     ),
                   ]),
+                  ),
                 ),
                 const SizedBox(height: 22),
 
@@ -607,12 +726,12 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                     Expanded(child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Enable Gifts & Tips',
+                        Text('Enable Gifts',
                             style: GoogleFonts.poppins(
                                 color: DarkColors.textPrimary,
                                 fontWeight: FontWeight.w600,
                                 fontSize: 13)),
-                        Text('Earn from viewer gifts and donations',
+                        Text('Viewers can send you paid gifts',
                             style: GoogleFonts.poppins(
                                 color: DarkColors.textMuted, fontSize: 11)),
                       ],
@@ -691,7 +810,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                         const Icon(Icons.tips_and_updates_rounded,
                             color: DarkColors.primaryLight, size: 14),
                         const SizedBox(width: 6),
-                        Text('Tips to Maximise Earnings',
+                        Text('Tips to Get More Orders',
                             style: GoogleFonts.poppins(
                                 color: DarkColors.primaryLight,
                                 fontWeight: FontWeight.w600,
@@ -702,7 +821,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                         'Go live between 6 PM – 10 PM (peak hours)',
                         'Show work-in-progress for higher engagement',
                         'Reply to comments — it attracts more gifts',
-                        'Announce your stream on your profile first',
+                        'Tell your customers in chat before you go live',
                         'Pin your best design to drive direct orders',
                       ].map((t) => Padding(
                         padding: const EdgeInsets.only(top: 5),
@@ -747,7 +866,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                             color: Colors.white, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 12),
-                      Text(_starting ? 'GOING LIVE...' : 'GO LIVE',
+                      Text(_starting ? 'Going Live…' : 'Go Live',
                           style: GoogleFonts.poppins(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -782,6 +901,25 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
           ),
         ),
 
+        // ── Live camera, filling the screen while streaming ────────────────
+        Positioned.fill(child: _cameraLayer(placeholder: const SizedBox.shrink())),
+        // A scrim over the video so the chat and stats stay readable.
+        if (_camReady)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.35),
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.55),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
         // ── Animated radial glow ──────────────────────────────────────────
         AnimatedBuilder(
           animation: _pulseAnim,
@@ -799,7 +937,8 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
           ),
         ),
 
-        // ── Tailor avatar (centre) ────────────────────────────────────────
+        // ── Tailor avatar (centre) — only until the camera is live ─────────
+        if (!_camReady)
         Center(
           child: AnimatedBuilder(
             animation: _pulseAnim,
@@ -914,22 +1053,41 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       ? '${(_likes / 1000).toStringAsFixed(1)}k'
                       : '$_likes',
                 ),
-                const SizedBox(height: 16),
-                _SideBtn(
-                  icon: Icons.card_giftcard_rounded,
-                  color: DarkColors.gold,
-                  label: 'Gift',
-                ),
-                const SizedBox(height: 16),
-                _SideBtn(
-                  icon: Icons.share_rounded,
-                  color: DarkColors.info,
-                  label: 'Share',
-                ),
+                // Gift and Share buttons were here; they did nothing on the
+                // host's side, so only the likes count is shown.
               ]),
             ),
           ),
         ),
+
+        // ── PINNED ITEM, as viewers see it ─────────────────────────────────
+        Builder(builder: (context) {
+          final pinnedId = _stream?.pinnedGarmentId;
+          final item = pinnedId == null ? null : _garments.where((g) => g.id == pinnedId).firstOrNull;
+          if (item == null) return const SizedBox.shrink();
+          return SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 52, left: 12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: DarkColors.teal.withValues(alpha: 0.6)),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.push_pin_rounded, color: DarkColors.tealLight, size: 14),
+                    const SizedBox(width: 6),
+                    Text('Pinned: ${item.garment} · Rs ${item.price.toInt()}',
+                        style: GoogleFonts.poppins(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
+            ),
+          );
+        }),
 
         // ── GIFT POP-UPS ──────────────────────────────────────────────────
         SafeArea(
@@ -1006,21 +1164,12 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    // Mute
+                    // No Mic button: the live preview sends pictures only, no
+                    // sound, so muting did nothing.
+                    // Flip, only with a second camera to flip to.
+                    if (_cameras.length > 1)
                     GestureDetector(
-                      onTap: () => setState(() => _muted = !_muted),
-                      child: _CtrlBtn(
-                        icon: _muted
-                            ? Icons.mic_off_rounded
-                            : Icons.mic_rounded,
-                        label: _muted ? 'Muted' : 'Mic',
-                        color: _muted ? DarkColors.error : Colors.white70,
-                      ),
-                    ),
-                    // Flip
-                    GestureDetector(
-                      onTap: () =>
-                          setState(() => _frontCam = !_frontCam),
+                      onTap: _switchCamera,
                       child: const _CtrlBtn(
                           icon: Icons.flip_camera_ios_rounded,
                           label: 'Flip',
@@ -1141,7 +1290,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       _snack(_tailors.lastError ?? 'Could not pin the item', DarkColors.error);
                       return;
                     }
-                    _snack(pinned ? '${item.garment} unpinned' : '${item.garment} pinned for viewers!', DarkColors.teal);
+                    _snack(pinned ? '${item.garment} unpinned' : '${item.garment} pinned for viewers', DarkColors.teal);
                     _poll();
                   },
                   child: Container(
@@ -1273,7 +1422,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                             color: DarkColors.success,
                             fontWeight: FontWeight.bold,
                             fontSize: 38)),
-                    Text('from gifts, tips & stream bonuses',
+                    Text('from viewer gifts',
                         style: GoogleFonts.poppins(
                             color: DarkColors.textMuted, fontSize: 11)),
                   ]),
@@ -1295,7 +1444,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                         Icons.favorite_rounded, DarkColors.error),
                     _StatCard('Duration', _dur,
                         Icons.timer_rounded, DarkColors.primary),
-                    _StatCard('Category', _category.split(' ').first,
+                    _StatCard('Category', _category,
                         Icons.category_rounded, DarkColors.teal),
                   ],
                 ),
@@ -1348,7 +1497,8 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                 ),
                 const SizedBox(height: 26),
 
-                // ── Withdraw button ───────────────────────────────────────────
+                // ── Withdraw button, only when the stream earned something ────
+                if (_earnings > 0)
                 GestureDetector(
                   // POST /api/withdrawals. Payouts have a minimum, as the payout screen explains.
                   onTap: _withdrawEarnings,
@@ -1532,11 +1682,17 @@ class _StatCard extends StatelessWidget {
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Icon(icon, color: color, size: 20),
       const Spacer(),
-      Text(value,
-          style: GoogleFonts.poppins(
-              color: DarkColors.textPrimary,
-              fontWeight: FontWeight.bold,
-              fontSize: 18)),
+      // A long value (a category like "Stitching Tutorial") shrinks to fit.
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(value,
+            maxLines: 1,
+            style: GoogleFonts.poppins(
+                color: DarkColors.textPrimary,
+                fontWeight: FontWeight.bold,
+                fontSize: 18)),
+      ),
       Text(label,
           style: GoogleFonts.poppins(
               color: DarkColors.textMuted, fontSize: 10)),

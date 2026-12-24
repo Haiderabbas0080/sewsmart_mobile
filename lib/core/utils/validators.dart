@@ -16,6 +16,31 @@ class Validators {
         (digits.length == 12 && digits.startsWith('923'));
   }
 
+  // A card expiry as MM/YY with a month of 01 to 12.
+  static bool isExpiryFormat(String value) {
+    final match = RegExp(r'^(\d{2})/(\d{2})$').firstMatch(value.trim());
+    if (match == null) return false;
+    final month = int.parse(match.group(1)!);
+    return month >= 1 && month <= 12;
+  }
+
+  // true when the MM/YY month is already over. A card works to the end of
+  // its expiry month.
+  static bool isCardExpired(String value, {DateTime? now}) {
+    if (!isExpiryFormat(value)) return false;
+    final parts = value.trim().split('/');
+    final last = (2000 + int.parse(parts[1])) * 12 + int.parse(parts[0]);
+    final today = now ?? DateTime.now();
+    return last < today.year * 12 + today.month;
+  }
+
+  // What is wrong with a card expiry, or null.
+  static String? expiryProblem(String value) {
+    if (!isExpiryFormat(value)) return 'Enter the expiry as MM/YY, e.g. 08/29';
+    if (isCardExpired(value)) return 'This card has expired';
+    return null;
+  }
+
   // A CNIC number: 13 digits, with or without dashes (35202-1234567-1).
   static bool isCnic(String value) => digitsOnly(value).length == 13;
 

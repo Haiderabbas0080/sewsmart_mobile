@@ -197,6 +197,13 @@ class CustomerService {
     }
   }
 
+  // PUT /api/orders/:id/cancel — the customer cancels an order the tailor has
+  // not accepted yet. A payment already made is refunded.
+  Future<OrderModel?> cancelOrder(String orderId) => _try(
+        () async => OrderModel.fromJson(ApiClient.asMap(await _api.put('/orders/$orderId/cancel'))),
+        null,
+      );
+
   // ── Saved measurements ──────────────────────────────────────────────────────
   // GET /api/measurements. Null until the customer saves a set.
   Future<MeasurementModel?> getMeasurements() => _try(
@@ -219,11 +226,22 @@ class CustomerService {
 
   // POST /api/payment-methods. type is jazzCash, easyPaisa, bank, card or
   // cashOnDelivery. A card keeps only its last four digits on the server.
-  Future<SavedPaymentMethod?> addPaymentMethod({required String type, String? accountNumber, String? accountName}) => _try(
+  Future<SavedPaymentMethod?> addPaymentMethod({required String type, String? accountNumber, String? accountName, String? expiry}) => _try(
         () async => SavedPaymentMethod.fromJson(ApiClient.asMap(await _api.post('/payment-methods', {
           'type': type,
           if (accountNumber != null && accountNumber.isNotEmpty) 'account_number': accountNumber,
           if (accountName != null && accountName.isNotEmpty) 'account_name': accountName,
+          if (expiry != null && expiry.isNotEmpty) 'expiry': expiry,
+        }))),
+        null,
+      );
+
+  // PUT /api/payment-methods/:id. A blank number keeps the saved one.
+  Future<SavedPaymentMethod?> updatePaymentMethod(String id, {String? accountNumber, String? accountName, String? expiry}) => _try(
+        () async => SavedPaymentMethod.fromJson(ApiClient.asMap(await _api.put('/payment-methods/$id', {
+          if (accountNumber != null && accountNumber.isNotEmpty) 'account_number': accountNumber,
+          if (accountName != null) 'account_name': accountName,
+          if (expiry != null && expiry.isNotEmpty) 'expiry': expiry,
         }))),
         null,
       );
@@ -395,6 +413,15 @@ class CustomerService {
         () async => LiveStream.fromJson(ApiClient.asMap(await _api.get('/streams/$streamId'))),
         null,
       );
+
+  // GET /api/streams/:id/frame — the latest camera snapshot, or null before the
+  // first frame or once the stream has ended. Polled about once a second.
+  Future<StreamFrame?> getStreamFrame(String streamId) => _try(() async {
+        final j = ApiClient.asMap(await _api.get('/streams/$streamId/frame'));
+        final url = j['frame_url'] as String?;
+        if (url == null || url.isEmpty) return null;
+        return StreamFrame(url: url, at: (j['frame_at'] as String?) ?? '');
+      }, null);
 
   // GET /api/streams/:id/messages
   Future<List<LiveMessage>> getStreamMessages(String streamId) => _try(

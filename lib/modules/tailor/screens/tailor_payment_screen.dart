@@ -117,6 +117,21 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
     );
   }
 
+  // Edits a saved account in the same sheet, with its type fixed.
+  Future<void> _openEditSheet(PayoutAccount account) async {
+    final saved = await showModalBottomSheet<PayoutAccount>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      isScrollControlled: true,
+      builder: (ctx) => _AddPayoutSheet(editing: account),
+    );
+    if (saved == null || !mounted) return;
+    _showMessage('${_typeName(saved.type)} updated', AppColors.success);
+    _load();
+  }
+
   Future<void> _openAddSheet() async {
     final added = await showModalBottomSheet<PayoutAccount>(
       context: context,
@@ -130,7 +145,7 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
     _showMessage(
       added.isDefault
           ? '${_typeName(added.type)} added. Withdrawals are paid to it.'
-          : '${_typeName(added.type)} added!',
+          : '${_typeName(added.type)} added',
       AppColors.success,
     );
     _load();
@@ -199,7 +214,7 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
               color: AppColors.tealLight, size: 22),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Payment Methods',
+            Text('Payout Accounts',
                 style: GoogleFonts.poppins(
                     color: AppColors.textPrimary,
                     fontWeight: FontWeight.bold,
@@ -383,11 +398,23 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                       color: AppColors.textMuted, size: 18),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
+                  tooltip: 'Account options',
                   onSelected: (v) {
+                    if (v == 'edit') _openEditSheet(m);
                     if (v == 'default') _setDefault(m);
                     if (v == 'remove') _removeAccount(m);
                   },
                   itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'edit',
+                      child: Row(children: [
+                        Icon(Icons.edit_outlined, color: AppColors.info, size: 16),
+                        const SizedBox(width: 8),
+                        Text('Edit',
+                            style: GoogleFonts.poppins(
+                                color: AppColors.textPrimary, fontSize: 13)),
+                      ]),
+                    ),
                     if (!m.isDefault)
                       PopupMenuItem(
                         value: 'default',
@@ -458,7 +485,7 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
   Widget _buildSupportedMethods() {
     final supported = [
       _SupportItem('JazzCash',     Icons.account_balance_wallet_rounded, AppColors.warning),
-      _SupportItem('EasyPaisa',    Icons.mobile_friendly_rounded,        AppColors.success),
+      _SupportItem('Easypaisa',    Icons.mobile_friendly_rounded,        AppColors.success),
       _SupportItem('Bank Account', Icons.account_balance_rounded,        AppColors.info),
     ];
 
@@ -643,23 +670,30 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
 // Closes with the new account once the server has saved it. The first
 // account becomes the default.
 class _AddPayoutSheet extends StatefulWidget {
-  const _AddPayoutSheet();
+  // A saved account to edit, or null to add one.
+  final PayoutAccount? editing;
+  const _AddPayoutSheet({this.editing});
   @override
   State<_AddPayoutSheet> createState() => _AddPayoutSheetState();
 }
 
 class _AddPayoutSheetState extends State<_AddPayoutSheet> {
-  String _type = 'JazzCash';
-  final _numCtrl      = TextEditingController();
-  final _nameCtrl     = TextEditingController();
-  final _bankCtrl     = TextEditingController();
-  final _ibanCtrl     = TextEditingController();
+  late String _type = widget.editing == null ? 'JazzCash' : _typeName(widget.editing!.type);
+  late final _numCtrl  = TextEditingController(text: widget.editing?.accountNumber ?? '');
+  late final _nameCtrl = TextEditingController(text: widget.editing?.accountName ?? '');
+  late final _bankCtrl = TextEditingController(text: widget.editing?.bankName ?? '');
+  late final _ibanCtrl = TextEditingController(text: widget.editing?.iban ?? '');
   String? _error;
+
+  // A typed fix clears the old message.
+  void _clearError() {
+    if (_error != null) setState(() => _error = null);
+  }
   bool _saving = false;
 
   static List<_SupportItem> get _types => <_SupportItem>[
     _SupportItem('JazzCash',     Icons.account_balance_wallet_rounded, AppColors.warning),
-    _SupportItem('EasyPaisa',    Icons.mobile_friendly_rounded,        AppColors.success),
+    _SupportItem('Easypaisa',    Icons.mobile_friendly_rounded,        AppColors.success),
     _SupportItem('Bank Account', Icons.account_balance_rounded,        AppColors.info),
   ];
 
@@ -689,13 +723,23 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
       _error = null;
     });
     final service = PayoutService();
-    final account = await service.addPayoutAccount(
-      type: _apiType(_type),
-      accountNumber: _numCtrl.text.trim(),
-      accountName: _nameCtrl.text.trim(),
-      bankName: isBank ? _bankCtrl.text.trim() : null,
-      iban: isBank ? _ibanCtrl.text.trim() : null,
-    );
+    final editing = widget.editing;
+    final account = editing == null
+        ? await service.addPayoutAccount(
+            type: _apiType(_type),
+            accountNumber: _numCtrl.text.trim(),
+            accountName: _nameCtrl.text.trim(),
+            bankName: isBank ? _bankCtrl.text.trim() : null,
+            iban: isBank ? _ibanCtrl.text.trim() : null,
+          )
+        : await service.updatePayoutAccount(
+            editing.id,
+            type: editing.type,
+            accountNumber: _numCtrl.text.trim(),
+            accountName: _nameCtrl.text.trim(),
+            bankName: isBank ? _bankCtrl.text.trim() : null,
+            iban: isBank ? _ibanCtrl.text.trim() : null,
+          );
     if (!mounted) return;
     if (account != null) {
       Navigator.pop(context, account);
@@ -743,13 +787,15 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
                 ),
               ),
               const SizedBox(width: 12),
-              Text('Add Payout Account',
+              Text(widget.editing == null ? 'Add Payout Account' : 'Edit Payout Account',
                   style: GoogleFonts.poppins(
                       color: AppColors.textPrimary,
                       fontWeight: FontWeight.bold,
                       fontSize: 17)),
             ]),
             const SizedBox(height: 20),
+            // The type of a saved account cannot change.
+            if (widget.editing == null) ...[
             Text('ACCOUNT TYPE',
                 style: GoogleFonts.poppins(
                     color: AppColors.textMuted,
@@ -798,18 +844,21 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
               )).toList(),
             ),
             const SizedBox(height: 18),
+            ],
             // Fields
             if (isBank) ...[
               AppTextField(
                 hint: 'Bank Name (e.g. HBL, Meezan, MCB)',
                 icon: Icons.account_balance_rounded,
                 ctrl: _bankCtrl,
+                onChanged: (_) => _clearError(),
               ),
               const SizedBox(height: 10),
               AppTextField(
                 hint: 'Account Number',
                 icon: Icons.tag_rounded,
                 ctrl: _numCtrl,
+                onChanged: (_) => _clearError(),
                 keyboard: TextInputType.number,
               ),
               const SizedBox(height: 10),
@@ -817,12 +866,14 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
                 hint: 'IBAN (Optional)',
                 icon: Icons.credit_score_rounded,
                 ctrl: _ibanCtrl,
+                onChanged: (_) => _clearError(),
               ),
             ] else ...[
               AppTextField(
                 hint: 'Mobile Number (e.g. 0300-1234567)',
                 icon: Icons.phone_android_rounded,
                 ctrl: _numCtrl,
+                onChanged: (_) => _clearError(),
                 keyboard: TextInputType.phone,
               ),
             ],
@@ -831,6 +882,7 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
               hint: 'Account Holder Name',
               icon: Icons.person_rounded,
               ctrl: _nameCtrl,
+                onChanged: (_) => _clearError(),
             ),
             if (_error != null) ...[
               const SizedBox(height: 12),
@@ -838,7 +890,7 @@ class _AddPayoutSheetState extends State<_AddPayoutSheet> {
             ],
             const SizedBox(height: 22),
             GradientButton(
-              text: 'Add Account',
+              text: widget.editing == null ? 'Add Account' : 'Save Changes',
               colors: [AppColors.teal, AppColors.tealLight],
               loading: _saving,
               onTap: () => _save(isBank),
@@ -877,7 +929,7 @@ String _typeName(String apiType) {
     case 'jazzCash':
       return 'JazzCash';
     case 'easyPaisa':
-      return 'EasyPaisa';
+      return 'Easypaisa';
     default:
       return 'Bank Account';
   }
@@ -887,7 +939,7 @@ String _apiType(String name) {
   switch (name) {
     case 'JazzCash':
       return 'jazzCash';
-    case 'EasyPaisa':
+    case 'Easypaisa':
       return 'easyPaisa';
     default:
       return 'bank';
@@ -899,7 +951,7 @@ _SupportItem _typeStyle(String apiType) {
     case 'jazzCash':
       return _SupportItem('JazzCash', Icons.account_balance_wallet_rounded, AppColors.warning);
     case 'easyPaisa':
-      return _SupportItem('EasyPaisa', Icons.mobile_friendly_rounded, AppColors.success);
+      return _SupportItem('Easypaisa', Icons.mobile_friendly_rounded, AppColors.success);
     default:
       return _SupportItem('Bank Account', Icons.account_balance_rounded, AppColors.info);
   }

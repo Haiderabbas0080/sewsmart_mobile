@@ -1,7 +1,7 @@
 'use strict';
 
 // M13 Payouts (docs/API.md 4.12). Tailors ask for a withdrawal in the app (3.12).
-// The admin sends the money by JazzCash, EasyPaisa or bank transfer, then marks
+// The admin sends the money by JazzCash, Easypaisa or bank transfer, then marks
 // the withdrawal paid here, or failed when it could not be sent. A failed
 // withdrawal no longer counts against the tailor's balance, so the tailor can
 // ask again. The tailor hears about both in the app.
@@ -17,7 +17,7 @@ const { notify } = require('../../common/notify');
 const withdrawals = store.collection('withdrawals');
 const STATUSES = ['pending', 'paid', 'failed'];
 const DEFAULT_FAILURE = 'The payout could not be sent to your payout account';
-const ACCOUNT_NAMES = { jazzCash: 'JazzCash', easyPaisa: 'EasyPaisa', bank: 'bank' };
+const ACCOUNT_NAMES = { jazzCash: 'JazzCash', easyPaisa: 'Easypaisa', bank: 'bank' };
 
 function withdrawalRow(item, usersById) {
   const tailor = usersById.get(item.user_id);

@@ -13,7 +13,9 @@ import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
 
 class TailorProfileManageScreen extends StatefulWidget {
-  const TailorProfileManageScreen({super.key});
+  // The tab to open on: 0 Profile, 1 Portfolio, 2 Pricing.
+  final int initialTab;
+  const TailorProfileManageScreen({super.key, this.initialTab = 0});
 
   @override
   State<TailorProfileManageScreen> createState() =>
@@ -40,6 +42,8 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
   bool _addingSample = false;
 
   String get _me => AuthService().currentUser?.id ?? '';
+  // The shop as customers see it, for the header.
+  TailorModel? _profile;
 
   Future<void> _loadProfile() async {
     final results = await Future.wait([
@@ -52,6 +56,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     final garments = results[1] as List<GarmentPricing>;
     final samples = results[2] as List<PortfolioItem>;
     setState(() {
+      _profile = profile;
       _nameCtrl.text = profile?.name ?? '';
       _cityCtrl.text = profile?.city ?? '';
       _bioCtrl.text = profile?.bio ?? '';
@@ -100,7 +105,12 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
         backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Add Sample', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-        content: Column(
+        // A dialog sizes itself to its content, so the content needs a finite
+        // width: an infinitely wide picture broke the layout and the dialog
+        // never showed.
+        content: SizedBox(
+          width: 320,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ClipRRect(
@@ -124,6 +134,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
               ),
             ),
           ],
+        ),
         ),
         actions: [
           TextButton(
@@ -194,7 +205,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 3, vsync: this, initialIndex: widget.initialTab);
     _loadProfile();
   }
 
@@ -211,19 +222,37 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
 
   // PUT /api/tailors/:id. The phone number is part of the account.
   Future<void> _handleSave() async {
-    final years = RegExp(r'\d+').firstMatch(_expCtrl.text)?.group(0);
+    final name = _nameCtrl.text.trim();
+    final years = _expCtrl.text.trim();
+    if (name.length < 2) {
+      _showMessage('Enter a business name of at least 2 characters', ok: false);
+      return;
+    }
+    if (!Validators.isMobile(_phoneCtrl.text)) {
+      _showMessage('Enter a valid mobile number, e.g. 03001234567', ok: false);
+      return;
+    }
+    final parsedYears = years.isEmpty ? null : int.tryParse(years);
+    if (years.isNotEmpty && (parsedYears == null || parsedYears < 0 || parsedYears > 60)) {
+      _showMessage('Years of experience must be a whole number from 0 to 60', ok: false);
+      return;
+    }
     setState(() => _saving = true);
     final updated = await TailorService().updateProfile(
       tailorId: _me,
-      name: _nameCtrl.text.trim(),
+      name: name,
       phone: _phoneCtrl.text.trim(),
       city: _cityCtrl.text.trim(),
       bio: _bioCtrl.text.trim(),
-      experienceYears: years == null ? null : int.parse(years),
+      experienceYears: parsedYears,
     );
     if (!mounted) return;
-    setState(() => _saving = false);
-    _showMessage(updated != null ? 'Profile updated!' : (TailorService().lastError ?? 'Could not save the profile'), ok: updated != null);
+    setState(() {
+      _saving = false;
+      // The header shows the saved name.
+      if (updated != null) _profile = updated;
+    });
+    _showMessage(updated != null ? 'Profile updated' : (TailorService().lastError ?? 'Could not save the profile'), ok: updated != null);
   }
 
   // Adds a garment, or edits the one at [index]. A name and a price above zero
@@ -247,11 +276,11 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AppTextField(hint: 'Garment name', ctrl: garmentCtrl),
+              AppTextField(hint: 'Garment name', ctrl: garmentCtrl, onChanged: (_) { if (error != null) setDialogState(() => error = null); }),
               const SizedBox(height: 10),
-              AppTextField(hint: 'Price (Rs)', ctrl: priceCtrl, keyboard: TextInputType.number),
+              AppTextField(hint: 'Price (Rs)', ctrl: priceCtrl, keyboard: TextInputType.number, onChanged: (_) { if (error != null) setDialogState(() => error = null); }),
               const SizedBox(height: 10),
-              AppTextField(hint: 'Estimated time (e.g. 3-4 days)', ctrl: timeCtrl),
+              AppTextField(hint: 'Estimated time (e.g. 3-4 days)', ctrl: timeCtrl, onChanged: (_) { if (error != null) setDialogState(() => error = null); }),
               if (error != null) ...[
                 const SizedBox(height: 10),
                 Text(error!, style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12)),
@@ -281,6 +310,11 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                   return;
                 }
                 final time = timeCtrl.text.trim();
+                // Customers see how long it takes, so a new garment needs it.
+                if (time.isEmpty && (item?.estimatedTime ?? '').isEmpty) {
+                  setDialogState(() => error = 'Enter the estimated time, e.g. 3-4 days');
+                  return;
+                }
                 Navigator.pop(ctx);
                 _saveGarment(
                   index: index,
@@ -415,12 +449,13 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                 ),
                 child: Center(
                   child: Text(
-                    'S',
+                    initialsOf(_profile?.name ?? AuthService().currentUser?.name ?? '', max: 1),
                     style: GoogleFonts.poppins(
                         color: Colors.white, fontWeight: FontWeight.bold, fontSize: 34),
                   ),
                 ),
               ),
+              if (_profile?.isVerified ?? false)
               Container(
                 width: 26,
                 height: 26,
@@ -437,17 +472,22 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                "Sana's Couture",
-                style: GoogleFonts.poppins(
-                    color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 18),
+              Flexible(
+                child: Text(
+                  _profile?.name ?? AuthService().currentUser?.name ?? '',
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                      color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 18),
+                ),
               ),
-              const SizedBox(width: 6),
-              Icon(Icons.verified_rounded, color: AppColors.info, size: 18),
+              if (_profile?.isVerified ?? false) ...[
+                const SizedBox(width: 6),
+                Icon(Icons.verified_rounded, color: AppColors.info, size: 18),
+              ],
             ],
           ),
           const SizedBox(height: 4),
-          StarRating(rating: 4.9),
+          StarRating(rating: _profile?.rating ?? 0),
         ],
       ),
     );
@@ -536,7 +576,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                 builder: (ctx) => AlertDialog(
                   backgroundColor: AppColors.card,
                   title: Text('Sign Out?', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                  content: Text('Are you sure you want to sign out?', style: GoogleFonts.poppins(color: AppColors.textSecondary)),
+                  content: Text('You will need to sign in again to use SewSmart.', style: GoogleFonts.poppins(color: AppColors.textSecondary)),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textMuted))),
                     TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Sign Out', style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600))),

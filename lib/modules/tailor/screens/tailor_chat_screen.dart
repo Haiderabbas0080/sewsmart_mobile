@@ -18,12 +18,16 @@ import '../../../core/widgets/shared_widgets.dart';
 class TailorChatScreen extends StatefulWidget {
   // The other person in the chat: the tailor for a customer, the customer for a tailor.
   final String contactName;
-  final String orderId;
+  // Exactly one is set: orderId for an order chat, otherUserId for a direct
+  // (pre-order) chat keyed by the other user.
+  final String? orderId;
+  final String? otherUserId;
   const TailorChatScreen({
     super.key,
     required this.contactName,
-    required this.orderId,
-  });
+    this.orderId,
+    this.otherUserId,
+  }) : assert((orderId == null) != (otherUserId == null), 'Pass an orderId or an otherUserId');
 
   @override
   State<TailorChatScreen> createState() => _TailorChatScreenState();
@@ -44,6 +48,17 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
   final UserModel? _me = AuthService().currentUser;
   bool _isMine(MessageModel m) => m.senderId == _me?.id;
 
+  // Order chat or direct (pre-order) chat; the service calls route accordingly.
+  bool get _direct => widget.orderId == null;
+  Future<List<MessageModel>> _fetchMessages() =>
+      _direct ? _chat.getDirectMessages(widget.otherUserId!) : _chat.getMessages(widget.orderId!);
+  Future<MessageModel?> _sendText(String text) =>
+      _direct ? _chat.sendDirectMessage(widget.otherUserId!, text) : _chat.sendMessage(widget.orderId!, text);
+  Future<MessageModel?> _sendFileMsg(UploadFile file) =>
+      _direct ? _chat.sendDirectFile(widget.otherUserId!, file) : _chat.sendFile(widget.orderId!, file);
+  Future<bool> _markReadApi() =>
+      _direct ? _chat.markDirectRead(widget.otherUserId!) : _chat.markMessagesRead(widget.orderId!);
+
   @override
   void initState() {
     super.initState();
@@ -61,7 +76,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
 
   // GET /api/orders/:id/messages, oldest first.
   Future<void> _load() async {
-    final messages = await _chat.getMessages(widget.orderId);
+    final messages = await _fetchMessages();
     if (!mounted) return;
     setState(() {
       _messages
@@ -77,7 +92,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
   Future<void> _refresh() async {
     if (_loading || _refreshing) return;
     _refreshing = true;
-    final messages = await _chat.getMessages(widget.orderId);
+    final messages = await _fetchMessages();
     _refreshing = false;
     if (!mounted) return;
     final known = _messages.map((m) => m.id).toSet();
@@ -92,7 +107,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
   // so the chat list stops counting it as new.
   void _markRead(List<MessageModel> messages) {
     if (!messages.any((m) => m.receiverId == _me?.id && !m.isRead)) return;
-    _chat.markMessagesRead(widget.orderId).then((ok) {
+    _markReadApi().then((ok) {
       if (ok) AppRefresh.chatsChanged();
     });
   }
@@ -116,7 +131,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
     final text = _msgCtrl.text.trim();
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
-    final sent = await _chat.sendMessage(widget.orderId, text);
+    final sent = await _sendText(text);
     if (!mounted) return;
     setState(() => _sending = false);
     if (sent == null) {
@@ -139,7 +154,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
     }
     if (photo == null || !mounted) return;
     setState(() => _sendingPhoto = true);
-    final sent = await _chat.sendFile(widget.orderId, photo);
+    final sent = await _sendFileMsg(photo);
     if (!mounted) return;
     setState(() => _sendingPhoto = false);
     if (sent == null) {
@@ -253,7 +268,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
                   ),
                 ),
                 Text(
-                  'Order: ${widget.orderId}',
+                  _direct ? 'Pre-order chat' : 'Order: ${widget.orderId}',
                   style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
                 ),
               ],
@@ -273,7 +288,9 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
         child: Padding(
           padding: const EdgeInsets.all(30),
           child: Text(
-            'No messages yet. Say hello to ${widget.contactName} about order ${widget.orderId}.',
+            _direct
+                ? 'No messages yet. Say hello to ${widget.contactName}.'
+                : 'No messages yet. Say hello to ${widget.contactName} about order ${widget.orderId}.',
             textAlign: TextAlign.center,
             style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
           ),

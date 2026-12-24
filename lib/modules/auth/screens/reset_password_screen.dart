@@ -39,12 +39,12 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   }
 
   // What to fix before sending, or null. The register screen asks for at least
-  // 4 characters, so a new password follows the same rule.
+  // 8 characters, so a new password follows the same rule.
   String? _problem() {
     if (_codeCtrl.text.trim().isEmpty) return 'Enter the reset code from the email';
-    final password = _passCtrl.text.trim();
-    if (password.length < 4) return 'Password must be at least 4 characters';
-    if (password != _confirmCtrl.text.trim()) return 'Passwords do not match';
+    final password = _passCtrl.text;
+    if (password.length < 8) return 'Password must be at least 8 characters';
+    if (password != _confirmCtrl.text) return 'Passwords do not match';
     return null;
   }
 
@@ -58,7 +58,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       _loading = true;
       _errorMsg = null;
     });
-    final ok = await AuthService().resetPassword(_codeCtrl.text.trim(), _passCtrl.text.trim());
+    final ok = await AuthService().resetPassword(_codeCtrl.text.trim(), _passCtrl.text);
     if (!mounted) return;
     setState(() {
       _loading = false;
@@ -186,7 +186,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Use at least 4 characters.',
+          'Use at least 8 characters.',
           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
         ),
         if (_errorMsg != null) ...[

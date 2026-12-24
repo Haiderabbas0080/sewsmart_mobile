@@ -5,7 +5,7 @@
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { request, store, createApp, freshData, tokenFor, bearer } = require('./helpers');
+const { request, store, createApp, freshData, tokenFor, bearer, FILES } = require('./helpers');
 const codes = require('../src/modules/auth/codes');
 
 const app = createApp();
@@ -14,7 +14,7 @@ const PASSWORD = 'user-test-password';
 
 // The codes are random and go to the server log. The tests fix them and keep
 // what was sent.
-const original = { makeOtp: codes.makeOtp, makeResetCode: codes.makeResetCode, deliver: codes.deliver };
+const original = { makeOtp: codes.makeOtp, makeResetCode: codes.makeResetCode, deliver: codes.deliver, emailOtp: codes.emailOtp };
 let delivered;
 
 beforeEach(async () => {
@@ -32,17 +32,39 @@ const customer = {
 };
 
 async function confirmPhone(phone = customer.phone) {
-  assert.equal((await post('/api/auth/send-otp', { phone })).status, 204);
+  assert.equal((await post('/api/auth/send-otp', { phone })).status, 200);
   assert.equal((await post('/api/auth/verify-otp', { phone, otp: '4321' })).status, 204);
 }
 
 describe('sign-up codes', () => {
   it('sends a code and accepts it once', async () => {
-    assert.equal((await post('/api/auth/send-otp', { phone: '+92 301 7654321' })).status, 204);
+    const sent = await post('/api/auth/send-otp', { phone: '+92 301 7654321' });
+    assert.equal(sent.status, 200);
+    // Without Brevo configured the code stays in the server log.
+    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: '0301-7654321' });
     assert.deepEqual(delivered, ['Sign-up code for 0301-7654321: 4321']);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '1111' })).status, 400);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '4321' })).status, 204);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '4321' })).status, 400);
+  });
+
+  it('emails the code and masks the address when asked and email works', async () => {
+    const emailed = [];
+    codes.emailOtp = (email, name, code) => { emailed.push({ email, name, code }); return true; };
+    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', name: 'Hina', channel: 'email' });
+    assert.equal(sent.status, 200);
+    assert.deepEqual(sent.body, { sent: true, channel: 'email', destination: 'h***@example.com' });
+    // The code is logged too, so the demo still works if the email bounces.
+    assert.deepEqual(delivered, ['Sign-up code for 0301-7654321: 4321']);
+    assert.deepEqual(emailed, [{ email: 'hina@example.com', name: 'Hina', code: '4321' }]);
+    // The verify path is unchanged.
+    assert.equal((await post('/api/auth/verify-otp', { phone: customer.phone, otp: '4321' })).status, 204);
+  });
+
+  it('falls back to the log when email is asked for but sending fails', async () => {
+    codes.emailOtp = () => false;
+    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', channel: 'email' });
+    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: '0301-7654321' });
   });
 
   it('refuses the right code after five wrong ones, and an expired code', async () => {
@@ -105,7 +127,7 @@ describe('register', () => {
     assert.equal((await post('/api/auth/register', { ...customer, role: 'rider' })).status, 400);
     assert.equal((await post('/api/auth/register', { ...customer, email: 'not-an-email' })).status, 400);
     const short = await post('/api/auth/register', { ...customer, password: 'abc' });
-    assert.equal(short.body.message, 'password must be at least 4 characters');
+    assert.equal(short.body.message, 'password must be at least 8 characters');
     const taken = await post('/api/auth/register', { ...customer, email: 'AYESHA@email.com' });
     assert.equal(taken.status, 409);
     const phoneTaken = await post('/api/auth/register', { ...customer, role: 'tailor', email: 'new@example.com', phone: '0300-1234567' });
@@ -190,5 +212,19 @@ describe('profile', () => {
     assert.equal(taken.status, 409);
     assert.equal((await request(app).put('/api/users/me').set(asAyesha).send({ phone: '0300-1234567' })).status, 200);
     assert.equal((await request(app).get('/api/users/me').set(bearer(tokenFor('AD001')))).status, 403);
+  });
+
+  it('uploads and removes a profile picture', async () => {
+    const asAyesha = bearer(tokenFor('C001'));
+    const up = await request(app).post('/api/users/me/avatar').set(asAyesha).attach('avatar', FILES.png, 'me.png');
+    assert.equal(up.status, 200);
+    assert.match(up.body.avatar, /\/uploads\/avatars\/.+\.png$/);
+    assert.equal((await request(app).get('/api/users/me').set(asAyesha)).body.avatar, up.body.avatar);
+    const noFile = await request(app).post('/api/users/me/avatar').set(asAyesha);
+    assert.equal(noFile.status, 400);
+    const pdf = await request(app).post('/api/users/me/avatar').set(asAyesha).attach('avatar', FILES.pdf, 'x.pdf');
+    assert.equal(pdf.status, 400, 'a PDF is not an image');
+    const removed = await request(app).delete('/api/users/me/avatar').set(asAyesha);
+    assert.equal(removed.body.avatar, null);
   });
 });

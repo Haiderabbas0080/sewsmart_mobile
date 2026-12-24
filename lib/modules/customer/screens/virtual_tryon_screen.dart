@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/services/api_client.dart';
+import '../../../core/services/upload_picker.dart';
 import '../../../core/widgets/shared_widgets.dart';
 
 class VirtualTryOnScreen extends StatefulWidget {
@@ -13,7 +15,9 @@ class VirtualTryOnScreen extends StatefulWidget {
 class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
     with SingleTickerProviderStateMixin {
   final _commandCtrl = TextEditingController();
-  bool _hasImage = false;
+  // The customer's own photo, picked from the device.
+  UploadFile? _photo;
+  bool get _hasImage => _photo != null;
   bool _processing = false;
   bool _hasResult = false;
   String _selectedGarment = 'Bridal Lehenga';
@@ -46,6 +50,23 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
     _commandCtrl.dispose();
     _spinCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPhoto() async {
+    try {
+      final file = await UploadPicker.pickPicture();
+      if (file == null || !mounted) return;
+      setState(() {
+        _photo = file;
+        _hasResult = false;
+      });
+    } on UploadProblem catch (problem) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(problem.message, style: GoogleFonts.poppins()),
+        backgroundColor: AppColors.error,
+      ));
+    }
   }
 
   Future<void> _applyTryOn() async {
@@ -108,6 +129,12 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
                         loading: _processing,
                         onTap: _applyTryOn,
                         colors: [AppColors.teal, AppColors.tealLight],
+                      ),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Text('Demo preview — the AI try-on service is not connected yet',
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
                       ),
                       if (_hasResult) ...[
                         const SizedBox(height: 24),
@@ -306,7 +333,7 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
   // ── Upload Section ───────────────────────────────────────────────────────────
   Widget _buildUploadSection() {
     return GestureDetector(
-      onTap: () => setState(() => _hasImage = true),
+      onTap: _pickPhoto,
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -330,15 +357,10 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
                     .withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(
-                _hasImage
-                    ? Icons.check_circle_rounded
-                    : Icons.add_a_photo_rounded,
-                color: _hasImage
-                    ? AppColors.success
-                    : AppColors.primaryLight,
-                size: 24,
-              ),
+              clipBehavior: Clip.antiAlias,
+              child: _photo != null
+                  ? Image.memory(_photo!.bytes, fit: BoxFit.cover)
+                  : Icon(Icons.add_a_photo_rounded, color: AppColors.primaryLight, size: 24),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -346,7 +368,7 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _hasImage ? 'Photo Uploaded!' : 'Upload Your Photo',
+                    _hasImage ? 'Photo Added' : 'Upload Your Photo',
                     style: GoogleFonts.poppins(
                         color: AppColors.textPrimary,
                         fontWeight: FontWeight.w600,
@@ -355,7 +377,7 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
                   Text(
                     _hasImage
                         ? 'Tap to change photo'
-                        : 'Take a selfie or pick from gallery',
+                        : 'Pick a JPG, PNG or WebP photo (5 MB max)',
                     style: GoogleFonts.poppins(
                         color: AppColors.textMuted, fontSize: 11),
                   ),
@@ -515,7 +537,7 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
             Icon(Icons.check_circle_rounded,
                 color: AppColors.success, size: 18),
             const SizedBox(width: 8),
-            Text('Try-On Ready!',
+            Text('Preview Ready',
                 style: GoogleFonts.poppins(
                     color: AppColors.success,
                     fontWeight: FontWeight.w600,
@@ -523,64 +545,11 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen>
           ]),
           const SizedBox(height: 8),
           Text(
-            'Your virtual try-on for "$_selectedGarment" is applied. '
-            'View the 3D model above — use the rotate buttons to see all angles.',
+            'This is a demo preview of "$_selectedGarment". The AI try-on service is not '
+            'connected yet, so your photo is not sent anywhere and the result is not saved.',
             style: GoogleFonts.poppins(
                 color: AppColors.textSecondary, fontSize: 12, height: 1.5),
           ),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                        content: Text('Design saved!',
-                            style: GoogleFonts.poppins()),
-                        backgroundColor: AppColors.success)),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                        colors: [AppColors.success, Color(0xFF16A34A)]),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(
-                    child: Text('Save Design',
-                        style: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12)),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: GestureDetector(
-                onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                        content: Text('Design shared!',
-                            style: GoogleFonts.poppins()),
-                        backgroundColor: AppColors.info)),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.info.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                        color: AppColors.info.withValues(alpha: 0.3)),
-                  ),
-                  child: Center(
-                    child: Text('Share',
-                        style: GoogleFonts.poppins(
-                            color: AppColors.info,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12)),
-                  ),
-                ),
-              ),
-            ),
-          ]),
         ],
       ),
     );

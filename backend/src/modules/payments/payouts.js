@@ -112,6 +112,18 @@ router.post('/payout-accounts', tailorsOnly, async (req, res) => {
   res.status(201).json(accountView(account));
 });
 
+// PUT /api/payout-accounts/:id — changes the number, holder name, or a bank's
+// name and IBAN. The type stays as it is; a different type is a new account.
+router.put('/payout-accounts/:id', tailorsOnly, async (req, res) => {
+  const account = await ownAccount(req);
+  const fields = accountFields({ ...validate.body(req), type: account.type });
+  const own = await accounts.find({ user_id: req.user.id });
+  if (own.some((item) => item.id !== account.id && item.type === fields.type && item.account_number === fields.account_number)) {
+    throw conflict('This account is already saved');
+  }
+  res.json(accountView(await accounts.updateById(account.id, { ...fields, updated_at: nowIso() })));
+});
+
 // PUT /api/payout-accounts/:id/default
 router.put('/payout-accounts/:id/default', tailorsOnly, async (req, res) => {
   const account = await ownAccount(req);

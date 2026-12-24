@@ -9,6 +9,7 @@ import '../../support/screens/report_content_sheet.dart';
 import '../../tailor/screens/tailor_chat_screen.dart';
 import '../services/customer_service.dart';
 import 'place_order_screen.dart';
+import '../../../core/utils/date_format.dart';
 
 class TailorProfileScreen extends StatefulWidget {
   final TailorModel tailor;
@@ -43,28 +44,13 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
     });
   }
 
-  // Chats belong to an order, so open the chat of the customer's latest order
-  // with this tailor. Without an order there is nobody to chat with yet.
-  Future<void> _openChat() async {
-    final user = AuthService().currentUser;
-    if (user == null) return;
-    final orders = await CustomerService().getMyOrders(user.id);
-    if (!mounted) return;
-    final withTailor = orders.where((o) => o.tailorId == widget.tailor.id).toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    if (withTailor.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Place an order to chat with ${widget.tailor.name}', style: GoogleFonts.poppins()),
-          backgroundColor: AppColors.info,
-        ),
-      );
-      return;
-    }
+  // A direct (pre-order) chat with this tailor, so the customer can discuss a
+  // design before placing an order. Order chats stay in the Chat tab.
+  void _openChat() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => TailorChatScreen(contactName: widget.tailor.name, orderId: withTailor.first.id),
+        builder: (_) => TailorChatScreen(contactName: widget.tailor.name, otherUserId: widget.tailor.id),
       ),
     );
   }
@@ -137,14 +123,6 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                     onPressed: () => Navigator.pop(context),
                   ),
                   const Spacer(),
-                  IconButton(
-                    icon: Icon(Icons.share_outlined, color: AppColors.textPrimary, size: 20),
-                    onPressed: () => showComingSoon(context, 'Sharing tailor profiles'),
-                  ),
-                  IconButton(
-                    icon: Icon(Icons.bookmark_border_rounded, color: AppColors.textPrimary, size: 20),
-                    onPressed: () => showComingSoon(context, 'Saving tailors'),
-                  ),
                   PopupMenuButton<String>(
                     color: AppColors.cardAlt,
                     icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary, size: 20),
@@ -187,9 +165,13 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                       border: Border.all(color: AppColors.bg, width: 3),
                       boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.4), blurRadius: 16)],
                     ),
-                    child: Center(
-                      child: Text(t.userAvatar, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    // avatar is the tailor's photo URL; without one, the initial.
+                    child: t.userAvatar.startsWith('http')
+                        ? NetworkPicture(url: t.userAvatar, radius: 0)
+                        : Center(
+                            child: Text(initialsOf(t.name, max: 1), style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
+                          ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -251,7 +233,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
         children: [
           _StatBox(label: 'Orders', value: '${t.totalOrders}', icon: Icons.receipt_long_rounded, color: AppColors.primary),
           const SizedBox(width: 10),
-          _StatBox(label: 'Rating', value: '${t.rating}', icon: Icons.star_rounded, color: AppColors.gold),
+          _StatBox(label: 'Rating', value: t.rating > 0 ? t.rating.toStringAsFixed(1) : 'New', icon: Icons.star_rounded, color: AppColors.gold),
           const SizedBox(width: 10),
           _StatBox(label: 'From', value: 'Rs ${t.priceFrom.toInt()}', icon: Icons.payments_outlined, color: AppColors.teal),
         ],
@@ -421,7 +403,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                       children: [
                         Text(r.customerName, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
                         Text(
-                          '${r.createdAt.day}/${r.createdAt.month}/${r.createdAt.year}',
+                          formatDate(r.createdAt),
                           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 10),
                         ),
                       ],
@@ -488,7 +470,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
           Expanded(
             flex: 2,
             child: GradientButton(
-              text: 'Place Order',
+              text: 'Book Now',
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaceOrderScreen(tailor: t))),
             ),
           ),
