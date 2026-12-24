@@ -5,7 +5,7 @@
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { request, store, createApp, freshData, tokenFor, bearer } = require('./helpers');
+const { request, store, createApp, freshData, tokenFor, bearer, FILES } = require('./helpers');
 
 const app = createApp();
 const as = (id) => bearer(tokenFor(id));
@@ -198,5 +198,44 @@ describe('L1 gifts', () => {
     const { body } = await start('T001', { gifts_enabled: false });
     assert.equal((await post(`/api/streams/${body.id}/gifts`, 'C001', { gift: 'Rose' })).body.message, 'Gifts are turned off for this live stream');
     assert.equal((await post('/api/streams/LIVE1002/gifts', 'T001', { gift: 'Rose' })).status, 403);
+  });
+});
+
+describe('L1 live frames', () => {
+  const sendFrame = (streamId, id = 'T001', file = FILES.jpg, name = 'frame.jpg') =>
+    request(app).post(`/api/streams/${streamId}/frame`).set(as(id)).attach('frame', file, name);
+
+  it('the host sends a frame and viewers can fetch the latest one', async () => {
+    const { body } = await start('T001');
+    // Nothing before the first frame.
+    const before = await get(`/api/streams/${body.id}/frame`);
+    assert.deepEqual(before.body, { frame_url: null, frame_at: null });
+
+    assert.equal((await sendFrame(body.id)).status, 204);
+
+    const now = await get(`/api/streams/${body.id}/frame`, 'C001');
+    assert.match(now.body.frame_url, /\/uploads\/streams\/.+\.jpg$/);
+    assert.equal(typeof now.body.frame_at, 'string');
+  });
+
+  it('only the stream\'s own tailor can send frames', async () => {
+    const { body } = await start('T001');
+    assert.equal((await sendFrame(body.id, 'T002')).status, 403);
+    // A customer is blocked before the file is even read.
+    assert.equal(
+      (await request(app).post(`/api/streams/${body.id}/frame`).set(as('C001')).attach('frame', FILES.jpg, 'f.jpg')).status,
+      403,
+    );
+  });
+
+  it('frames are gone once the stream ends', async () => {
+    const { body } = await start('T001');
+    assert.equal((await sendFrame(body.id)).status, 204);
+    await put(`/api/streams/${body.id}/end`, 'T001');
+
+    const after = await get(`/api/streams/${body.id}/frame`);
+    assert.deepEqual(after.body, { frame_url: null, frame_at: null });
+    // And no new frame can be sent to an ended stream.
+    assert.equal((await sendFrame(body.id)).status, 409);
   });
 });

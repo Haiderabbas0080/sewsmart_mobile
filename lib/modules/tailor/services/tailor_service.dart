@@ -5,6 +5,8 @@
 // passes. A failed call returns null, false or an empty list, and lastError
 // holds the server's message for the screen to show.
 
+import 'dart:typed_data';
+
 import '../../../core/models/app_models.dart';
 import '../../../core/services/api_client.dart';
 import '../../../core/services/auth_service.dart';
@@ -241,4 +243,14 @@ class TailorService {
         () async => LiveStream.fromJson(ApiClient.asMap(await _api.put('/streams/$streamId/end'))),
         null,
       );
+
+  // POST /api/streams/:id/frame — the latest camera snapshot (JPEG), sent about
+  // once a second while live. Failures are swallowed so a dropped frame never
+  // interrupts the stream.
+  Future<bool> sendStreamFrame(String streamId, Uint8List jpeg) => _try(() async {
+        await _api.sendForm('POST', '/streams/$streamId/frame', files: {
+          'frame': UploadFile(name: 'frame.jpg', bytes: jpeg, contentType: 'image/jpeg'),
+        });
+        return true;
+      }, false);
 }

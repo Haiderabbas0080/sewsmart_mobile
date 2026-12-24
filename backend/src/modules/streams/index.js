@@ -17,15 +17,18 @@
 //   POST /api/streams/:id/join, /leave, /like
 //   POST /api/streams/:id/gifts       { gift } charged to the default payment method
 
+const fsp = require('node:fs/promises');
+
 const { Router } = require('express');
 
 const store = require('../../db/store');
 const validate = require('../../common/validate');
-const { notFound, forbidden, conflict } = require('../../common/errors');
+const { notFound, forbidden, conflict, badRequest } = require('../../common/errors');
 const { nextId, defineIdKind } = require('../../common/ids');
 const { nowIso } = require('../../common/time');
 const { displayName, shortName, loadUsers } = require('../../common/people');
 const { requireRole } = require('../../middleware/auth');
+const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
 
 defineIdKind('stream', { collection: 'streams', prefix: 'LIVE', digits: 4, start: 1001 });
 defineIdKind('streamMessage', { collection: 'stream_messages', prefix: 'LM' });
@@ -40,6 +43,9 @@ const garments = store.collection('garments');
 const signedIn = requireRole('customer', 'tailor');
 const tailorsOnly = requireRole('tailor');
 const customersOnly = requireRole('customer');
+// The live "video" is sent as camera snapshots (~1 per second). Only the newest
+// frame is kept per stream; the previous file is deleted as the next arrives.
+const frameUpload = createUpload({ folder: 'streams', allow: 'images', maxFiles: 1 });
 
 const CATEGORIES = ['Bridal Work', 'Stitching Tutorial', 'Design Showcase', 'Q&A Session'];
 // The gifts the app offers, in rupees.
@@ -159,6 +165,37 @@ router.get('/streams/:id', signedIn, async (req, res) => {
   await sendStream(req, res, await findStream(req.params.id));
 });
 
+// POST /api/streams/:id/frame — the host's camera sends its latest snapshot
+// (multipart field "frame"), about once a second. Only the newest frame is
+// kept, so the previous file is removed. 204, no body: the host does not need
+// an answer each second.
+router.post('/streams/:id/frame', tailorsOnly, frameUpload.single('frame'), checkFiles, async (req, res) => {
+  const stream = await ownLiveStream(req);
+  if (!req.file) throw badRequest('frame is required');
+  const previous = stream.frame_path;
+  await streams.updateById(stream.id, {
+    frame_path: req.file.path,
+    frame_url: fileUrl(req, req.file),
+    frame_at: nowIso(),
+  });
+  if (previous && previous !== req.file.path) {
+    await fsp.rm(previous, { force: true }).catch(() => {});
+  }
+  res.status(204).end();
+});
+
+// GET /api/streams/:id/frame — the latest frame for a viewer to show, or nulls
+// before the first frame or once the stream has ended. Kept separate from the
+// stream view so a viewer can refresh the picture often without the rest.
+router.get('/streams/:id/frame', signedIn, async (req, res) => {
+  const stream = await findStream(req.params.id);
+  const live = stream.status === 'live';
+  res.json({
+    frame_url: live ? (stream.frame_url ?? null) : null,
+    frame_at: live ? (stream.frame_at ?? null) : null,
+  });
+});
+
 // PUT /api/streams/:id/pin
 router.put('/streams/:id/pin', tailorsOnly, async (req, res) => {
   const stream = await ownLiveStream(req);
@@ -172,11 +209,15 @@ router.put('/streams/:id/pin', tailorsOnly, async (req, res) => {
   await sendStream(req, res, await streams.updateById(stream.id, { pinned_garment_id: garmentId }));
 });
 
-// PUT /api/streams/:id/end — the viewers leave with it.
+// PUT /api/streams/:id/end — the viewers leave with it, and the last frame is
+// deleted so nothing of the video is kept after the stream.
 router.put('/streams/:id/end', tailorsOnly, async (req, res) => {
   const stream = await ownLiveStream(req);
   await viewers.deleteMany({ stream_id: stream.id });
-  await sendStream(req, res, await streams.updateById(stream.id, { status: 'ended', viewers: 0, ended_at: nowIso() }));
+  if (stream.frame_path) await fsp.rm(stream.frame_path, { force: true }).catch(() => {});
+  await sendStream(req, res, await streams.updateById(stream.id, {
+    status: 'ended', viewers: 0, ended_at: nowIso(), frame_path: null, frame_url: null, frame_at: null,
+  }));
 });
 
 // GET /api/streams/:id/messages

@@ -174,6 +174,8 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `GET /api/streams/:id/messages` | `TailorService.getStreamMessages` | Live stream |
 | `PUT /api/streams/:id/pin` | `TailorService.pinStreamItem` | Live stream |
 | `PUT /api/streams/:id/end` | `TailorService.endStream` | Live stream |
+| `POST /api/streams/:id/frame` | `TailorService.sendStreamFrame` | Live stream (camera) |
+| `GET /api/streams/:id/frame` | `CustomerService.getStreamFrame` | Live stream viewer |
 
 ### 3.3 Account
 
@@ -965,6 +967,23 @@ No body. Returns the stream with `status` `ended`, `ended_at`, the final numbers
 
 `earnings` is the total of the gifts and is added to the tailor's earnings (3.28). The gift types are fixed in the app: Star Rs 10, Rose Rs 50, Diamond Rs 100 and Crown Rs 500.
 
+**`POST /api/streams/:id/frame`**
+
+The live picture is sent as camera snapshots, about one a second, instead of a full video stream. The host's app posts the latest frame here as multipart form-data under the field `frame` (a JPG, PNG or WebP, 5 MB max). Only the newest frame is kept: the previous one is deleted as this arrives. Returns `204`, no body. Only the stream's own tailor may send frames, and another tailor gets `403`; a frame to a stream that has ended gets `409`.
+
+**`GET /api/streams/:id/frame`**
+
+The latest frame for a viewer to show (3.24). Signed-in customers and tailors may read it.
+
+```json
+{
+  "frame_url": "https://.../uploads/streams/9f3c....jpg",
+  "frame_at": "2026-10-07T18:03:11.000Z"
+}
+```
+
+`frame_url` and `frame_at` are `null` before the first frame and once the stream has ended. The viewer refreshes this every second or so, adding the `frame_at` value to the picture's URL so the newest frame is loaded rather than a cached one.
+
 ### 3.17 Garment categories
 
 **`GET /api/categories`**
@@ -997,6 +1016,7 @@ These serve the screens built on 11 October 2026. Each one is a mock-backed meth
 | `POST /api/streams/:id/messages` | `CustomerService.sendStreamMessage` | Live stream viewer |
 | `POST /api/streams/:id/like` | `CustomerService.likeStream` | Live stream viewer |
 | `POST /api/streams/:id/gifts` | `CustomerService.sendGift` | Live stream viewer |
+| `GET /api/streams/:id/frame` | `CustomerService.getStreamFrame` | Live stream viewer |
 
 One older endpoint changed: `POST /api/reviews` now takes the order (3.19). The viewer screen also reads `GET /api/streams/:id/messages`, through `CustomerService.getStreamMessages`.
 
@@ -1151,7 +1171,7 @@ Disputes on the signed-in user's orders, whoever raised them, newest first, as a
 
 ### 3.24 Watching a live stream
 
-The customer's side of 3.16. The video still needs a streaming service (decision 12). Until the API sends live updates (section 5), the viewer screen moves the numbers and plays other viewers' chat by itself, as the tailor's live screen does.
+The customer's side of 3.16. The live picture is the camera snapshots of `GET /api/streams/:id/frame` (3.16), refreshed about once a second — a lightweight stand-in for a full video stream (decision 12). Until the API sends live updates (section 5), the viewer screen moves the numbers and plays other viewers' chat by itself, as the tailor's live screen does.
 
 **`GET /api/streams?status=live`**
 

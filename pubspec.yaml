@@ -40,6 +40,9 @@ dependencies:
   http_parser: ^4.1.2
   # Picks pictures and PDFs on Android, iOS and the web, for the uploads.
   file_picker: ^13.6.0
+  # The tailor's camera for the live stream: the preview and the snapshots the
+  # viewer sees (the "video" is sent as frames, ~1 per second).
+  camera: ^0.11.0
 
 dev_dependencies:
   flutter_test:

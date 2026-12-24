@@ -478,6 +478,15 @@ class TryOnResult {
 }
 
 // ── Live Stream ───────────────────────────────────────────────────────────────
+// The latest live-stream frame (docs/API.md 3.16): a camera snapshot URL and
+// when it was taken. `at` is added to the URL so the newest frame loads instead
+// of a cached one.
+class StreamFrame {
+  final String url;
+  final String at;
+  const StreamFrame({required this.url, required this.at});
+}
+
 class LiveGift {
   final String name;
   final int amount, count;

@@ -396,6 +396,15 @@ class CustomerService {
         null,
       );
 
+  // GET /api/streams/:id/frame — the latest camera snapshot, or null before the
+  // first frame or once the stream has ended. Polled about once a second.
+  Future<StreamFrame?> getStreamFrame(String streamId) => _try(() async {
+        final j = ApiClient.asMap(await _api.get('/streams/$streamId/frame'));
+        final url = j['frame_url'] as String?;
+        if (url == null || url.isEmpty) return null;
+        return StreamFrame(url: url, at: (j['frame_at'] as String?) ?? '');
+      }, null);
+
   // GET /api/streams/:id/messages
   Future<List<LiveMessage>> getStreamMessages(String streamId) => _try(
         () async => (await _api.getList('/streams/$streamId/messages')).map(LiveMessage.fromJson).toList(),
