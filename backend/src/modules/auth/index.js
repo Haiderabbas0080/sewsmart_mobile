@@ -1,7 +1,7 @@
 'use strict';
 
 // Auth and profile, issue #15 (docs/API.md 3.1 Auth and 3.3).
-//   POST /api/auth/send-otp          { phone }                       sign-up code for a customer's phone
+//   POST /api/auth/send-otp          { phone, email, name? }         sign-up code, emailed to a new customer or tailor
 //   POST /api/auth/verify-otp        { phone, otp }
 //   POST /api/auth/register          { name, email, phone, password, role, city?,
 //                                      experience_years?, specialties? }   the last two for tailors
@@ -92,17 +92,18 @@ async function phoneTaken(mobile, exceptId) {
 router.post('/auth/send-otp', async (req, res) => {
   const body = validate.body(req);
   const phone = validate.phone(body.phone);
-  // The email and name are optional; they let the code go out by email.
-  const email = body.email ? validate.email(body.email) : null;
+  // The code is emailed, and sign-up must use the same email.
+  const email = validate.email(body.email);
   const name = body.name ? validate.text(body.name, 'name', { max: 80, fallback: '' }) : null;
-  // 'email' sends the code by email (when an email is given and Brevo is set
-  // up), otherwise it is shown in the server window as before.
-  const channel = body.channel === 'email' && email ? 'email' : 'sms';
-  const result = await codes.sendOtp(phone, { email, name, channel });
+  // Emailed with Brevo when it is set up. The code is also written to the
+  // server window, so the team can test without email.
+  const result = await codes.sendOtp(phone, { email, name, channel: 'email' });
   res.json({
     sent: true,
     channel: result.channel,
-    destination: result.channel === 'email' ? maskEmail(email) : phone,
+    // channel is 'email' when the email went out, 'log' when it could not
+    // be sent and the code is only in the server window.
+    destination: maskEmail(email),
   });
 });
 
@@ -139,8 +140,9 @@ router.post('/auth/register', async (req, res) => {
 
   if (await users.findOne({ email: mail, deleted_at: null })) throw conflict('An account with this email already exists');
   if (await phoneTaken(mobile)) throw conflict('An account with this phone number already exists');
-  if (role === 'customer' && !(await codes.phoneVerified(mobile))) {
-    throw badRequest('Confirm your phone number with the code first');
+  // Customers and tailors both confirm their email with the code first.
+  if (!(await codes.signUpVerified(mobile, mail))) {
+    throw badRequest('Confirm your email with the code we sent first');
   }
 
   const user = await users.insert({
@@ -152,7 +154,8 @@ router.post('/auth/register', async (req, res) => {
     city,
     avatar: null,
     status: 'active',
-    // A customer's phone is confirmed. A tailor waits for the admin (4.5).
+    // A customer is verified by the email code. A tailor also waits for the
+    // admin to check their documents (4.5).
     is_verified: role === 'customer',
     password_hash: await bcrypt.hash(pass, config.bcryptRounds),
     created_at: nowIso(),

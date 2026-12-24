@@ -14,8 +14,9 @@ class AuthResult {
   const AuthResult({required this.success, this.token, this.user, this.error});
 }
 
-// Where a sign-up code was sent. channel is 'email' (emailed), 'log' (shown in
-// the API window) or 'sms'; destination is the masked email or the phone.
+// Where a sign-up code was sent. channel is 'email' (emailed) or 'log' (the
+// email could not be sent, so it is only in the API window); destination is
+// the masked email.
 class OtpSendResult {
   final bool ok;
   final String channel;
@@ -94,25 +95,21 @@ class AuthService {
   }
 
   // ── OTP ────────────────────────────────────────────────────────────────────
-  // POST /api/auth/send-otp and POST /api/auth/verify-otp. With email set up on
-  // the server (Brevo) the code can be emailed; otherwise it is printed in the
-  // window where the API runs.
-  //
-  // channel 'email' asks the server to email the code; 'sms' keeps the old
-  // behaviour. The result says where the code actually went.
-  Future<OtpSendResult> sendOtp(String phone, {String? email, String? name, String channel = 'sms'}) async {
+  // POST /api/auth/send-otp and POST /api/auth/verify-otp. The server emails
+  // the code (Brevo) and also prints it in the window where the API runs.
+  // Customers and tailors both confirm their email this way before sign-up.
+  Future<OtpSendResult> sendOtp(String phone, {required String email, String? name}) async {
     try {
-      final body = <String, dynamic>{'phone': phone, 'channel': channel};
-      if (email != null && email.isNotEmpty) body['email'] = email;
+      final body = <String, dynamic>{'phone': phone, 'email': email};
       if (name != null && name.isNotEmpty) body['name'] = name;
       final res = ApiClient.asMap(await _api.post('/auth/send-otp', body));
       return OtpSendResult(
         ok: true,
         channel: (res['channel'] as String?) ?? 'log',
-        destination: (res['destination'] as String?) ?? phone,
+        destination: (res['destination'] as String?) ?? email,
       );
     } on ApiException {
-      return OtpSendResult(ok: false, channel: 'log', destination: phone);
+      return OtpSendResult(ok: false, channel: 'log', destination: email);
     }
   }
 

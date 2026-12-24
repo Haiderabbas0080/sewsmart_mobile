@@ -28,16 +28,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _specialtiesCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
 
-  int _step = 1; // 1 = registration form, 2 = OTP (customers only)
+  int _step = 1; // 1 = registration form, 2 = the emailed code (customers and tailors)
   bool _loading = false;
   bool _obscurePass = true;
   bool _obscureConfirm = true;
   String? _errorMsg;
   String? _successMsg;
 
-  // How the sign-up code is sent. 'email' uses Brevo; 'sms' shows it in the API
-  // window for now. _otpEmailed/_otpDest record where the last code went.
-  String _otpChannel = 'email';
+  // Where the last sign-up code went: _otpEmailed is false when the email
+  // could not be sent; _otpDest is the masked address.
   bool _otpEmailed = false;
   String _otpDest = '';
 
@@ -95,34 +94,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() { _loading = true; _errorMsg = null; });
 
-    if (_role == UserRole.customer) {
-      final res = await AuthService().sendOtp(phone, email: email, name: name, channel: _otpChannel);
-      if (!mounted) return;
-      setState(() => _loading = false);
-      if (res.ok) {
-        setState(() {
-          _step = 2;
-          _otpEmailed = res.emailed;
-          _otpDest = res.destination;
-          _successMsg = res.emailed ? 'Code sent to ${res.destination}' : 'Code sent to $phone';
-        });
-      } else {
-        setState(() => _errorMsg = 'The code could not be sent. Please try again.');
-      }
+    // Customers and tailors both confirm their email with a code first.
+    final res = await AuthService().sendOtp(phone, email: email, name: name);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    if (res.ok) {
+      setState(() {
+        _step = 2;
+        _otpEmailed = res.emailed;
+        _otpDest = res.destination;
+        _successMsg = res.emailed ? 'Code sent to ${res.destination}' : null;
+        _errorMsg = res.emailed ? null : _notEmailed;
+      });
     } else {
-      await _completeRegistration();
+      setState(() => _errorMsg = 'The code could not be sent. Check the email address and try again.');
     }
   }
 
-  // Sends the code again on the chosen channel from the OTP step. A channel
-  // change (Email/SMS) and the Resend link both come here.
-  Future<void> _resendOtp(String channel) async {
-    setState(() { _loading = true; _errorMsg = null; _successMsg = null; _otpChannel = channel; });
+  static const _notEmailed = 'The email could not be sent. Check the email address and tap Resend code.';
+
+  // Emails a new code from the code step. The older code stops working.
+  Future<void> _resendOtp() async {
+    setState(() { _loading = true; _errorMsg = null; _successMsg = null; });
     final res = await AuthService().sendOtp(
       _phoneCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
       name: _nameCtrl.text.trim(),
-      channel: channel,
     );
     if (!mounted) return;
     setState(() {
@@ -130,9 +127,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (res.ok) {
         _otpEmailed = res.emailed;
         _otpDest = res.destination;
-        _successMsg = res.emailed ? 'Code sent to ${res.destination}' : 'Code shown in the API window';
+        if (res.emailed) {
+          _successMsg = 'A new code was sent to ${res.destination}';
+        } else {
+          _errorMsg = _notEmailed;
+        }
       } else {
-        _errorMsg = 'Could not send the code';
+        _errorMsg = 'The code could not be sent. Please try again.';
       }
     });
   }
@@ -241,7 +242,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ],
                 const SizedBox(height: 24),
                 GradientButton(
-                  text: _step == 2 ? 'Verify & Sign Up' : (_role == UserRole.customer ? 'Send Code' : 'Sign Up'),
+                  text: _step == 2 ? 'Verify & Sign Up' : 'Send Code',
                   onTap: _step == 2 ? _verifyOtp : _register,
                   loading: _loading,
                 ),
@@ -325,7 +326,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildOtpStep() {
-    final dest = _otpDest.isNotEmpty ? _otpDest : _phoneCtrl.text.trim();
+    final dest = _otpDest.isNotEmpty ? _otpDest : _emailCtrl.text.trim();
     return Column(
       children: [
         Container(
@@ -336,26 +337,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
             color: AppColors.primary.withValues(alpha: 0.15),
             border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
           ),
-          child: Icon(_otpEmailed ? Icons.mark_email_unread_outlined : Icons.sms_outlined, color: AppColors.primaryLight, size: 36),
+          child: Icon(Icons.mark_email_unread_outlined, color: AppColors.primaryLight, size: 36),
         ),
         const SizedBox(height: 20),
         Text(
-          'We sent a 4-digit code to',
+          _otpEmailed ? 'We emailed a 4-digit code to' : 'We tried to email a code to',
           style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
         ),
         Text(
           dest,
           style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 18),
-        // Choose where the code is sent. Email uses the address above; SMS
-        // falls back to the API window until a text service is connected.
-        Row(
-          children: [
-            _channelChip('Email', Icons.email_outlined, 'email'),
-            const SizedBox(width: 10),
-            _channelChip('SMS', Icons.sms_outlined, 'sms'),
-          ],
         ),
         const SizedBox(height: 20),
         AppTextField(onChanged: _clearError, 
@@ -366,7 +357,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 16),
         GestureDetector(
-          onTap: _loading ? null : () => _resendOtp(_otpChannel),
+          onTap: _loading ? null : _resendOtp,
           child: Text(
             'Resend code',
             style: GoogleFonts.poppins(color: AppColors.primaryLight, fontSize: 12, fontWeight: FontWeight.w500),
@@ -374,9 +365,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          _otpEmailed
-              ? 'Check your inbox (and the spam folder).'
-              : 'Until SMS is set up, the code is shown in the API window.',
+          'Check your inbox and the spam folder. The code expires in 10 minutes.',
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
         ),
@@ -384,39 +373,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  Widget _channelChip(String label, IconData icon, String channel) {
-    final selected = _otpChannel == channel;
-    return Expanded(
-      child: GestureDetector(
-        onTap: _loading || selected ? null : () => _resendOtp(channel),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.primary.withValues(alpha: 0.15) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? AppColors.primary.withValues(alpha: 0.5) : AppColors.textMuted.withValues(alpha: 0.3),
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: selected ? AppColors.primaryLight : AppColors.textMuted),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: GoogleFonts.poppins(
-                  color: selected ? AppColors.primaryLight : AppColors.textMuted,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+
 
   Widget _buildErrorBanner(String msg) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

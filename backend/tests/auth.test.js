@@ -31,27 +31,28 @@ const customer = {
   name: 'Hina Malik', email: 'Hina@Example.com', phone: '0301 7654321', password: 'hina1234', role: 'customer', city: 'Multan',
 };
 
-async function confirmPhone(phone = customer.phone) {
-  assert.equal((await post('/api/auth/send-otp', { phone })).status, 200);
+// Sends the sign-up code to the email and confirms it, as the app does.
+async function confirmCode(phone = customer.phone, email = customer.email) {
+  assert.equal((await post('/api/auth/send-otp', { phone, email })).status, 200);
   assert.equal((await post('/api/auth/verify-otp', { phone, otp: '4321' })).status, 204);
 }
 
 describe('sign-up codes', () => {
   it('sends a code and accepts it once', async () => {
-    const sent = await post('/api/auth/send-otp', { phone: '+92 301 7654321' });
+    const sent = await post('/api/auth/send-otp', { phone: '+92 301 7654321', email: customer.email });
     assert.equal(sent.status, 200);
     // Without Brevo configured the code stays in the server log.
-    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: '0301-7654321' });
+    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: 'h***@example.com' });
     assert.deepEqual(delivered, ['Sign-up code for 0301-7654321: 4321']);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '1111' })).status, 400);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '4321' })).status, 204);
     assert.equal((await post('/api/auth/verify-otp', { phone: '03017654321', otp: '4321' })).status, 400);
   });
 
-  it('emails the code and masks the address when asked and email works', async () => {
+  it('emails the code and masks the address', async () => {
     const emailed = [];
     codes.emailOtp = (email, name, code) => { emailed.push({ email, name, code }); return true; };
-    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', name: 'Hina', channel: 'email' });
+    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', name: 'Hina' });
     assert.equal(sent.status, 200);
     assert.deepEqual(sent.body, { sent: true, channel: 'email', destination: 'h***@example.com' });
     // The code is logged too, so the demo still works if the email bounces.
@@ -61,35 +62,40 @@ describe('sign-up codes', () => {
     assert.equal((await post('/api/auth/verify-otp', { phone: customer.phone, otp: '4321' })).status, 204);
   });
 
-  it('falls back to the log when email is asked for but sending fails', async () => {
+  it('falls back to the log when the email cannot be sent', async () => {
     codes.emailOtp = () => false;
-    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com', channel: 'email' });
-    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: '0301-7654321' });
+    const sent = await post('/api/auth/send-otp', { phone: customer.phone, email: 'Hina@Example.com' });
+    assert.deepEqual(sent.body, { sent: true, channel: 'log', destination: 'h***@example.com' });
+  });
+
+  it('needs the email to send the code to', async () => {
+    const res = await post('/api/auth/send-otp', { phone: customer.phone });
+    assert.equal(res.status, 400);
   });
 
   it('refuses the right code after five wrong ones, and an expired code', async () => {
-    await post('/api/auth/send-otp', { phone: customer.phone });
+    await post('/api/auth/send-otp', { phone: customer.phone, email: customer.email });
     for (let i = 0; i < 5; i += 1) await post('/api/auth/verify-otp', { phone: customer.phone, otp: '0000' });
     const tooLate = await post('/api/auth/verify-otp', { phone: customer.phone, otp: '4321' });
     assert.equal(tooLate.status, 400);
     assert.equal(tooLate.body.message, 'The code is wrong or has expired');
 
-    await post('/api/auth/send-otp', { phone: customer.phone });
+    await post('/api/auth/send-otp', { phone: customer.phone, email: customer.email });
     await store.collection('auth_codes').updateById('otp:0301-7654321', { expires_at: new Date(Date.now() - 1000).toISOString() });
     assert.equal((await post('/api/auth/verify-otp', { phone: customer.phone, otp: '4321' })).status, 400);
   });
 
   it('checks the phone number', async () => {
-    const res = await post('/api/auth/send-otp', { phone: '042-1234567' });
+    const res = await post('/api/auth/send-otp', { phone: '042-1234567', email: customer.email });
     assert.equal(res.status, 400);
     assert.equal(res.body.message, 'phone must be a mobile number such as 0300-1234567');
   });
 });
 
 describe('register', () => {
-  it('signs up a customer whose phone was confirmed', async () => {
+  it('signs up a customer whose email code was confirmed', async () => {
     assert.equal((await post('/api/auth/register', customer)).status, 400);
-    await confirmPhone();
+    await confirmCode();
     const res = await post('/api/auth/register', customer);
     assert.equal(res.status, 201);
     assert.equal(typeof res.body.token, 'string');
@@ -106,11 +112,16 @@ describe('register', () => {
     assert.equal((await post('/api/auth/register', { ...customer, email: 'other@example.com' })).status, 409);
   });
 
-  it('signs up a tailor without a code, waiting for the admin', async () => {
-    const res = await post('/api/auth/register', {
+  it('signs up a tailor after the email code, waiting for the admin', async () => {
+    const tailor = {
       name: 'Bano Stitching', email: 'bano@stitch.pk', phone: '0333-1112223', password: 'bano1234', role: 'tailor',
       experience_years: '6', specialties: 'Bridal, Formal, Bridal',
-    });
+    };
+    const noCode = await post('/api/auth/register', tailor);
+    assert.equal(noCode.status, 400);
+    assert.equal(noCode.body.message, 'Confirm your email with the code we sent first');
+    await confirmCode(tailor.phone, tailor.email);
+    const res = await post('/api/auth/register', tailor);
     assert.equal(res.status, 201);
     assert.equal(res.body.user.id, 'T009');
     assert.equal(res.body.user.is_verified, false);
@@ -122,8 +133,15 @@ describe('register', () => {
     assert.equal(verification.status, 404);
   });
 
+  it('refuses an email other than the one the code went to', async () => {
+    await confirmCode(customer.phone, 'someone@else.com');
+    const res = await post('/api/auth/register', customer);
+    assert.equal(res.status, 400);
+    assert.equal(res.body.message, 'Confirm your email with the code we sent first');
+  });
+
   it('checks the input and refuses a taken email or phone', async () => {
-    await confirmPhone();
+    await confirmCode();
     assert.equal((await post('/api/auth/register', { ...customer, role: 'rider' })).status, 400);
     assert.equal((await post('/api/auth/register', { ...customer, email: 'not-an-email' })).status, 400);
     const short = await post('/api/auth/register', { ...customer, password: 'abc' });
