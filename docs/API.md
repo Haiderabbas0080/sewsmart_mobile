@@ -87,7 +87,7 @@ Service: `lib/core/services/auth_service.dart`
 | --- | --- | --- |
 | `POST /api/auth/login` | `login` | Sign in with email and password. Returns a token and the user. |
 | `POST /api/auth/register` | `register` | Create a customer or tailor account. |
-| `POST /api/auth/send-otp` | `sendOtp` | Send a 4-digit sign-up code by email or to the server log. |
+| `POST /api/auth/send-otp` | `sendOtp` | Email a 4-digit sign-up code to a new customer or tailor. |
 | `POST /api/auth/verify-otp` | `verifyOtp` | Check the code. |
 | `POST /api/auth/forgot-password` | `forgotPassword` | Email a password reset link. |
 | `POST /api/auth/logout` | `logout` | End the session. |
@@ -192,12 +192,11 @@ Phone numbers are accepted as `03001234567`, `0300-1234567`, `+92 300 1234567` o
 {
   "phone": "0300-1234567",
   "email": "customer@example.com",
-  "name": "Hina",
-  "channel": "email"
+  "name": "Hina"
 }
 ```
 
-Sends a 4-digit code to a customer who is signing up. `email`, `name` and `channel` are optional. With `channel: "email"` and an email given, the code is emailed through Brevo when the server is set up for it (`BREVO_API_KEY` in `backend/.env`); otherwise, and for `channel: "sms"`, the code is written to the server log until an SMS service is connected. The code expires after 10 minutes, and sending again replaces it.
+Emails a 4-digit code to a customer or tailor who is signing up. `phone` and `email` are required, `name` is optional. The code is emailed through Brevo when the server is set up for it (`BREVO_API_KEY` and `BREVO_SENDER_EMAIL` in `backend/.env`), and is also written to the server log so the team can test without email. The code belongs to this phone and email: sign-up must use the same email. The code expires after 10 minutes, and sending again replaces it. `400` when the phone or the email is missing or not valid.
 
 Returns `200` with where the code went:
 
@@ -205,7 +204,7 @@ Returns `200` with where the code went:
 { "sent": true, "channel": "email", "destination": "c***@example.com" }
 ```
 
-`channel` is `"email"` when it was emailed, else `"log"`. `destination` is the masked email for an emailed code, or the phone number otherwise.
+`channel` is `"email"` when it was emailed, or `"log"` when the email could not be sent and the code is only in the server log. `destination` is the masked email.
 
 **`POST /api/auth/verify-otp`**
 
@@ -233,7 +232,7 @@ Returns `204` when the code is right, and `400` "The code is wrong or has expire
 }
 ```
 
-`role` is `customer` or `tailor`, and `city` is optional. `experience_years` and `specialties` are for tailors and optional. `specialties` takes up to 10 names. A customer has to confirm the phone with the code first, or gets `400`. A tailor registers straight away and sends the verification documents afterwards (3.22). Returns `201` with the same body as login. `409` when the email or the phone number already has an account.
+`role` is `customer` or `tailor`, and `city` is optional. `experience_years` and `specialties` are for tailors and optional. `specialties` takes up to 10 names. Customers and tailors both confirm their email with the code first (send-otp, then verify-otp, within 30 minutes), or get `400` "Confirm your email with the code we sent first". The email must be the one the code went to. A customer's account is verified at once. A tailor's waits for the admin, and the tailor sends the verification documents afterwards (3.22). Returns `201` with the same body as login. `409` when the email or the phone number already has an account.
 
 **`POST /api/auth/login`**
 

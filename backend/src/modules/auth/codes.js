@@ -1,7 +1,7 @@
 'use strict';
 
-// One-time codes for issue #15: a 4-digit code that confirms a customer's phone
-// at sign-up, and an 8-character code that resets a password. Only a hash of
+// One-time codes for issue #15: a 4-digit sign-up code, emailed to the new
+// customer or tailor, and an 8-character code that resets a password. Only a hash of
 // each code is kept, so the store never holds a code that could be used.
 //
 // There is no SMS or email service yet, so `deliver` writes the code to the
@@ -59,6 +59,9 @@ const helpers = {
     await codes.deleteById(`otp:${phone}`);
     await codes.insert({
       id: `otp:${phone}`, purpose: 'otp', code_hash: hash(code),
+      // The address the code went to. Sign-up must use this same email, so
+      // the code proves the person owns it.
+      email: email ? String(email).toLowerCase() : null,
       expires_at: minutesFromNow(OTP_MINUTES), attempts: 0, verified_at: null,
     });
     helpers.deliver(`Sign-up code for ${phone}: ${code}`);
@@ -80,10 +83,13 @@ const helpers = {
     return true;
   },
 
-  // True when the phone passed the code check in the last 30 minutes.
-  async phoneVerified(phone) {
+  // True when the code sent for this phone and email was confirmed in the
+  // last 30 minutes. A code sent to another email does not count.
+  async signUpVerified(phone, email) {
     const record = await codes.findById(`otp:${phone}`);
-    return Boolean(record && record.verified_at && Date.parse(record.verified_at) > Date.now() - VERIFIED_MINUTES * 60 * 1000);
+    if (!record || !record.verified_at) return false;
+    if (Date.parse(record.verified_at) <= Date.now() - VERIFIED_MINUTES * 60 * 1000) return false;
+    return Boolean(record.email) && record.email === String(email).toLowerCase();
   },
 
   // After sign-up, so one confirmation cannot open a second account.
