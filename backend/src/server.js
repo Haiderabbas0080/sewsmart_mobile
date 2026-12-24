@@ -17,6 +17,7 @@ try {
 const store = require('./db/store');
 const { createApp } = require('./app');
 const { seed } = require('./db/seed');
+const { upgradeData } = require('./db/upgrade');
 
 function seedDemoData() {
   return seed({
@@ -54,6 +55,8 @@ async function main() {
   }
 
   await loadData();
+  const upgraded = await upgradeData();
+  if (upgraded.orders) console.log(`Added the payment status to ${upgraded.orders} older orders.`);
 
   const app = createApp();
   // Express 5 calls this with the error too when listening fails. The error

@@ -69,6 +69,36 @@ class OrderModel {
   bool get isPaid => paymentStatus == 'paid';
   bool get isUnpaid => paymentStatus == 'unpaid';
   // A customer can still cancel while the tailor has not accepted.
+  // The measurements by name, in inches. Orders placed in the app store them
+  // as "C:36 W:30 H:38 L:42 S:15"; the sample orders as "36-30-38" (chest,
+  // waist, hip). A value the order does not have is left out.
+  Map<String, String> get measurementValues {
+    const names = ['Chest', 'Waist', 'Hip', 'Length', 'Shoulder'];
+    final raw = measurements.trim();
+    final values = <String, String>{};
+    if (raw.contains(':')) {
+      const keys = {'C': 'Chest', 'W': 'Waist', 'H': 'Hip', 'L': 'Length', 'S': 'Shoulder'};
+      for (final part in raw.split(RegExp(r'\s+'))) {
+        final pair = part.split(':');
+        final name = keys[pair.first];
+        if (pair.length == 2 && name != null && pair[1].isNotEmpty) values[name] = pair[1];
+      }
+    } else {
+      final parts = raw.split('-');
+      for (var i = 0; i < parts.length && i < names.length; i++) {
+        if (parts[i].trim().isNotEmpty) values[names[i]] = parts[i].trim();
+      }
+    }
+    return {for (final name in names) if (values[name] != null) name: values[name]!};
+  }
+
+  // "Chest 36" · Waist 30" · ...", or the stored text if it cannot be read.
+  String get measurementsText {
+    final values = measurementValues;
+    if (values.isEmpty) return measurements.trim();
+    return values.entries.map((e) => '${e.key} ${e.value}"').join(' · ');
+  }
+
   bool get canCancel => status == OrderStatus.pending;
 
   factory OrderModel.fromJson(Map<String, dynamic> j) {

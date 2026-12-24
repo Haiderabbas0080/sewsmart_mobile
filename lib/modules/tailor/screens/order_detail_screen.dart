@@ -191,21 +191,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   // not have shows as '-'.
   Map<String, String> get _measurements {
     const names = ['Chest', 'Waist', 'Hip', 'Length', 'Shoulder'];
-    final raw = widget.order.measurements.trim();
-    final values = <String, String>{};
-    if (raw.contains(':')) {
-      const keys = {'C': 'Chest', 'W': 'Waist', 'H': 'Hip', 'L': 'Length', 'S': 'Shoulder'};
-      for (final part in raw.split(RegExp(r'\s+'))) {
-        final pair = part.split(':');
-        final name = keys[pair.first];
-        if (pair.length == 2 && name != null && pair[1].isNotEmpty) values[name] = pair[1];
-      }
-    } else {
-      final parts = raw.split('-');
-      for (var i = 0; i < parts.length && i < names.length; i++) {
-        if (parts[i].trim().isNotEmpty) values[names[i]] = parts[i].trim();
-      }
-    }
+    final values = widget.order.measurementValues;
     return {for (final name in names) name: values[name] == null ? '-' : '${values[name]}"'};
   }
 
@@ -221,7 +207,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           child: Column(
             children: [
               SewAppBar(
-                title: 'Order Detail',
+                title: 'Order Details',
                 subtitle: order.id,
               ),
               Expanded(
@@ -235,6 +221,20 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       Divider(color: AppColors.divider),
                       const SizedBox(height: 16),
                       _buildMeasurements(),
+                      // What the customer asked for in words (colour, fabric, style).
+                      if ((order.notes ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        Text('Customer Notes', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 15)),
+                        const SizedBox(height: 10),
+                        GlassCard(
+                          padding: const EdgeInsets.all(14),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Text(order.notes!.trim(),
+                                style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13, height: 1.5)),
+                          ),
+                        ),
+                      ],
                       if (order.hasDesignRef) ...[
                         const SizedBox(height: 20),
                         _buildDesignRef(order),
@@ -307,8 +307,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  // The status set on this screen, not the one it opened with.
                   StatusBadge(
-                    label: order.statusLabel,
+                    label: order.copyWith(status: _selectedStatus ?? order.status).statusLabel,
                     color: _statusColor(_selectedStatus ?? order.status),
                   ),
                   const SizedBox(height: 4),

@@ -141,11 +141,26 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: AuroraBackground(
-        child: SafeArea(
-          child: _success ? _buildSuccessView() : _buildPaymentView(),
+    final messenger = ScaffoldMessenger.of(context);
+    return PopScope(
+      // Leaving without paying keeps the order, unpaid. Say so on the screen
+      // the customer goes back to.
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop || _success) return;
+        messenger.showSnackBar(SnackBar(
+          content: Text(
+            'Order ${widget.orderId} is placed but not paid. Pay it from My Orders.',
+            style: GoogleFonts.poppins(fontSize: 12),
+          ),
+          backgroundColor: AppColors.warning,
+        ));
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bg,
+        body: AuroraBackground(
+          child: SafeArea(
+            child: _success ? _buildSuccessView() : _buildPaymentView(),
+          ),
         ),
       ),
     );
@@ -222,7 +237,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
               const SizedBox(height: 4),
               Text('Rs ${widget.amount.toInt()}', style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 28)),
               const SizedBox(height: 4),
-              Text('Order #${widget.orderId}', style: GoogleFonts.poppins(color: Colors.white60, fontSize: 11)),
+              Text('Order ${widget.orderId}', style: GoogleFonts.poppins(color: Colors.white60, fontSize: 11)),
             ],
           ),
           Container(

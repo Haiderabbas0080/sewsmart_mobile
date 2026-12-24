@@ -92,7 +92,9 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
   }
 
   Future<void> _handleReject(OrderModel order) async {
-    // Rejecting cannot be undone, so ask first.
+    // Rejecting cannot be undone, so ask first. The optional reason is shown
+    // to the customer in their notification.
+    final reasonCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -100,9 +102,22 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Reject Order?',
             style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-        content: Text(
-          'Reject the ${order.garmentType} order from ${order.customerName}? This cannot be undone.',
-          style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Reject the ${order.garmentType} order from ${order.customerName}? This cannot be undone.'
+              '${order.isPaid ? ' The customer\'s payment is refunded in full.' : ''}',
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            AppTextField(
+              hint: 'Reason for the customer (optional)',
+              ctrl: reasonCtrl,
+              maxLines: 2,
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -117,9 +132,14 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) {
+      reasonCtrl.dispose();
+      return;
+    }
     setState(() => _actionLoading['reject_${order.id}'] = true);
-    final ok = await TailorService().rejectOrder(order.id);
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    final ok = await TailorService().rejectOrder(order.id, reason: reason.isEmpty ? null : reason);
     if (mounted) {
       setState(() => _actionLoading['reject_${order.id}'] = false);
       if (ok) AppRefresh.ordersChanged();
@@ -129,7 +149,8 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
             ok ? 'Order rejected' : (TailorService().lastError ?? 'Could not reject the order'),
             style: GoogleFonts.poppins(),
           ),
-          backgroundColor: AppColors.error,
+          // A reject that worked is not an error.
+          backgroundColor: ok ? AppColors.textSecondary : AppColors.error,
         ),
       );
     }
@@ -180,9 +201,9 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
                         controller: _tabController,
                         children: [
                           _buildOrderList(_pendingOrders, showActions: true),
-                          _buildOrderList(_inProgressOrders),
-                          _buildOrderList(_completedOrders),
-                          _buildOrderList(_closedOrders),
+                          _buildOrderList(_inProgressOrders, emptyText: 'Orders you accept appear here'),
+                          _buildOrderList(_completedOrders, emptyText: 'Delivered and completed orders appear here'),
+                          _buildOrderList(_closedOrders, emptyText: 'Rejected and cancelled orders appear here'),
                         ],
                       ),
               ),
@@ -287,12 +308,12 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
     );
   }
 
-  Widget _buildOrderList(List<OrderModel> orders, {bool showActions = false}) {
+  Widget _buildOrderList(List<OrderModel> orders, {bool showActions = false, String emptyText = 'New orders will appear here'}) {
     if (orders.isEmpty) {
       return const EmptyState(
         icon: Icons.receipt_long_outlined,
         title: 'No orders here',
-        subtitle: 'New orders will appear here',
+        subtitle: emptyText,
       );
     }
     return RefreshIndicator(
@@ -397,7 +418,7 @@ class _OrderCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            order.measurements,
+                            order.measurementsText,
                             style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 9),
                           ),
                         ),

@@ -245,6 +245,16 @@ router.put('/orders/:id/cancel', customersOnly, async (req, res) => {
     body: `${displayName(customer)} cancelled order ${order.id} (${order.garment_type}).`,
     order_id: order.id,
   });
+  // A paid order: the customer keeps a record that the money comes back.
+  if (paid.length) {
+    const amount = paid.reduce((sum, payment) => sum + payment.amount, 0);
+    await notify(order.customer_id, {
+      type: 'payment',
+      title: 'Refund on its way',
+      body: `Order ${order.id} was cancelled. Rs ${amount} is refunded in full.`,
+      order_id: order.id,
+    });
+  }
   await sendOrder(res, updated);
 });
 

@@ -396,13 +396,17 @@ class _MeasureScreenState extends State<MeasureScreen> {
                   color: AppColors.textMuted, fontSize: 11)),
         ]),
         const SizedBox(height: 14),
-        GridView.count(
-          crossAxisCount: 2,
+        // A fixed height (the phone size), so a wide screen does not stretch
+        // each box into a tall empty card.
+        GridView(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            mainAxisExtent: 64,
+          ),
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-          childAspectRatio: 2.5,
           children: _ctrls.entries
               .map((entry) => _MeasureField(
                     label: entry.key,

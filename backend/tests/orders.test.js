@@ -378,6 +378,9 @@ describe('O payment status and customer cancel', () => {
     assert.equal(cancelled.body.status, 'cancelled');
     assert.equal(cancelled.body.payment_status, 'refunded');
     assert.equal((await lastNotification('T001')).title, 'Order cancelled');
+    const refund = await lastNotification('C001');
+    assert.equal(refund.title, 'Refund on its way');
+    assert.equal(refund.order_id, placed.body.id);
     assert.equal((await put(`/api/orders/${placed.body.id}/cancel`, 'C001')).status, 409);
   });
 

@@ -165,9 +165,13 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                       border: Border.all(color: AppColors.bg, width: 3),
                       boxShadow: [BoxShadow(color: AppColors.primary.withValues(alpha: 0.4), blurRadius: 16)],
                     ),
-                    child: Center(
-                      child: Text(t.userAvatar, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    // avatar is the tailor's photo URL; without one, the initial.
+                    child: t.userAvatar.startsWith('http')
+                        ? NetworkPicture(url: t.userAvatar, radius: 0)
+                        : Center(
+                            child: Text(initialsOf(t.name, max: 1), style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 30)),
+                          ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(

@@ -85,7 +85,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     setState(() {
       _garments = garments;
       _loadingGarments = false;
-      _selectedGarment = garments.where((g) => g.garment == widget.initialGarment).firstOrNull;
+      // The garment the customer came for, or the only one the tailor makes.
+      _selectedGarment = garments.where((g) => g.garment == widget.initialGarment).firstOrNull ??
+          (garments.length == 1 ? garments.first : null);
       if (garments.isEmpty) {
         _errorMsg = CustomerService().lastError ?? '${widget.tailor.name} has no price list yet';
       }
@@ -328,7 +330,10 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
         ..._garments.map((g) {
           final selected = _selectedGarment?.garment == g.garment;
           return GestureDetector(
-            onTap: () => setState(() => _selectedGarment = g),
+            onTap: () => setState(() {
+              _selectedGarment = g;
+              _errorMsg = null; // the "select a garment" message is answered
+            }),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               margin: const EdgeInsets.only(bottom: 10),
@@ -465,6 +470,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
     return AppTextField(
       ctrl: ctrl, hint: label, label: label, icon: icon,
       keyboard: const TextInputType.numberWithOptions(decimal: true),
+      onChanged: (_) {
+        if (_errorMsg != null) setState(() => _errorMsg = null);
+      },
     );
   }
 

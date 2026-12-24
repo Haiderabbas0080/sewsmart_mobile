@@ -13,7 +13,9 @@ import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
 
 class TailorProfileManageScreen extends StatefulWidget {
-  const TailorProfileManageScreen({super.key});
+  // The tab to open on: 0 Profile, 1 Portfolio, 2 Pricing.
+  final int initialTab;
+  const TailorProfileManageScreen({super.key, this.initialTab = 0});
 
   @override
   State<TailorProfileManageScreen> createState() =>
@@ -103,7 +105,12 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
         backgroundColor: AppColors.card,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Add Sample', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-        content: Column(
+        // A dialog sizes itself to its content, so the content needs a finite
+        // width: an infinitely wide picture broke the layout and the dialog
+        // never showed.
+        content: SizedBox(
+          width: 320,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             ClipRRect(
@@ -127,6 +134,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
               ),
             ),
           ],
+        ),
         ),
         actions: [
           TextButton(
@@ -197,7 +205,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 3, vsync: this, initialIndex: widget.initialTab);
     _loadProfile();
   }
 
@@ -568,7 +576,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                 builder: (ctx) => AlertDialog(
                   backgroundColor: AppColors.card,
                   title: Text('Sign Out?', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
-                  content: Text('Are you sure you want to sign out?', style: GoogleFonts.poppins(color: AppColors.textSecondary)),
+                  content: Text('You will need to sign in again to use SewSmart.', style: GoogleFonts.poppins(color: AppColors.textSecondary)),
                   actions: [
                     TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textMuted))),
                     TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Sign Out', style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600))),

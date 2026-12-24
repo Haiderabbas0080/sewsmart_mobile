@@ -339,13 +339,16 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
       },
     ];
 
-    return GridView.count(
-      crossAxisCount: 2,
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
+    // A fixed height (the phone size), so a wide screen does not stretch the cards.
+    return GridView(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        mainAxisExtent: 108,
+      ),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 1.45,
       children: metrics.map((m) => MetricCard(
         label: m['label'] as String,
         value: m['value'] as String,
@@ -364,7 +367,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         'onTap': () => Navigator.push(
               context,
               MaterialPageRoute(
-                  builder: (_) => const TailorProfileManageScreen()),
+                  builder: (_) => const TailorProfileManageScreen(initialTab: 1)),
             ),
       },
       {

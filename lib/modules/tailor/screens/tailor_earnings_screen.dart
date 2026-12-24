@@ -130,10 +130,16 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
     );
   }
 
+  // Orders that bring money: paid ones that were not rejected or cancelled.
+  List<OrderModel> get _paidOrders => _orders
+      .where((o) => o.isPaid && o.status != OrderStatus.rejected && o.status != OrderStatus.cancelled)
+      .toList();
+
   Widget _buildHeaderCard() {
     final total = _earnings?['total'] as double? ?? 0;
     final thisMonth = _earnings?['thisMonth'] as double? ?? 0;
-    final totalOrders = _orders.length;
+    // Earnings count completed orders, so the average does too.
+    final totalOrders = _orders.where((o) => o.status == OrderStatus.completed).length;
     final avgPerOrder = totalOrders > 0 ? total / totalOrders : 0;
 
     return Container(
@@ -190,17 +196,20 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
     final withdrawn = _earnings?['withdrawn'] as double? ?? 0;
     // Customers who ordered more than once from this shop.
     final ordersPerCustomer = <String, int>{};
-    for (final o in _orders) {
+    for (final o in _paidOrders) {
       ordersPerCustomer[o.customerId] = (ordersPerCustomer[o.customerId] ?? 0) + 1;
     }
     final repeatCustomers = ordersPerCustomer.values.where((n) => n > 1).length;
-    return GridView.count(
-      crossAxisCount: 2,
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
+    // A fixed height (the phone size), so a wide screen does not stretch the cards.
+    return GridView(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        mainAxisExtent: 104,
+      ),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 1.5,
       children: [
         MetricCard(
           label: 'Pending Payment',
@@ -355,10 +364,10 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (_orders.isEmpty)
+        if (_paidOrders.isEmpty)
           const EmptyState(icon: Icons.receipt_rounded, title: 'No transactions yet')
         else
-          ..._orders.map((order) => _TransactionRow(order: order)),
+          ..._paidOrders.map((order) => _TransactionRow(order: order)),
       ],
     );
   }

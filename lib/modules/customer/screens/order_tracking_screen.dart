@@ -399,7 +399,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
             row('Discount', '- Rs ${_order.discount.toInt()}${_order.couponCode != null ? ' (${_order.couponCode})' : ''}'),
           ],
           row('Total', 'Rs ${_order.amount.toInt()}'),
-          row('Measurements', _order.measurements.isEmpty ? '—' : _order.measurements),
+          row('Measurements', _order.measurements.trim().isEmpty ? '—' : _order.measurementsText),
           if ((_order.notes ?? '').isNotEmpty) row('Notes', _order.notes!),
           if (design != null) ...[
             const SizedBox(height: 6),
@@ -430,6 +430,33 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   }
 
   Widget _buildTimeline() {
+    // A rejected or cancelled order has no progress to show, only how it ended.
+    if (_order.status == OrderStatus.rejected || _order.status == OrderStatus.cancelled) {
+      final rejected = _order.status == OrderStatus.rejected;
+      final refund = _order.paymentStatus == 'refunded' ? ' Your payment is refunded in full.' : '';
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.error.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(rejected ? Icons.block_rounded : Icons.cancel_outlined, color: AppColors.error, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              (rejected
+                      ? '${_order.tailorName} could not take this order.'
+                      : 'This order was cancelled.') +
+                  refund,
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, height: 1.4),
+            ),
+          ),
+        ]),
+      );
+    }
     final steps = [
       {'label': 'Order Placed', 'icon': Icons.add_shopping_cart_rounded, 'sub': 'Your order was placed'},
       {'label': 'Accepted', 'icon': Icons.thumb_up_rounded, 'sub': 'Tailor accepted your order'},

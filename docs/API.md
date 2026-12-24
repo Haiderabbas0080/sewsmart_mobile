@@ -1326,7 +1326,7 @@ For the order's tailor. `reason` is optional and is shown to the customer. Retur
 
 **`PUT /api/orders/:id/cancel`**
 
-No body. For the order's customer, while the tailor has not accepted it. Returns the order as `cancelled` with `cancelled_at`. A completed payment is refunded in full and `payment_status` becomes `refunded`. The tailor gets an `order` notification "Order cancelled". `409` when the order is no longer `pending`.
+No body. For the order's customer, while the tailor has not accepted it. Returns the order as `cancelled` with `cancelled_at`. A completed payment is refunded in full and `payment_status` becomes `refunded`. The tailor gets an `order` notification "Order cancelled", and when a payment was refunded the customer gets a `payment` notification "Refund on its way". `409` when the order is no longer `pending`.
 
 **`PUT /api/orders/:id/status`**
 
