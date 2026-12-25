@@ -100,11 +100,19 @@ describe('try-on prompt', () => {
     // The same print size in every cut, or they cannot be compared.
     const printSize = STYLE_IDS.map((style) => buildPrompt(style).match(/Print size: .*? to fill it\./)[0]);
     assert.equal(new Set(printSize).size, 1);
+    // Clothes a customer may be wearing, and cloth that is more than a print.
+    for (const style of STYLE_IDS) {
+      const prompt = buildPrompt(style);
+      assert.match(prompt, /Keep a hijab or a dupatta worn over the head exactly as it is/);
+      assert.match(prompt, /Never show bare legs/);
+      assert.match(prompt, /border along an edge, use it once along the hem/);
+      assert.match(prompt, /embroidered neck or chest panel, place it once/);
+    }
     // The same framing too, so the cuts line up side by side.
     const framing = STYLE_IDS.map((style) => buildPrompt(style).match(/Framing: .*? to fill it\./)[0]);
     assert.equal(new Set(framing).size, 1);
     assert.doesNotMatch(buildPrompt('frock'), /image 3/);
-    assert.match(buildPrompt('frock', { hasReference: true }), /Use image 3 only for the cut and the length of the garment\. End the hem at the same place/);
+    assert.match(buildPrompt('frock', { hasReference: true }), /Use image 3 only for the cut, fullness and length of the garment, with its seams and side slits\. End the hem at the same place/);
     assert.throws(() => buildPrompt('constructor'), /Unknown/);
   });
 });
