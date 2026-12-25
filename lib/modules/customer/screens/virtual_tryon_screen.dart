@@ -510,9 +510,10 @@ class _PhotoSheet extends StatelessWidget {
       'Even light and an upright photo',
     ],
     TryOnPhoto.fabric: [
-      'Lay the cloth flat, without folds',
+      'About a metre of cloth, laid flat without folds',
       'Take the photo from straight above, in daylight',
       'Show the print at least twice if it repeats',
+      'Of a suit, only the shirt piece, with its border or neck in view',
     ],
   };
 
