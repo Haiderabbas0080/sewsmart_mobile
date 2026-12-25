@@ -33,7 +33,46 @@ function password(name) {
   return value;
 }
 
+// A whole number of at least `min`, for limits that guard money.
+function limit(name, fallback, min = 0) {
+  const value = number(name, fallback);
+  if (!Number.isInteger(value) || value < min) throw new Error(`${name} must be a whole number of at least ${min}`);
+  return value;
+}
+
 const env = process.env.NODE_ENV || 'development';
+
+// The virtual try-on (docs/API.md 3.11). It is off until SEWSMART_PREVIEW_ENABLED
+// is exactly true, and a live preview costs money.
+function tryOnSettings() {
+  const provider = (process.env.SEWSMART_PREVIEW_PROVIDER || 'gemini').trim();
+  if (!['gemini', 'mock'].includes(provider)) {
+    throw new Error('SEWSMART_PREVIEW_PROVIDER must be gemini or mock');
+  }
+  const enabled = (process.env.SEWSMART_PREVIEW_ENABLED || '').trim() === 'true';
+  // Only these two, so a misspelled production is refused as well.
+  if (enabled && provider === 'mock' && !['development', 'test'].includes(env)) {
+    throw new Error('SEWSMART_PREVIEW_PROVIDER=mock is for development only. It cannot run in production.');
+  }
+  return {
+    enabled,
+    provider,
+    geminiApiKey: (process.env.GEMINI_API_KEY || '').trim(),
+    model: (process.env.SEWSMART_IMAGE_MODEL || 'gemini-nano-banana-3').trim(),
+    timeoutMs: limit('SEWSMART_PREVIEW_TIMEOUT_SECONDS', 90, 1) * 1000,
+    dailyLimitPerUser: limit('SEWSMART_PREVIEW_DAILY_LIMIT_PER_USER', 9),
+    // Every paid attempt this project may ever make, failed ones included.
+    projectLimit: limit('SEWSMART_PREVIEW_PROJECT_LIMIT', 60),
+    // Dollars, worked out from the token counts Google returns.
+    budgetUsd: number('SEWSMART_PREVIEW_BUDGET_USD', 5),
+    concurrency: limit('SEWSMART_PREVIEW_CONCURRENCY', 2, 1),
+    resultHours: limit('SEWSMART_PREVIEW_RESULT_HOURS', 24, 1),
+    // Finished previews. Not under uploadDir, which anyone can read from.
+    privateDir: path.resolve(__dirname, '..', process.env.SEWSMART_PREVIEW_DIR || 'private/try-on'),
+    mockDelayMs: limit('SEWSMART_PREVIEW_MOCK_DELAY_MS', 1500),
+  };
+}
+
 const jwtSecret = required('JWT_SECRET');
 
 if (jwtSecret === JWT_SECRET_PLACEHOLDER && env === 'production') {
@@ -67,8 +106,13 @@ const config = {
     adminPassword: password('SEED_ADMIN_PASSWORD'),
     userPassword: password('SEED_USER_PASSWORD'),
   },
-  // Address of the Python AI service for the virtual try-on. Not used yet.
-  aiServiceUrl: (process.env.AI_SERVICE_URL || '').replace(/\/+$/, ''),
+  tryOn: tryOnSettings(),
 };
+
+// Everything in uploadDir can be opened by anyone with its link.
+const previewPath = path.relative(config.uploadDir, config.tryOn.privateDir);
+if (!previewPath.startsWith('..') && !path.isAbsolute(previewPath)) {
+  throw new Error('SEWSMART_PREVIEW_DIR must be outside UPLOAD_DIR, because uploads are public');
+}
 
 module.exports = config;

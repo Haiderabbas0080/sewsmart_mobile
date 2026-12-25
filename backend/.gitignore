@@ -1,2 +1,5 @@
 # Files uploaded while the API runs locally.
 /uploads/
+
+# Try-on previews of customers.
+/private/

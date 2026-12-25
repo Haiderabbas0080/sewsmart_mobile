@@ -15,7 +15,23 @@ process.env.SEED_USER_PASSWORD = 'user-test-password';
 process.env.BCRYPT_ROUNDS = '4';
 process.env.MAX_UPLOAD_MB = '1';
 process.env.UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-test-uploads-'));
-process.on('exit', () => fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true }));
+// The try-on never leaves the computer in the tests: it is the mock, or a stand-in.
+process.env.SEWSMART_PREVIEW_ENABLED = 'true';
+process.env.SEWSMART_PREVIEW_PROVIDER = 'mock';
+process.env.SEWSMART_PREVIEW_MOCK_DELAY_MS = '0';
+process.env.GEMINI_API_KEY = '';
+process.env.SEWSMART_IMAGE_MODEL = 'gemini-nano-banana-3';
+process.env.SEWSMART_PREVIEW_TIMEOUT_SECONDS = '90';
+process.env.SEWSMART_PREVIEW_DAILY_LIMIT_PER_USER = '9';
+process.env.SEWSMART_PREVIEW_PROJECT_LIMIT = '1000';
+process.env.SEWSMART_PREVIEW_BUDGET_USD = '5';
+process.env.SEWSMART_PREVIEW_CONCURRENCY = '2';
+process.env.SEWSMART_PREVIEW_RESULT_HOURS = '24';
+process.env.SEWSMART_PREVIEW_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-test-try-on-'));
+process.on('exit', () => {
+  fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
+  fs.rmSync(process.env.SEWSMART_PREVIEW_DIR, { recursive: true, force: true });
+});
 
 const request = require('supertest');
 

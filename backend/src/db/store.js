@@ -19,6 +19,15 @@
 // Reads return copies, so changing a returned object does not change the
 // stored one. Use updateById to save a change.
 
+// Not demo data: what was spent on outside services, and the test previews that
+// were paid for. Seeding and reset() leave these alone, and a database that
+// holds nothing else still counts as empty.
+const SPENDING = 'spending';
+const KEPT = new Set([SPENDING, 'try_on_tests']);
+
+// Two sums in dollars that should be equal can differ in the last digits.
+const ROUNDING = 1e-9;
+
 const copy = (value) => (value == null ? value : structuredClone(value));
 
 // A filter is an object of fields that must be equal, or a function that
@@ -204,6 +213,8 @@ class Store {
   #collections = new Map();
   #client = null;
   #db = null;
+  // Used only without a database.
+  #spending = new Map();
 
   collection(name) {
     if (!this.#collections.has(name)) {
@@ -212,6 +223,46 @@ class Store {
       this.#collections.set(name, collection);
     }
     return this.#collections.get(name);
+  }
+
+  // Reserves one paid attempt under `id`, or returns false when that would go
+  // over a limit. MongoDB checks and counts in one step, so two processes that
+  // share the database cannot both take the last one. This is the one thing
+  // that is not served from memory.
+  async reserveSpending(id, { cost, maxCount, maxCost }) {
+    if (!this.#db) {
+      const now = this.#spending.get(id) ?? { count: 0, cost: 0 };
+      if (now.count >= maxCount || now.cost + cost > maxCost + ROUNDING) return false;
+      this.#spending.set(id, { count: now.count + 1, cost: now.cost + cost });
+      return true;
+    }
+    const spending = this.#db.collection(SPENDING);
+    await spending.updateOne({ _id: id }, { $setOnInsert: { count: 0, cost: 0 } }, { upsert: true }).catch((err) => {
+      // Another process added it at the same moment.
+      if (err.code !== 11000) throw err;
+    });
+    const result = await spending.updateOne(
+      { _id: id, count: { $lt: maxCount }, cost: { $lte: maxCost - cost + ROUNDING } },
+      { $inc: { count: 1, cost } },
+      { writeConcern: { w: 1, j: true } },
+    );
+    return result.modifiedCount === 1;
+  }
+
+  // Corrects a reservation: the real cost once it is known, or count -1 for an
+  // attempt that was never sent.
+  async adjustSpending(id, { count = 0, cost = 0 }) {
+    if (!this.#db) {
+      const now = this.#spending.get(id) ?? { count: 0, cost: 0 };
+      this.#spending.set(id, { count: now.count + count, cost: now.cost + cost });
+      return;
+    }
+    await this.#db.collection(SPENDING).updateOne({ _id: id }, { $inc: { count, cost } }, { writeConcern: { w: 1, j: true } });
+  }
+
+  async spending(id) {
+    const doc = this.#db ? await this.#db.collection(SPENDING).findOne({ _id: id }) : this.#spending.get(id);
+    return { count: doc?.count ?? 0, cost: doc?.cost ?? 0 };
   }
 
   // True when the data is kept in MongoDB.
@@ -247,7 +298,7 @@ class Store {
     for (const [name, collection] of this.#collections) collection.attach(db.collection(name));
     let total = 0;
     for (const { name } of await db.listCollections({}, { nameOnly: true }).toArray()) {
-      if (name.startsWith('system.')) continue;
+      if (name.startsWith('system.') || name === SPENDING) continue;
       const docs = await db.collection(name).find({}).toArray();
       this.collection(name).load(docs.map(fromMongo));
       total += docs.length;
@@ -257,16 +308,16 @@ class Store {
 
   // True when no collection holds a document, for example a new database.
   isEmpty() {
-    for (const collection of this.#collections.values()) {
-      if (collection.size > 0) return false;
+    for (const [name, collection] of this.#collections) {
+      if (!KEPT.has(name) && collection.size > 0) return false;
     }
     return true;
   }
 
-  // Empties every collection, in MongoDB too when it is connected. Used before
-  // seeding and between tests.
+  // Empties every collection except the kept ones, in MongoDB too when it is
+  // connected. Used before seeding and between tests.
   async reset() {
-    await Promise.all([...this.#collections.values()].map((collection) => collection.clear()));
+    await Promise.all([...this.#collections].filter(([name]) => !KEPT.has(name)).map(([, collection]) => collection.clear()));
   }
 
   async close() {
