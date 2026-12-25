@@ -12,14 +12,14 @@ import '../../../core/utils/app_refresh.dart';
 import '../../../core/widgets/network_picture.dart';
 import '../../../core/widgets/shared_widgets.dart';
 
-// The chat for one order (docs/API.md 3.13). Customers and tailors both open
-// this screen, and a message is "mine" when the signed-in user sent it. New
+// The chat of a customer and a tailor (docs/API.md 3.13). They have one, with
+// the messages of all their orders. Customers and tailors both open this screen, and a message is "mine" when the signed-in user sent it. New
 // messages come from the API every 4 seconds while the chat is open.
 class TailorChatScreen extends StatefulWidget {
   // The other person in the chat: the tailor for a customer, the customer for a tailor.
   final String contactName;
-  // Exactly one is set: orderId for an order chat, otherUserId for a direct
-  // (pre-order) chat keyed by the other user.
+  // Exactly one is set: orderId when the chat is opened from an order, so new
+  // messages are about it, or otherUserId when it is opened without one.
   final String? orderId;
   final String? otherUserId;
   const TailorChatScreen({
@@ -48,7 +48,7 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
   final UserModel? _me = AuthService().currentUser;
   bool _isMine(MessageModel m) => m.senderId == _me?.id;
 
-  // Order chat or direct (pre-order) chat; the service calls route accordingly.
+  // Opened without an order; the service calls route accordingly.
   bool get _direct => widget.orderId == null;
   Future<List<MessageModel>> _fetchMessages() =>
       _direct ? _chat.getDirectMessages(widget.otherUserId!) : _chat.getMessages(widget.orderId!);
@@ -267,10 +267,11 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
                     fontSize: 15,
                   ),
                 ),
-                Text(
-                  _direct ? 'Pre-order chat' : 'Order: ${widget.orderId}',
-                  style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
-                ),
+                if (!_direct)
+                  Text(
+                    'Order: ${widget.orderId}',
+                    style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
+                  ),
               ],
             ),
           ),
@@ -304,12 +305,29 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
       itemBuilder: (_, i) {
         final message = _messages[i];
         final mine = _isMine(message);
-        return _MessageBubble(
+        final bubble = _MessageBubble(
           message: message,
           isMe: mine,
           initial: mine ? initialsOf(_me?.name ?? '', max: 1) : initialsOf(widget.contactName, max: 1),
           timeStr: _formatTime(message.time),
           onOpenFile: message.fileUrl == null ? null : () => _openFile(message),
+        );
+        // Names the order where the talk moves on to it.
+        final orderId = message.orderId;
+        if (orderId == null || (i > 0 && _messages[i - 1].orderId == orderId)) return bubble;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                'Order $orderId',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500),
+              ),
+            ),
+            bubble,
+          ],
         );
       },
     );

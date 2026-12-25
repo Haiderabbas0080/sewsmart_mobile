@@ -174,14 +174,17 @@ class StarRating extends StatelessWidget {
 // ── Metric Card ───────────────────────────────────────────────────────────────
 class MetricCard extends StatelessWidget {
   final String label, value; final IconData icon; final Color color; final String? change;
-  const MetricCard({super.key, required this.label, required this.value, required this.icon, required this.color, this.change});
+  // Where the card leads. A card that opens something shows an arrow.
+  final VoidCallback? onTap;
+  const MetricCard({super.key, required this.label, required this.value, required this.icon, required this.color, this.change, this.onTap});
   @override
-  Widget build(BuildContext context) => GlassCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) => GlassCard(onTap: onTap, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Row(children: [
       Container(width: 32, height: 32, decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
         child: Icon(icon, color: color, size: 16)),
       const Spacer(),
       if (change != null) Text(change!, style: GoogleFonts.poppins(color: AppColors.success, fontSize: 10, fontWeight: FontWeight.w600)),
+      if (onTap != null) Icon(Icons.chevron_right_rounded, color: AppColors.textMuted, size: 18),
     ]),
     const SizedBox(height: 8),
     // The grid fixes the card height. On a small screen or with large system

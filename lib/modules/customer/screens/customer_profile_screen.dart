@@ -8,11 +8,11 @@ import '../../../core/models/app_models.dart';
 import '../../../core/utils/validators.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../../auth/screens/login_screen.dart';
-import '../../../core/services/api_client.dart';
-import '../../../core/services/upload_picker.dart';
+import '../../../core/widgets/profile_photo.dart';
 import '../../../core/widgets/network_picture.dart';
 import '../services/customer_service.dart';
 import 'addresses_screen.dart';
+import 'measure_screen.dart';
 import 'payment_methods_screen.dart';
 import 'saved_designs_screen.dart';
 import 'order_history_screen.dart';
@@ -41,7 +41,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
     _loadCounts();
     // The order count changes when an order is placed.
     AppRefresh.orders.addListener(_loadCounts);
-    // The saved count changes when a design is saved or removed anywhere.
+    // The saved count changes when a design or a tailor is saved or removed.
     AppRefresh.wishlist.addListener(_loadSavedCount);
   }
 
@@ -61,8 +61,11 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   }
 
   Future<void> _loadSavedCount() async {
-    final saved = await CustomerService().getWishlist();
-    if (mounted) setState(() => _savedCount = saved.length);
+    final (designs, tailors) = await (
+      CustomerService().getWishlist(),
+      CustomerService().getSavedTailors(),
+    ).wait;
+    if (mounted) setState(() => _savedCount = designs.length + tailors.length);
   }
 
   void _openOrders() {
@@ -77,55 +80,12 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   }
 
   // Pick and upload a profile picture, or remove the current one.
-  Future<void> _changeAvatar(UserModel user) async {
-    if (_uploadingAvatar) return;
-    if (user.avatar != null) {
-      final action = await showModalBottomSheet<String>(
-        context: context,
-        backgroundColor: AppColors.surface,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-        builder: (ctx) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: Icon(Icons.photo_library_rounded, color: AppColors.primaryLight),
-                title: Text('Choose a new photo', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 14)),
-                onTap: () => Navigator.pop(ctx, 'choose'),
-              ),
-              ListTile(
-                leading: Icon(Icons.delete_outline_rounded, color: AppColors.error),
-                title: Text('Remove photo', style: GoogleFonts.poppins(color: AppColors.error, fontSize: 14)),
-                onTap: () => Navigator.pop(ctx, 'remove'),
-              ),
-            ],
-          ),
-        ),
+  Future<void> _changeAvatar() => changeProfilePhoto(
+        context,
+        busy: (uploading) {
+          if (mounted) setState(() => _uploadingAvatar = uploading);
+        },
       );
-      if (action == 'remove') {
-        setState(() => _uploadingAvatar = true);
-        final res = await AuthService().removeAvatar();
-        if (!mounted) return;
-        setState(() => _uploadingAvatar = false);
-        if (!res.success) _snack(res.error ?? 'Could not remove the photo', AppColors.error);
-        return;
-      }
-      if (action != 'choose') return;
-    }
-    final UploadFile? picture;
-    try {
-      picture = await UploadPicker.pickPicture();
-    } on UploadProblem catch (problem) {
-      _snack(problem.message, AppColors.error);
-      return;
-    }
-    if (picture == null || !mounted) return;
-    setState(() => _uploadingAvatar = true);
-    final res = await AuthService().updateAvatar(picture);
-    if (!mounted) return;
-    setState(() => _uploadingAvatar = false);
-    if (!res.success) _snack(res.error ?? 'Could not upload the photo', AppColors.error);
-  }
 
   void _openSavedDesigns() {
     Navigator.push(context, MaterialPageRoute(builder: (_) => const SavedDesignsScreen()));
@@ -247,7 +207,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
               ),
               // Tap to add, change or remove the profile picture.
               GestureDetector(
-                onTap: _uploadingAvatar ? null : () => _changeAvatar(user),
+                onTap: _uploadingAvatar ? null : _changeAvatar,
                 child: Container(
                   width: 28,
                   height: 28,
@@ -401,7 +361,8 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                     label: 'Phone number',
                     icon: Icons.phone_rounded,
                     ctrl: phoneCtrl,
-                    keyboard: TextInputType.phone),
+                    keyboard: TextInputType.phone,
+                    inputFormatters: Validators.mobileInput),
                 if (error != null) ...[
                   const SizedBox(height: 10),
                   Text(error!, style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12)),
@@ -455,8 +416,16 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
         ),
         _SettingsTile(
           icon: Icons.bookmark_border_rounded,
-          label: 'Saved Designs',
+          label: 'Saved Designs & Tailors',
           onTap: _openSavedDesigns,
+        ),
+        _SettingsTile(
+          icon: Icons.straighten_rounded,
+          label: 'My Measurements',
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const MeasureScreen()),
+          ),
         ),
         _SettingsTile(
           icon: Icons.credit_card_outlined,

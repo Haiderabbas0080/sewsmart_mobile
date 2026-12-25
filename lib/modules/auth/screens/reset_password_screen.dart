@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/utils/validators.dart';
 import 'login_screen.dart';
 
 // The second step of a password reset. The reset email carries a code, and the
@@ -38,12 +39,13 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
     super.dispose();
   }
 
-  // What to fix before sending, or null. The register screen asks for at least
-  // 8 characters, so a new password follows the same rule.
+  // What to fix before sending, or null. A new password
+  // follows the same rule as the register screen.
   String? _problem() {
     if (_codeCtrl.text.trim().isEmpty) return 'Enter the reset code from the email';
     final password = _passCtrl.text;
-    if (password.length < 8) return 'Password must be at least 8 characters';
+    final passwordProblem = Validators.passwordProblem(password);
+    if (passwordProblem != null) return passwordProblem;
     if (password != _confirmCtrl.text) return 'Passwords do not match';
     return null;
   }
@@ -186,7 +188,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Use at least 8 characters.',
+          Validators.passwordRule,
           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
         ),
         if (_errorMsg != null) ...[

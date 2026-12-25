@@ -5,6 +5,11 @@
     <!-- The tailor's live stream uses the camera. Not required to install, so
          viewers and devices without a camera can still use the rest of the app. -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- "Use my current location" on the address form. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
     <application

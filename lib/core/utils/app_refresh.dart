@@ -13,7 +13,7 @@ class AppRefresh {
 
   static void ordersChanged() => orders.value++;
 
-  // A design was saved to or removed from the wishlist.
+  // A design or a tailor was saved, or removed from the saved ones.
   static final ValueNotifier<int> wishlist = ValueNotifier<int>(0);
 
   static void wishlistChanged() => wishlist.value++;
@@ -23,4 +23,9 @@ class AppRefresh {
   static final ValueNotifier<int> chats = ValueNotifier<int>(0);
 
   static void chatsChanged() => chats.value++;
+
+  // The signed-in user's name or photo changed.
+  static final ValueNotifier<int> profile = ValueNotifier<int>(0);
+
+  static void profileChanged() => profile.value++;
 }

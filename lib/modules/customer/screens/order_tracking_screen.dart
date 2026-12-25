@@ -333,6 +333,13 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           label: Text(_cancelling ? 'Cancelling...' : 'Cancel Order',
               style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600, fontSize: 13)),
         ),
+        // The refund policy (docs/API.md, decisions 4 and 19).
+        Text(
+          'You can cancel until the tailor accepts, and a payment is refunded in full. After that, use '
+          'Report a problem below and SewSmart support decides about the refund.',
+          textAlign: TextAlign.center,
+          style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+        ),
       ],
     );
   }

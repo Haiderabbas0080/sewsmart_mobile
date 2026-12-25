@@ -5,6 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
+import '../../../core/utils/app_refresh.dart';
+import '../../../core/utils/tailor_search.dart';
 import '../services/customer_service.dart';
 import '../../../core/widgets/network_picture.dart';
 import 'place_order_screen.dart';
@@ -21,6 +23,8 @@ class BrowseTailorsScreen extends StatefulWidget {
 
 class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
   final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  String _lastQuery = '';
   late String _selectedCategory = widget.initialCategory;
   List<TailorModel> _allTailors = [];
   List<TailorModel> _filtered = [];
@@ -35,6 +39,8 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
     super.initState();
     _loadTailors();
     _searchCtrl.addListener(_onSearchChanged);
+    // An order or a review changes a tailor's order count and rating.
+    AppRefresh.orders.addListener(_loadTailors);
   }
 
   Future<void> _loadTailors() async {
@@ -43,15 +49,20 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
       CustomerService().getCategories(),
     ]);
     if (!mounted) return;
-    _allTailors = results[0] as List<TailorModel>;
+    // A failed reload gives empty lists. Keep what is shown then.
+    final tailors = results[0] as List<TailorModel>;
+    if (tailors.isNotEmpty) _allTailors = tailors;
     final categories = results[1] as List<String>;
-    _categories = ['All', ...categories];
+    if (categories.isNotEmpty) _categories = ['All', ...categories];
     if (!_categories.contains(_selectedCategory)) _categories.add(_selectedCategory);
     _loading = false;
     _applyFilter();
   }
 
   void _onSearchChanged() {
+    // The controller also reports a moved cursor, which is not a new search.
+    if (_searchCtrl.text == _lastQuery) return;
+    _lastQuery = _searchCtrl.text;
     _applyFilter();
     // Searches feed the AI Recommendations pages. Save one only after the
     // customer stops typing, so "bri", "brid" and "brida" are not saved too.
@@ -69,14 +80,11 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
   }
 
   void _applyFilter() {
-    final query = _searchCtrl.text.trim().toLowerCase();
     setState(() {
-      _filtered = _allTailors.where((t) {
-        final matchCat = _selectedCategory == 'All' || t.category == _selectedCategory || t.specialties.any((s) => s.toLowerCase().contains(_selectedCategory.toLowerCase()));
-        final matchSearch = query.isEmpty || t.name.toLowerCase().contains(query) || t.city.toLowerCase().contains(query) || t.specialties.any((s) => s.toLowerCase().contains(query));
-        return matchCat && matchSearch;
-      }).toList();
+      _filtered = searchTailors(_allTailors, query: _searchCtrl.text, category: _selectedCategory);
     });
+    // The best matches are at the top.
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
   }
 
   void _selectCategory(String cat) {
@@ -87,6 +95,8 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
   @override
   void dispose() {
     _recordTimer?.cancel();
+    _scrollCtrl.dispose();
+    AppRefresh.orders.removeListener(_loadTailors);
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -113,7 +123,7 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
                   suffix: _searchCtrl.text.isNotEmpty
                       ? IconButton(
                           icon: Icon(Icons.clear, color: AppColors.textMuted, size: 18),
-                          onPressed: () { _searchCtrl.clear(); _applyFilter(); },
+                          onPressed: _searchCtrl.clear,
                         )
                       : null,
                 ),
@@ -163,10 +173,11 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
                             subtitle: 'Try a different search or category',
                           )
                         : ListView.separated(
+                            controller: _scrollCtrl,
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                             itemCount: _filtered.length,
                             separatorBuilder: (_, _) => const SizedBox(height: 12),
-                            itemBuilder: (context, i) => _TailorListCard(tailor: _filtered[i]),
+                            itemBuilder: (context, i) => TailorListCard(tailor: _filtered[i]),
                           ),
               ),
             ],
@@ -177,9 +188,12 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
   }
 }
 
-class _TailorListCard extends StatelessWidget {
+// A tailor in the browse list and in the saved tailors.
+class TailorListCard extends StatelessWidget {
   final TailorModel tailor;
-  const _TailorListCard({required this.tailor});
+  // Shows a bookmark that removes the tailor from the saved ones.
+  final VoidCallback? onUnsave;
+  const TailorListCard({super.key, required this.tailor, this.onUnsave});
 
   @override
   Widget build(BuildContext context) {
@@ -268,6 +282,12 @@ class _TailorListCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
+              if (onUnsave != null)
+                IconButton(
+                  tooltip: 'Remove from saved',
+                  icon: Icon(Icons.bookmark_rounded, color: AppColors.primaryLight, size: 22),
+                  onPressed: onUnsave,
+                ),
               // Book Now starts the order; the rest of the card opens the profile.
               GestureDetector(
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaceOrderScreen(tailor: tailor))),

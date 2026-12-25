@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
@@ -8,6 +10,7 @@ import '../../../core/services/notification_service.dart';
 import '../../../core/services/verification_service.dart';
 import '../../../core/widgets/network_picture.dart';
 import '../../../core/utils/app_refresh.dart';
+import '../../../navigation/app_router.dart';
 import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
 import 'incoming_orders_screen.dart';
@@ -16,6 +19,7 @@ import 'tailor_notifications_screen.dart';
 import 'tailor_profile_manage_screen.dart';
 import 'tailor_live_screen.dart';
 import 'tailor_payment_screen.dart';
+import 'tailor_reviews_screen.dart';
 
 class TailorDashboardScreen extends StatefulWidget {
   const TailorDashboardScreen({super.key});
@@ -33,7 +37,9 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   // The shop's public profile and this month's earnings, from the API.
   TailorModel? _profile;
   double _thisMonthEarnings = 0;
-  int _unreadNotifications = 0;
+  // Looks for new notifications, so the bell shows them without a refresh.
+  Timer? _bellTimer;
+  int _unreadNotifications = NotificationService().unread.value;
 
   @override
   void initState() {
@@ -41,11 +47,24 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
     _loadData();
     // The counts change when an order is accepted, rejected or updated elsewhere.
     AppRefresh.orders.addListener(_loadData);
+    AppRefresh.profile.addListener(_loadData);
+    // Reading a chat also reads its notifications.
+    AppRefresh.chats.addListener(NotificationService().getNotifications);
+    NotificationService().unread.addListener(_showUnread);
+    _bellTimer = Timer.periodic(const Duration(seconds: 30), (_) => NotificationService().getNotifications());
+  }
+
+  void _showUnread() {
+    if (mounted) setState(() => _unreadNotifications = NotificationService().unread.value);
   }
 
   @override
   void dispose() {
     AppRefresh.orders.removeListener(_loadData);
+    AppRefresh.profile.removeListener(_loadData);
+    AppRefresh.chats.removeListener(NotificationService().getNotifications);
+    NotificationService().unread.removeListener(_showUnread);
+    _bellTimer?.cancel();
     super.dispose();
   }
 
@@ -56,6 +75,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
       VerificationService().getMyVerification(),
       TailorService().getMyProfile(),
       TailorService().getEarnings(me),
+      // Sets the number on the bell.
       NotificationService().getNotifications(),
     ]);
     if (mounted) {
@@ -64,7 +84,6 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         _verification = results[1] as VerificationRequest?;
         _profile = results[2] as TailorModel?;
         _thisMonthEarnings = (results[3] as Map<String, dynamic>)['thisMonth'] as double;
-        _unreadNotifications = (results[4] as List<NotificationModel>).where((n) => !n.isRead).length;
         _loading = false;
       });
     }
@@ -116,7 +135,18 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
   }
 
   int get _pendingCount => _orders.where((o) => o.status == OrderStatus.pending).length;
-  int get _inProgressCount => _orders.where((o) => o.status == OrderStatus.inProgress || o.status == OrderStatus.accepted).length;
+  // The same orders as the In Progress tab, which the card opens.
+  int get _inProgressCount => _orders
+      .where((o) => const {
+            OrderStatus.accepted,
+            OrderStatus.inProgress,
+            OrderStatus.qualityCheck,
+            OrderStatus.readyForDelivery,
+          }.contains(o.status))
+      .length;
+
+  void _openOrders(int tab) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => IncomingOrdersScreen(initialTab: tab)));
 
   Color _statusColor(OrderStatus s) {
     switch (s) {
@@ -248,8 +278,11 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
           ),
         ),
         const SizedBox(width: 10),
-        // The signed-in tailor's photo, or their initial without one.
-        Container(
+        // The signed-in tailor's photo, or their initial without one. It opens
+        // the Profile tab.
+        GestureDetector(
+          onTap: () => MainNavigationTailor.openTab(context, 4),
+          child: Container(
           width: 42,
           height: 42,
           clipBehavior: Clip.antiAlias,
@@ -265,6 +298,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
                     style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                   ),
                 ),
+          ),
         ),
       ],
     );
@@ -317,18 +351,21 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         'value': '$_pendingCount',
         'icon': Icons.inbox_rounded,
         'color': AppColors.warning,
+        'onTap': () => _openOrders(0),
       },
       {
         'label': 'In Progress',
         'value': '$_inProgressCount',
         'icon': Icons.pending_actions_rounded,
         'color': AppColors.info,
+        'onTap': () => _openOrders(1),
       },
       {
         'label': 'This Month',
         'value': 'Rs ${_thisMonthEarnings.toInt()}',
         'icon': Icons.payments_rounded,
         'color': AppColors.success,
+        'onTap': () => MainNavigationTailor.openTab(context, 3),
       },
       {
         'label': 'Rating',
@@ -336,6 +373,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         'value': (_profile?.rating ?? 0) > 0 ? _profile!.rating.toStringAsFixed(1) : 'New',
         'icon': Icons.star_rounded,
         'color': AppColors.gold,
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TailorReviewsScreen())),
       },
     ];
 
@@ -354,6 +392,7 @@ class _TailorDashboardScreenState extends State<TailorDashboardScreen> {
         value: m['value'] as String,
         icon: m['icon'] as IconData,
         color: m['color'] as Color,
+        onTap: m['onTap'] as VoidCallback,
       )).toList(),
     );
   }

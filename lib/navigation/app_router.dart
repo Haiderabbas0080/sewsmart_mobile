@@ -86,7 +86,7 @@ class _CustomerChatListScreen extends StatelessWidget {
         builder: (context, _) => _buildList(context),
       );
 
-  // GET /api/conversations: one per order of the signed-in customer.
+  // GET /api/conversations: one per tailor.
   Widget _buildList(BuildContext context) => FutureBuilder<List<ConversationModel>>(
         future: ChatService().getConversations(),
         builder: (context, snapshot) => _buildScaffold(
@@ -179,8 +179,13 @@ class _CustomerChatListScreen extends StatelessWidget {
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.arrow_forward_ios_rounded,
-                                    color: AppColors.textMuted, size: 14),
+                                if (o.unreadCount > 0)
+                                  StatusBadge(
+                                      label: '${o.unreadCount} new',
+                                      color: AppColors.primary)
+                                else
+                                  Icon(Icons.arrow_forward_ios_rounded,
+                                      color: AppColors.textMuted, size: 14),
                               ],
                             ),
                           );
@@ -201,6 +206,10 @@ class MainNavigationTailor extends StatefulWidget {
   final int initialIndex;
   const MainNavigationTailor({super.key, this.initialIndex = 0});
 
+  // Switches to another tab from a screen inside one, as the bottom bar does.
+  static void openTab(BuildContext context, int index) =>
+      context.findAncestorStateOfType<_MainNavigationTailorState>()?._openTab(index);
+
   @override
   State<MainNavigationTailor> createState() => _MainNavigationTailorState();
 }
@@ -215,6 +224,8 @@ class _MainNavigationTailorState extends State<MainNavigationTailor> {
     TailorEarningsScreen(),
     TailorProfileManageScreen(),
   ];
+
+  void _openTab(int index) => setState(() => _currentIndex = index);
 
   @override
   Widget build(BuildContext context) {
@@ -264,7 +275,7 @@ class _TailorChatListScreen extends StatelessWidget {
         builder: (context, _) => _buildList(context),
       );
 
-  // GET /api/conversations: one per order of the signed-in tailor.
+  // GET /api/conversations: one per customer.
   Widget _buildList(BuildContext context) => FutureBuilder<List<ConversationModel>>(
         future: ChatService().getConversations(),
         builder: (context, snapshot) => _buildScaffold(

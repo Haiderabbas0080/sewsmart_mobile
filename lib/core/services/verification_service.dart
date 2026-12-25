@@ -27,8 +27,9 @@ class VerificationService {
     }
   }
 
-  // POST /api/verifications, as multipart form data: cnic_number plus one file
+  // POST /api/verifications, as multipart form data: cnic_number plus a file
   // for each of cnicFront, cnicBack and businessProof, the keys of documents.
+  // A document left out stays as in the pending or approved request.
   Future<VerificationRequest?> submitVerification({
     required String cnicNumber, required Map<String, UploadFile> documents,
   }) async {

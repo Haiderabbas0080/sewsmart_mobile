@@ -43,14 +43,9 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   // Chat lines and gifts already shown, by ID, so each shows once.
   final Set<String> _seenLines = {};
   final Set<String> _seenGifts = {};
-  // The tailor's price list, for the pinned item.
-  List<GarmentPricing> _garments = [];
-  // The ID the host pinned last, found in the price list or not.
-  String? _pinnedId;
   final List<int> _hearts = [];
   final _chatCtrl = TextEditingController();
   final _chatScroll = ScrollController();
-  GarmentPricing? _pinned;
   TailorModel? _tailor;
   bool _joined = false;
   bool _ended = false;
@@ -107,7 +102,6 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     final service = CustomerService();
     final joined = await service.joinStream(widget.stream.id);
     final messages = await service.getStreamMessages(widget.stream.id);
-    final garments = await service.getTailorGarments(widget.stream.tailorId);
     final tailor = await service.getTailorById(widget.stream.tailorId);
     if (!mounted) {
       // Left before the join finished, so the viewer count goes back down.
@@ -121,9 +115,6 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
         _seenGifts.addAll(joined.recentGifts.map((gift) => gift.id));
       }
       _chat.insertAll(0, messages.where((m) => _seenLines.add(m.id)).map(_lineFor));
-      _garments = garments;
-      _pinnedId = _stream.pinnedGarmentId;
-      _pinned = garments.where((g) => g.id == _pinnedId).firstOrNull;
       _tailor = tailor;
     });
     if (_stream.status != 'live') {
@@ -157,7 +148,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
   _Gift? _giftNamed(String name) => _gifts.where((gift) => gift.name == name).firstOrNull;
 
   // GET /api/streams/:id and its messages: the numbers, the new chat lines,
-  // other viewers' gifts and the pinned item.
+  // other viewers' gifts and the pinned items.
   Future<void> _poll() async {
     if (_polling || _ended) return;
     _polling = true;
@@ -194,23 +185,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     }
     if (newLines.isNotEmpty || newGifts.isNotEmpty) _scrollChatToEnd();
     if (fresh == null) return;
-    if (fresh.status != 'live') {
-      _endLocally();
-    } else if (fresh.pinnedGarmentId != _pinnedId) {
-      await _showPinned(fresh.pinnedGarmentId);
-    }
-  }
-
-  // The host pinned another item, or took it down.
-  Future<void> _showPinned(String? garmentId) async {
-    _pinnedId = garmentId;
-    var item = _garments.where((g) => g.id == garmentId).firstOrNull;
-    if (garmentId != null && item == null) {
-      // Added to the price list after the viewer came.
-      _garments = await CustomerService().getTailorGarments(_stream.tailorId);
-      item = _garments.where((g) => g.id == garmentId).firstOrNull;
-    }
-    if (mounted) setState(() => _pinned = item);
+    if (fresh.status != 'live') _endLocally();
   }
 
   void _endLocally() {
@@ -430,7 +405,6 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
-    final pinned = _pinned;
     return AlwaysDark(
       child: Scaffold(
         backgroundColor: Colors.black,
@@ -532,7 +506,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (pinned != null && !_ended) _buildPinned(pinned),
+                    if (_stream.pinned.isNotEmpty && !_ended) _buildPinned(_stream.pinned),
                     SizedBox(
                       height: 170,
                       child: Padding(
@@ -738,9 +712,30 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
     );
   }
 
-  Widget _buildPinned(GarmentPricing item) {
+  // The pinned items, the newest first. Several scroll sideways, with the edge
+  // of the next one showing.
+  Widget _buildPinned(List<GarmentPricing> items) {
+    final width = MediaQuery.sizeOf(context).width - 80;
+    // Ends before the like, gift and share buttons on the right.
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 68, 8),
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.only(right: 68),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 0, 0, 8),
+        child: Row(
+          children: [
+            for (final item in items) _buildPinnedItem(item, items.length > 1 ? width * 0.88 : width),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinnedItem(GarmentPricing item, double width) {
+    return Container(
+      width: width,
+      margin: EdgeInsets.only(right: _stream.pinned.length > 1 ? 8 : 0),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.62),
@@ -771,7 +766,7 @@ class _LiveViewerScreenState extends State<LiveViewerScreen> with SingleTickerPr
                   style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
                 ),
                 Text(
-                  'Rs ${item.price.toInt()} · ${item.estimatedTime}',
+                  'Rs ${item.price.toInt()}${item.estimatedTime.isEmpty ? '' : ' · ${item.estimatedTime}'}',
                   style: GoogleFonts.poppins(color: DarkColors.tealLight, fontSize: 11),
                 ),
               ],

@@ -464,7 +464,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final note = status == OrderStatus.pending
           ? 'Accept this order on the Orders screen before updating its status.'
           // The other statuses here are rejected, cancelled and completed.
-          : 'This order is ${status.name}. Its status can no longer be changed.';
+          : 'This order is ${status.name}. Its status can no longer be changed.'
+              '${widget.order.paymentStatus == 'refunded' ? ' The customer\'s payment is refunded in full, so it is not in your earnings.' : ''}';
       return GlassCard(
         child: Row(
           children: [

@@ -11,7 +11,8 @@ import '../../../core/utils/date_format.dart';
 
 // Tailors send their CNIC and proof of their business, and the admin verifies
 // them on the Verifications screen. The screen shows the state of the last
-// request.
+// request. A verified tailor can update the documents: the CNIC number stays,
+// and so does the badge while the admin checks.
 class VerificationScreen extends StatefulWidget {
   const VerificationScreen({super.key});
 
@@ -78,10 +79,20 @@ class _VerificationScreenState extends State<VerificationScreen> {
       ..showSnackBar(SnackBar(content: Text(text, style: GoogleFonts.poppins()), backgroundColor: color));
   }
 
-  // Opens the form again after a rejection or a request for more documents.
+  // A document that is not picked again stays as it is, except after a first
+  // request was rejected: then everything is sent again.
+  bool _keeps(_DocumentType document) {
+    final request = _request;
+    return request != null && (request.isVerified || request.status == 'pending') && request.has(document.type);
+  }
+
+  bool get _cnicLocked => _request?.isVerified ?? false;
+
+  // Opens the form to update the documents or send them again.
   void _startAgain() {
     setState(() {
       _editing = true;
+      _cnicCtrl.text = _request?.cnicNumber ?? '';
       _files.clear();
     });
   }
@@ -102,13 +113,18 @@ class _VerificationScreenState extends State<VerificationScreen> {
   }
 
   Future<void> _submit() async {
-    if (!Validators.isCnic(_cnicCtrl.text)) {
+    if (!_cnicLocked && !Validators.isCnic(_cnicCtrl.text)) {
       _showMessage('Enter your 13-digit CNIC number', AppColors.error);
       return;
     }
-    final missing = _documents.where((d) => !_files.containsKey(d.type)).toList();
+    final missing = _documents.where((d) => !_files.containsKey(d.type) && !_keeps(d)).toList();
     if (missing.isNotEmpty) {
       _showMessage('Upload the ${missing.first.label}', AppColors.error);
+      return;
+    }
+    final sameCnic = Validators.digitsOnly(_cnicCtrl.text) == Validators.digitsOnly(_request?.cnicNumber ?? '');
+    if (_files.isEmpty && sameCnic) {
+      _showMessage('Choose at least one new document', AppColors.error);
       return;
     }
     setState(() => _submitting = true);
@@ -189,10 +205,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
       title = 'Verified';
       body = 'Customers see the verified badge on your profile.';
     } else if (request.status == 'rejected') {
+      final reason = request.rejectionReason ?? 'The admin could not verify your documents.';
       icon = Icons.cancel_rounded;
       color = AppColors.error;
-      title = 'Not approved';
-      body = request.rejectionReason ?? 'The admin could not verify your documents.';
+      title = request.isVerified ? 'Update not approved' : 'Not approved';
+      body = request.isVerified ? '$reason\nYou are still verified with your earlier documents.' : reason;
     } else if (message != null) {
       icon = Icons.upload_file_rounded;
       color = AppColors.warning;
@@ -201,10 +218,18 @@ class _VerificationScreenState extends State<VerificationScreen> {
     } else {
       icon = Icons.hourglass_top_rounded;
       color = AppColors.info;
-      title = 'Under review';
-      body = 'Sent on ${_date(request.submittedAt)}. The admin usually checks documents within two working days.';
+      title = request.isVerified ? 'Update under review' : 'Under review';
+      body = 'Sent on ${_date(request.submittedAt)}. The admin usually checks documents within two working days.'
+          '${request.isVerified ? ' You stay verified meanwhile.' : ''}';
     }
-    final canSendAgain = request.status == 'rejected' || message != null;
+    final String action;
+    if (request.status == 'approved') {
+      action = 'Update Documents';
+    } else if (request.status == 'rejected' || message != null) {
+      action = 'Send Documents Again';
+    } else {
+      action = 'Replace Documents';
+    }
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -235,9 +260,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
               ),
             ],
           ),
-          if (canSendAgain && !_editing) ...[
+          if (!_editing) ...[
             const SizedBox(height: 14),
-            GradientButton(text: 'Send Documents Again', colors: [_accent, _accentLight], onTap: _startAgain),
+            GradientButton(text: action, colors: [_accent, _accentLight], onTap: _startAgain),
           ],
         ],
       ),
@@ -307,23 +332,40 @@ class _VerificationScreenState extends State<VerificationScreen> {
         ],
         _title('CNIC Number'),
         const SizedBox(height: 10),
-        AppTextField(
-          ctrl: _cnicCtrl,
-          hint: '35202-1234567-1',
-          icon: Icons.credit_card_rounded,
-          keyboard: TextInputType.number,
-        ),
+        if (_cnicLocked)
+          GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _InfoRow(icon: Icons.lock_outline_rounded, label: 'Verified', value: _maskCnic(request!.cnicNumber)),
+                Text(
+                  'A verified CNIC number cannot be changed.',
+                  style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+                ),
+              ],
+            ),
+          )
+        else
+          AppTextField(
+            ctrl: _cnicCtrl,
+            hint: '35202-1234567-1',
+            icon: Icons.credit_card_rounded,
+            keyboard: TextInputType.number,
+          ),
         const SizedBox(height: 22),
         _title('Documents'),
         const SizedBox(height: 4),
         Text(
-          'Upload clear photos or PDFs where every word can be read, up to 5 MB each. Tap a document to choose its file.',
+          _documents.any(_keeps)
+              ? 'Tap only the documents you want to replace. The others stay as they are. Clear photos or PDFs, up to 5 MB each.'
+              : 'Upload clear photos or PDFs where every word can be read, up to 5 MB each. Tap a document to choose its file.',
           style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12),
         ),
         const SizedBox(height: 12),
         ..._documents.map((d) => _UploadTile(
               document: d,
               fileName: _files[d.type]?.name,
+              onFile: _keeps(d),
               color: _accentLight,
               onTap: () => _pickDocument(d),
             )),
@@ -334,7 +376,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                'Only the SewSmart admin sees these documents.',
+                'Only you and the SewSmart admin can open these documents.',
                 style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
               ),
             ),
@@ -342,7 +384,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
         ),
         const SizedBox(height: 24),
         GradientButton(
-          text: 'Submit for Verification',
+          text: _documents.any(_keeps) ? 'Send for Review' : 'Submit for Verification',
           colors: [_accent, _accentLight],
           loading: _submitting,
           onTap: _submit,
@@ -393,9 +435,11 @@ class _UploadTile extends StatelessWidget {
   final _DocumentType document;
   // The picked file's name, or null before one is picked.
   final String? fileName;
+  // An earlier file stays when no new one is picked.
+  final bool onFile;
   final Color color;
   final VoidCallback onTap;
-  const _UploadTile({required this.document, required this.fileName, required this.color, required this.onTap});
+  const _UploadTile({required this.document, required this.fileName, required this.onFile, required this.color, required this.onTap});
 
   bool get uploaded => fileName != null;
 
@@ -435,7 +479,7 @@ class _UploadTile extends StatelessWidget {
                     style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
                   ),
                   Text(
-                    uploaded ? '$fileName. Tap to remove.' : document.hint,
+                    uploaded ? '$fileName. Tap to remove.' : (onFile ? 'On file. Tap to replace it.' : document.hint),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),

@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../services/customer_service.dart';
 import 'browse_tailors_screen.dart';
@@ -30,7 +33,9 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   List<TailorModel> _tailors = [];
   List<OrderModel> _orders = [];
   List<LiveStream> _liveStreams = [];
-  int _unreadNotifications = 0;
+  // Looks for new notifications, so the bell shows them without a refresh.
+  Timer? _bellTimer;
+  int _unreadNotifications = NotificationService().unread.value;
   bool _loadingTailors = true;
 
   @override
@@ -39,11 +44,22 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     _loadData();
     // The active order card changes when an order is placed or paid.
     AppRefresh.orders.addListener(_loadData);
+    // Reading a chat also reads its notifications.
+    AppRefresh.chats.addListener(NotificationService().getNotifications);
+    NotificationService().unread.addListener(_showUnread);
+    _bellTimer = Timer.periodic(const Duration(seconds: 30), (_) => NotificationService().getNotifications());
+  }
+
+  void _showUnread() {
+    if (mounted) setState(() => _unreadNotifications = NotificationService().unread.value);
   }
 
   @override
   void dispose() {
     AppRefresh.orders.removeListener(_loadData);
+    AppRefresh.chats.removeListener(NotificationService().getNotifications);
+    NotificationService().unread.removeListener(_showUnread);
+    _bellTimer?.cancel();
     super.dispose();
   }
 
@@ -52,14 +68,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
     if (user == null) return;
     final tailors = await CustomerService().getTailors();
     final orders = await CustomerService().getMyOrders(user.id);
-    final notifications = await CustomerService().getNotifications(user.id);
+    // Sets the number on the bell.
+    await NotificationService().getNotifications();
     final liveStreams = await CustomerService().getLiveStreams();
     if (mounted) {
       setState(() {
         _tailors = tailors;
         _orders = orders;
         _liveStreams = liveStreams;
-        _unreadNotifications = notifications.where((n) => !n.isRead).length;
         _loadingTailors = false;
       });
     }

@@ -63,6 +63,9 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
 
   // The measurements saved in Smart Measure fill the boxes the customer has
   // not typed in, in inches. Length is not part of the saved set.
+  // Whether the boxes were filled from the customer's saved measurements.
+  bool _prefilled = false;
+
   Future<void> _prefillMeasurements() async {
     final saved = await CustomerService().getMeasurements();
     if (saved == null || !mounted) return;
@@ -72,6 +75,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
       return r == r.roundToDouble() ? r.toInt().toString() : r.toStringAsFixed(1);
     }
     setState(() {
+      _prefilled = true;
       if (_chestCtrl.text.isEmpty) _chestCtrl.text = inches(saved.chest);
       if (_waistCtrl.text.isEmpty) _waistCtrl.text = inches(saved.waist);
       if (_hipCtrl.text.isEmpty) _hipCtrl.text = inches(saved.hips);
@@ -392,7 +396,7 @@ class _PlaceOrderScreenState extends State<PlaceOrderScreen> {
       children: [
         Text('Measurements', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 18)),
         const SizedBox(height: 4),
-        Text('Enter your measurements in inches', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
+        Text(_prefilled ? 'In inches, filled in from your saved measurements. Add the length.' : 'Enter your measurements in inches', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
         const SizedBox(height: 16),
         Row(
           children: [

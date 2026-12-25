@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'core/theme/app_theme.dart';
 import 'modules/auth/screens/splash_screen.dart';
 
@@ -20,6 +21,12 @@ class SewSmartApp extends StatelessWidget {
         title: 'SewSmart',
         debugShowCheckedModeBanner: false,
         theme: light ? AppTheme.light : AppTheme.dark,
+        // The status bar icons follow the theme on every screen. Without this, a
+        // screen with no app bar keeps the white icons of a live stream.
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: light ? AppTheme.lightOverlay : AppTheme.darkOverlay,
+          child: child!,
+        ),
         home: const SplashScreen(),
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/payout_service.dart';
@@ -80,6 +81,9 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   String? _camError;
   Timer? _frameTmr;
   bool _sendingFrame = false;
+  // The snapshot being taken, which has to finish before the camera closes.
+  Future<void>? _shooting;
+  bool _switching = false;
 
   // ── Animations ────────────────────────────────────────────────────────────
   late final AnimationController _pulseCtrl;
@@ -131,13 +135,30 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
         if (mounted) setState(() => _camError = 'No camera found on this device');
         return;
       }
-      await _openCamera();
+      if (!await _openCamera() && mounted) {
+        setState(() => _camError = 'Camera unavailable — allow camera access');
+      }
     } catch (_) {
       if (mounted) setState(() => _camError = 'Camera unavailable — allow camera access');
     }
   }
 
-  Future<void> _openCamera() async {
+  // Opens the front or the back camera. Most phones can only have one open, so
+  // the one in use closes first. False when it could not open.
+  Future<bool> _openCamera() async {
+    final old = _cam;
+    if (old != null) {
+      setState(() { _cam = null; _camReady = false; });
+      // The preview leaves the screen before its camera closes.
+      await WidgetsBinding.instance.endOfFrame;
+      await _shooting?.timeout(const Duration(seconds: 3), onTimeout: () {});
+      try {
+        await old.dispose();
+      } catch (_) {
+        // Closed already.
+      }
+      if (!mounted) return false;
+    }
     final want = _frontCam ? CameraLensDirection.front : CameraLensDirection.back;
     final desc = _cameras.firstWhere((c) => c.lensDirection == want, orElse: () => _cameras.first);
     final controller = CameraController(
@@ -149,20 +170,39 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     try {
       await controller.initialize();
     } catch (_) {
-      await controller.dispose();
-      if (mounted) setState(() { _camReady = false; _camError = 'Camera unavailable — allow camera access'; });
-      return;
+      try {
+        await controller.dispose();
+      } catch (_) {
+        // It never opened.
+      }
+      return false;
     }
-    if (!mounted) { await controller.dispose(); return; }
-    final old = _cam;
+    if (!mounted) { await controller.dispose(); return false; }
+    try {
+      // The back camera would flash at every snapshot in a dark room.
+      await controller.setFlashMode(FlashMode.off);
+    } catch (_) {
+      // No flash on this camera.
+    }
+    if (!mounted) { await controller.dispose(); return false; }
     setState(() { _cam = controller; _camReady = true; _camError = null; });
-    await old?.dispose();
+    return true;
   }
 
+  // Goes back to the camera that worked when the other one does not open.
   Future<void> _switchCamera() async {
-    if (_cameras.length < 2) return;
-    setState(() { _frontCam = !_frontCam; _camReady = false; });
-    await _openCamera();
+    if (_cameras.length < 2 || _switching) return;
+    setState(() { _switching = true; _frontCam = !_frontCam; });
+    if (!await _openCamera() && mounted) {
+      final failed = _frontCam ? 'front' : 'back';
+      setState(() => _frontCam = !_frontCam);
+      final back = await _openCamera();
+      if (mounted) {
+        if (!back) setState(() => _camError = 'Camera unavailable — allow camera access');
+        _snack('The $failed camera could not be opened', DarkColors.error);
+      }
+    }
+    if (mounted) setState(() => _switching = false);
   }
 
   // Starts sending snapshots while live. Each tick captures one frame and posts
@@ -183,7 +223,9 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     if (cam.value.isTakingPicture) return;
     _sendingFrame = true;
     try {
-      final shot = await cam.takePicture();
+      final picture = cam.takePicture();
+      _shooting = picture.then((_) {}, onError: (_) {});
+      final shot = await picture;
       final bytes = await shot.readAsBytes();
       await _tailors.sendStreamFrame(streamId, bytes);
     } catch (_) {
@@ -369,7 +411,11 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
     final ctrl = TextEditingController();
     showDialog(
       context: context,
-      builder: (dCtx) => AlertDialog(
+      // A dialog opens outside this screen's dark theme, and the light theme
+      // gave the field a white background under its white text.
+      builder: (dCtx) => Theme(
+        data: AppTheme.dark,
+        child: AlertDialog(
         backgroundColor: DarkColors.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text('Reply to your viewers',
@@ -378,9 +424,16 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
           controller: ctrl,
           autofocus: true,
           maxLength: 300,
+          minLines: 1,
+          maxLines: 4,
+          textCapitalization: TextCapitalization.sentences,
+          cursorColor: DarkColors.tealLight,
           style: GoogleFonts.poppins(color: DarkColors.textPrimary, fontSize: 13),
           decoration: InputDecoration(
-            hintText: 'Thank you all! The price list is pinned.',
+            filled: true,
+            fillColor: DarkColors.card,
+            counterStyle: GoogleFonts.poppins(color: DarkColors.textSecondary, fontSize: 10),
+            hintText: 'Write a message...',
             hintStyle: GoogleFonts.poppins(color: DarkColors.textMuted, fontSize: 12),
           ),
         ),
@@ -409,8 +462,53 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                 style: GoogleFonts.poppins(color: DarkColors.tealLight, fontWeight: FontWeight.w600)),
           ),
         ],
+        ),
       ),
     );
+  }
+
+  // ── Share ─────────────────────────────────────────────────────────────────
+  // There is no web page for a stream, so the text says where to watch it.
+  Future<void> _shareStream(BuildContext button) async {
+    final current = _stream;
+    if (current == null) return;
+    final box = button.findRenderObject() as RenderBox?;
+    final name = current.tailorName.isNotEmpty ? current.tailorName : (AuthService().currentUser?.name ?? 'I');
+    try {
+      await SharePlus.instance.share(ShareParams(
+        subject: '$name is live on SewSmart',
+        text: '$name is live on SewSmart now: "${current.title}"\n'
+            'Open the SewSmart app and look under Live Now to watch, ask questions and order.',
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ));
+    } catch (_) {
+      if (mounted) _snack('Sharing is not available on this device', DarkColors.error);
+    }
+  }
+
+  // ── Pin items ─────────────────────────────────────────────────────────────
+  static const _maxPinned = 5;
+
+  // Pins an item above the others, or takes it down.
+  Future<void> _togglePin(GarmentPricing item) async {
+    final current = _stream;
+    if (current == null) return;
+    final ids = current.pinned.map((g) => g.id).toList();
+    final unpin = ids.remove(item.id);
+    if (!unpin) {
+      if (ids.length >= _maxPinned) {
+        _snack('You can pin up to $_maxPinned items. Unpin one first.', DarkColors.warning);
+        return;
+      }
+      ids.insert(0, item.id);
+    }
+    final fresh = await _tailors.pinStreamItems(current.id, ids);
+    if (!mounted) return;
+    if (fresh == null) {
+      _snack(_tailors.lastError ?? 'Could not pin the item', DarkColors.error);
+      return;
+    }
+    setState(() => _stream = fresh);
   }
 
   // ── End stream ────────────────────────────────────────────────────────────
@@ -621,7 +719,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                             borderRadius: BorderRadius.circular(8)),
                         child: Text(
                           _camError ?? (!_camReady
-                              ? 'Starting camera… allow camera access if asked'
+                              ? (_switching ? 'Switching camera…' : 'Starting camera… allow camera access if asked')
                               : (_frontCam ? '📷 Front Camera' : '📷 Back Camera')),
                           style: GoogleFonts.poppins(
                               color: _camError != null ? DarkColors.gold : Colors.white70, fontSize: 11),
@@ -977,7 +1075,8 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                 decoration: BoxDecoration(
                     color: Colors.black54,
                     borderRadius: BorderRadius.circular(8)),
-                child: Text(_titleCtrl.text,
+                // Why there is no picture, or the title.
+                child: Text(_switching ? 'Switching camera…' : (_camError ?? _titleCtrl.text),
                     style: GoogleFonts.poppins(
                         color: Colors.white70, fontSize: 12)),
               ),
@@ -1053,24 +1152,33 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       ? '${(_likes / 1000).toStringAsFixed(1)}k'
                       : '$_likes',
                 ),
-                // Gift and Share buttons were here; they did nothing on the
-                // host's side, so only the likes count is shown.
+                const SizedBox(height: 14),
+                Builder(
+                  builder: (button) => GestureDetector(
+                    onTap: () => _shareStream(button),
+                    child: const _SideBtn(icon: Icons.share_rounded, color: Colors.white, label: 'Share'),
+                  ),
+                ),
               ]),
             ),
           ),
         ),
 
-        // ── PINNED ITEM, as viewers see it ─────────────────────────────────
+        // ── PINNED ITEMS, the newest on top ─────────────────────────────────
         Builder(builder: (context) {
-          final pinnedId = _stream?.pinnedGarmentId;
-          final item = pinnedId == null ? null : _garments.where((g) => g.id == pinnedId).firstOrNull;
-          if (item == null) return const SizedBox.shrink();
+          final pinned = _stream?.pinned ?? const <GarmentPricing>[];
+          if (pinned.isEmpty) return const SizedBox.shrink();
           return SafeArea(
             child: Align(
               alignment: Alignment.topLeft,
               child: Padding(
-                padding: const EdgeInsets.only(top: 52, left: 12),
-                child: Container(
+                padding: const EdgeInsets.only(top: 52, left: 12, right: 68),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                for (final item in pinned)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.6),
@@ -1080,9 +1188,15 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.push_pin_rounded, color: DarkColors.tealLight, size: 14),
                     const SizedBox(width: 6),
-                    Text('Pinned: ${item.garment} · Rs ${item.price.toInt()}',
-                        style: GoogleFonts.poppins(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                    Flexible(
+                      child: Text('${item.garment} · Rs ${item.price.toInt()}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                    ),
                   ]),
+                ),
+                  ],
                 ),
               ),
             ),
@@ -1224,13 +1338,20 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
   }
 
   // ── Showcase bottom sheet ────────────────────────────────────────────────
+  // Stays open while items are pinned. The pinned ones are listed first.
   void _showShowcase() {
     showModalBottomSheet(
       context: context,
       backgroundColor: DarkColors.surface,
+      isScrollControlled: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (shCtx) => Padding(
+      builder: (_) => StatefulBuilder(builder: (shCtx, refresh) {
+        final pinnedItems = _stream?.pinned ?? const <GarmentPricing>[];
+        final pinnedIds = pinnedItems.map((g) => g.id).toSet();
+        final items = [...pinnedItems, ..._garments.where((g) => !pinnedIds.contains(g.id))];
+        return SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1244,23 +1365,23 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       borderRadius: BorderRadius.circular(2))),
             ),
             const SizedBox(height: 16),
-            Text('Pin a Design to Showcase',
+            Text('Pin Designs to Showcase',
                 style: GoogleFonts.poppins(
                     color: DarkColors.textPrimary,
                     fontWeight: FontWeight.bold,
                     fontSize: 15)),
-            Text('Viewers can tap to order directly from the stream',
+            Text('Up to $_maxPinned at a time. Viewers can order them from the stream.',
                 style: GoogleFonts.poppins(
                     color: DarkColors.textMuted, fontSize: 11)),
             const SizedBox(height: 12),
-            if (_garments.isEmpty)
+            if (items.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 child: Text('Add items to your price list first. Viewers order from it.',
                     style: GoogleFonts.poppins(color: DarkColors.textMuted, fontSize: 12)),
               ),
-            ..._garments.map((item) {
-              final pinned = _stream?.pinnedGarmentId == item.id;
+            ...items.map((item) {
+              final pinned = pinnedIds.contains(item.id);
               return ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Container(
@@ -1269,7 +1390,8 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                     color: DarkColors.teal.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Icon(Icons.checkroom_rounded, color: DarkColors.tealLight, size: 20),
+                  child: Icon(pinned ? Icons.push_pin_rounded : Icons.checkroom_rounded,
+                      color: DarkColors.tealLight, size: 20),
                 ),
                 title: Text(item.garment,
                     style: GoogleFonts.poppins(
@@ -1281,17 +1403,10 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                         color: DarkColors.success, fontSize: 12)),
                 trailing: GestureDetector(
                   onTap: () async {
-                    Navigator.pop(shCtx);
-                    final current = _stream;
-                    if (current == null) return;
-                    final ok = await _tailors.pinStreamItem(current.id, pinned ? null : item.id);
-                    if (!mounted) return;
-                    if (!ok) {
-                      _snack(_tailors.lastError ?? 'Could not pin the item', DarkColors.error);
-                      return;
-                    }
-                    _snack(pinned ? '${item.garment} unpinned' : '${item.garment} pinned for viewers', DarkColors.teal);
-                    _poll();
+                    // The limit is said on the live screen, under the sheet.
+                    if (!pinned && pinnedItems.length >= _maxPinned) Navigator.pop(shCtx);
+                    await _togglePin(item);
+                    if (shCtx.mounted) refresh(() {});
                   },
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -1313,7 +1428,8 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
             }),
           ],
         ),
-      ),
+        );
+      }),
     );
   }
 

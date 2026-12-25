@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/widgets/network_picture.dart';
@@ -9,6 +10,8 @@ import '../../support/screens/report_content_sheet.dart';
 import '../../tailor/screens/tailor_chat_screen.dart';
 import '../services/customer_service.dart';
 import 'place_order_screen.dart';
+import 'write_review_screen.dart';
+import '../../../core/utils/app_refresh.dart';
 import '../../../core/utils/date_format.dart';
 
 class TailorProfileScreen extends StatefulWidget {
@@ -22,18 +25,95 @@ class TailorProfileScreen extends StatefulWidget {
 class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
+  // The tailor as the list gave them, then as the API has them now: a review
+  // changes the rating.
+  late TailorModel _tailor = widget.tailor;
   // This tailor's own price list and reviews, loaded from the API.
   List<GarmentPricing> _pricing = const [];
   List<ReviewModel> _reviews = const [];
   // The tailor's design samples (GET /api/tailors/:id/portfolio).
   List<PortfolioItem> _portfolio = const [];
   bool _portfolioLoaded = false;
+  // Whether the customer saved this tailor. Null until it is known.
+  bool? _saved;
+  bool _saving = false;
+  // The customer's newest order with this tailor that they can review.
+  OrderModel? _toReview;
+
+  Future<void> _loadSaved() async {
+    final saved = await CustomerService().getSavedTailors();
+    if (mounted) setState(() => _saved = saved.any((t) => t.id == widget.tailor.id));
+  }
+
+  Future<void> _toggleSaved() async {
+    if (_saving || _saved == null) return;
+    final save = !_saved!;
+    setState(() => _saving = true);
+    final service = CustomerService();
+    final ok = save ? await service.saveTailor(widget.tailor.id) : await service.unsaveTailor(widget.tailor.id);
+    if (ok) AppRefresh.wishlistChanged();
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (ok) _saved = save;
+    });
+    _snack(
+      !ok
+          ? (service.lastError ?? 'Could not save ${widget.tailor.name}')
+          : save
+              ? 'Saved. Find ${widget.tailor.name} in Profile, under Saved.'
+              : '${widget.tailor.name} removed from your saved tailors',
+      ok ? AppColors.success : AppColors.error,
+    );
+  }
+
+  void _snack(String text, Color color) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text, style: GoogleFonts.poppins(fontSize: 12)), backgroundColor: color));
+  }
+
+  // Opens the phone's share sheet. There is no public web page of a tailor, so
+  // the text says where to find them. An iPad needs the button's position.
+  Future<void> _share(BuildContext button) async {
+    final t = _tailor;
+    final box = button.findRenderObject() as RenderBox?;
+    final details = [
+      if (t.city.isNotEmpty) t.city,
+      if (t.rating > 0) 'rated ${t.rating.toStringAsFixed(1)}',
+      if (t.priceFrom > 0) 'from Rs ${t.priceFrom.toInt()}',
+    ];
+    try {
+      await SharePlus.instance.share(ShareParams(
+        subject: '${t.name} on SewSmart',
+        text: '${t.name}${details.isEmpty ? '' : ' (${details.join(', ')})'}\n'
+            '${t.specialties.isEmpty ? '' : '${t.specialties.join(', ')}\n'}'
+            'Search for "${t.name}" in the SewSmart app to see their work and order.',
+        sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+      ));
+    } catch (_) {
+      if (mounted) _snack('Sharing is not available on this device', AppColors.error);
+    }
+  }
+
+  Future<void> _writeReview(OrderModel order) async {
+    final sent = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => WriteReviewScreen(order: order)),
+    );
+    if (sent != true || !mounted) return;
+    AppRefresh.ordersChanged();
+    _snack('Thanks for your review!', AppColors.success);
+    await _loadDetails();
+  }
 
   Future<void> _loadDetails() async {
     final results = await Future.wait([
       CustomerService().getTailorGarments(widget.tailor.id),
       CustomerService().getTailorReviews(widget.tailor.id),
       CustomerService().getTailorPortfolio(widget.tailor.id),
+      CustomerService().getMyOrders(AuthService().currentUser?.id ?? ''),
+      CustomerService().getTailorById(widget.tailor.id),
     ]);
     if (!mounted) return;
     setState(() {
@@ -41,11 +121,19 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
       _reviews = results[1] as List<ReviewModel>;
       _portfolio = results[2] as List<PortfolioItem>;
       _portfolioLoaded = true;
+      _tailor = results[4] as TailorModel? ?? _tailor;
+      final reviewed = _reviews.map((r) => r.orderId).toSet();
+      final done = (results[3] as List<OrderModel>)
+          .where((o) => o.tailorId == widget.tailor.id)
+          .where((o) => o.status == OrderStatus.delivered || o.status == OrderStatus.completed)
+          .where((o) => !reviewed.contains(o.id))
+          .toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      _toReview = done.firstOrNull;
     });
   }
 
-  // A direct (pre-order) chat with this tailor, so the customer can discuss a
-  // design before placing an order. Order chats stay in the Chat tab.
+  // The one chat with this tailor, before and after ordering.
   void _openChat() {
     Navigator.push(
       context,
@@ -60,6 +148,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
     _loadDetails();
+    _loadSaved();
   }
 
   @override
@@ -70,7 +159,7 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.tailor;
+    final t = _tailor;
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: AuroraBackground(
@@ -123,6 +212,22 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
                     onPressed: () => Navigator.pop(context),
                   ),
                   const Spacer(),
+                  Builder(
+                    builder: (button) => IconButton(
+                      tooltip: 'Share',
+                      icon: Icon(Icons.share_outlined, color: AppColors.textPrimary, size: 20),
+                      onPressed: () => _share(button),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: _saved == true ? 'Remove from saved' : 'Save',
+                    icon: Icon(
+                      _saved == true ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      color: _saved == true ? AppColors.primaryLight : AppColors.textPrimary,
+                      size: 22,
+                    ),
+                    onPressed: _saved == null || _saving ? null : _toggleSaved,
+                  ),
                   PopupMenuButton<String>(
                     color: AppColors.cardAlt,
                     icon: Icon(Icons.more_vert_rounded, color: AppColors.textPrimary, size: 20),
@@ -370,16 +475,44 @@ class _TailorProfileScreenState extends State<TailorProfileScreen> with SingleTi
     );
   }
 
-  Widget _buildReviewsTab() {
-    if (_reviews.isEmpty) {
-      return const EmptyState(icon: Icons.rate_review_outlined, title: 'No reviews yet', subtitle: 'Be the first to review!');
+  // Only a delivered order can be reviewed, once (docs/API.md 3.20).
+  Widget _buildReviewEntry() {
+    final order = _toReview;
+    if (order != null) {
+      return GradientButton(text: 'Write a Review', onTap: () => _writeReview(order));
     }
+    final reviewed = _reviews.any((r) => r.customerId == AuthService().currentUser?.id);
+    return Row(
+      children: [
+        Icon(Icons.info_outline_rounded, color: AppColors.textMuted, size: 15),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            reviewed
+                ? 'You reviewed this tailor. You can review again after your next order is delivered.'
+                : 'You can write a review after ${widget.tailor.name} delivers your order.',
+            style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReviewsTab() {
     return ListView.separated(
       padding: const EdgeInsets.all(20),
-      itemCount: _reviews.length,
+      itemCount: _reviews.isEmpty ? 2 : _reviews.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, i) {
-        final r = _reviews[i];
+        if (i == 0) return _portfolioLoaded ? _buildReviewEntry() : const SizedBox.shrink();
+        if (_reviews.isEmpty) {
+          return const EmptyState(
+            icon: Icons.rate_review_outlined,
+            title: 'No reviews yet',
+            subtitle: 'Reviews appear here after customers get their orders',
+          );
+        }
+        final r = _reviews[i - 1];
         return GlassCard(
           padding: const EdgeInsets.all(14),
           child: Column(

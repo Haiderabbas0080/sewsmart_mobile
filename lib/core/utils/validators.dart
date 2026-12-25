@@ -1,3 +1,5 @@
+import 'package:flutter/services.dart';
+
 // Input checks shared by the app's forms. The backend checks the same values
 // again; these give the user a quick message before anything is sent.
 class Validators {
@@ -14,6 +16,35 @@ class Validators {
     final digits = digitsOnly(value);
     return (digits.length == 11 && digits.startsWith('03')) ||
         (digits.length == 12 && digits.startsWith('923'));
+  }
+
+  // For a mobile number box: digits only, 11 at most. A pasted or autofilled
+  // +92 300 1234567 becomes 03001234567 instead of being cut short.
+  static final List<TextInputFormatter> mobileInput = [
+    FilteringTextInputFormatter.digitsOnly,
+    TextInputFormatter.withFunction((oldValue, newValue) {
+      final digits = newValue.text;
+      if (digits.length != 12 || !digits.startsWith('923')) return newValue;
+      return TextEditingValue(
+        text: '0${digits.substring(2)}',
+        selection: const TextSelection.collapsed(offset: 11),
+      );
+    }),
+    LengthLimitingTextInputFormatter(11),
+  ];
+
+  static const passwordRule =
+      'Use at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character (e.g. @ # !).';
+
+  // What is missing from a new password, or null. Sign-in does not use this,
+  // so accounts with an older password still work.
+  static String? passwordProblem(String value) {
+    if (value.length < 8) return 'Password must be at least 8 characters';
+    if (!value.contains(RegExp(r'[A-Z]'))) return 'Password must have an uppercase letter';
+    if (!value.contains(RegExp(r'[a-z]'))) return 'Password must have a lowercase letter';
+    if (!value.contains(RegExp(r'[0-9]'))) return 'Password must have a number';
+    if (!value.contains(RegExp(r'[^A-Za-z0-9\s]'))) return 'Password must have a special character, e.g. @ # !';
+    return null;
   }
 
   // A card expiry as MM/YY with a month of 01 to 12.

@@ -6,8 +6,11 @@ import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/payout_service.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/utils/app_refresh.dart';
 import '../services/tailor_service.dart';
+import 'tailor_earnings_lists.dart';
 import 'tailor_payment_screen.dart';
+import 'tailor_reviews_screen.dart';
 
 class TailorEarningsScreen extends StatefulWidget {
   const TailorEarningsScreen({super.key});
@@ -28,7 +31,18 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   void initState() {
     super.initState();
     _loadData();
+    // This tab stays open, so it loads again when an order changes.
+    AppRefresh.orders.addListener(_loadData);
   }
+
+  @override
+  void dispose() {
+    AppRefresh.orders.removeListener(_loadData);
+    super.dispose();
+  }
+
+  void _open(Widget screen) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => screen)).then((_) => _loadData());
 
   Future<void> _loadData() async {
     final earnings = await TailorService().getEarnings(AuthService().currentUser?.id ?? '');
@@ -55,6 +69,7 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
       ));
       return;
     }
+    if (!await _confirmWithdraw(available) || !mounted) return;
     setState(() => _withdrawing = true);
     final withdrawal = await PayoutService().requestWithdrawal();
     if (!mounted) return;
@@ -85,6 +100,30 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
     if (withdrawal != null) _loadData();
   }
 
+  Future<bool> _confirmWithdraw(double amount) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppColors.card,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text('Withdraw Rs ${amount.toInt()}?',
+              style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 17)),
+          content: Text('It is paid to your default payout account on Monday.',
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('Cancel', style: GoogleFonts.poppins(color: AppColors.textMuted)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text('Withdraw', style: GoogleFonts.poppins(color: AppColors.tealLight, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -100,26 +139,27 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
                   children: [
                     const SewAppBar(title: 'Earnings'),
                     Expanded(
-                      child: SingleChildScrollView(
+                      child: RefreshIndicator(
+                        color: AppColors.tealLight,
+                        backgroundColor: AppColors.card,
+                        onRefresh: _loadData,
+                        child: SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.fromLTRB(20, 10, 20, 30),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _buildHeaderCard(),
-                            const SizedBox(height: 20),
+                            const SizedBox(height: 16),
+                            _buildBalanceCard(),
+                            const SizedBox(height: 16),
                             _buildMetricGrid(),
                             const SizedBox(height: 24),
                             _buildBarChart(),
                             const SizedBox(height: 24),
                             _buildTransactionList(),
-                            const SizedBox(height: 24),
-                            GradientButton(
-                              text: 'Withdraw Earnings',
-                              colors: [AppColors.teal, AppColors.tealLight],
-                              loading: _withdrawing,
-                              onTap: _handleWithdraw,
-                            ),
                           ],
+                        ),
                         ),
                       ),
                     ),
@@ -129,11 +169,6 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
       ),
     );
   }
-
-  // Orders that bring money: paid ones that were not rejected or cancelled.
-  List<OrderModel> get _paidOrders => _orders
-      .where((o) => o.isPaid && o.status != OrderStatus.rejected && o.status != OrderStatus.cancelled)
-      .toList();
 
   Widget _buildHeaderCard() {
     final total = _earnings?['total'] as double? ?? 0;
@@ -191,15 +226,43 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
     );
   }
 
+  // What can be withdrawn now, and how it is worked out.
+  Widget _buildBalanceCard() {
+    double figure(String key) => _earnings?[key] as double? ?? 0;
+    final available = figure('available');
+    final requested = figure('requested');
+    return GlassCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Available Balance', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
+          Text('Rs ${available.toInt()}',
+              style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.bold, fontSize: 26)),
+          const SizedBox(height: 2),
+          Text(
+            'Rs ${figure('total').toInt()} earned − Rs ${figure('withdrawn').toInt()} withdrawn'
+            '${requested > 0 ? ' − Rs ${requested.toInt()} waiting to be paid' : ''}',
+            style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+          ),
+          const SizedBox(height: 14),
+          GradientButton(
+            text: 'Withdraw',
+            colors: [AppColors.teal, AppColors.tealLight],
+            loading: _withdrawing,
+            onTap: _handleWithdraw,
+          ),
+          const SizedBox(height: 8),
+          Text('The minimum is Rs ${PayoutService.minimumWithdrawal.toInt()}. Withdrawals are paid on Mondays.',
+              style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMetricGrid() {
     final pending = _earnings?['pending'] as double? ?? 0;
     final withdrawn = _earnings?['withdrawn'] as double? ?? 0;
-    // Customers who ordered more than once from this shop.
-    final ordersPerCustomer = <String, int>{};
-    for (final o in _paidOrders) {
-      ordersPerCustomer[o.customerId] = (ordersPerCustomer[o.customerId] ?? 0) + 1;
-    }
-    final repeatCustomers = ordersPerCustomer.values.where((n) => n > 1).length;
     // A fixed height (the phone size), so a wide screen does not stretch the cards.
     return GridView(
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -216,24 +279,32 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
           value: 'Rs ${pending.toInt()}',
           icon: Icons.pending_rounded,
           color: AppColors.warning,
+          onTap: () => _open(PendingPaymentsScreen(
+            orders: _orders,
+            pending: pending,
+            commissionRate: _earnings?['commissionRate'] as double? ?? 0,
+          )),
         ),
         MetricCard(
           label: 'Withdrawn',
           value: 'Rs ${withdrawn.toInt()}',
           icon: Icons.account_balance_rounded,
           color: AppColors.success,
+          onTap: () => _open(const TailorPaymentScreen()),
         ),
         MetricCard(
           label: 'Avg Rating',
           value: _rating > 0 ? _rating.toStringAsFixed(1) : 'New',
           icon: Icons.star_rounded,
           color: AppColors.gold,
+          onTap: () => _open(const TailorReviewsScreen()),
         ),
         MetricCard(
           label: 'Repeat Customers',
-          value: '$repeatCustomers',
+          value: '${repeatCustomers(_orders).length}',
           icon: Icons.people_rounded,
           color: AppColors.primary,
+          onTap: () => _open(RepeatCustomersScreen(orders: _orders)),
         ),
       ],
     );
@@ -364,69 +435,11 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (_paidOrders.isEmpty)
+        if (paidOrders(_orders).isEmpty)
           const EmptyState(icon: Icons.receipt_rounded, title: 'No transactions yet')
         else
-          ..._paidOrders.map((order) => _TransactionRow(order: order)),
+          ...paidOrders(_orders).map((order) => TransactionRow(order: order)),
       ],
-    );
-  }
-}
-
-class _TransactionRow extends StatelessWidget {
-  final OrderModel order;
-  const _TransactionRow({required this.order});
-
-  @override
-  Widget build(BuildContext context) {
-    final isCompleted = order.status == OrderStatus.completed;
-    final isPending = order.status == OrderStatus.pending || order.status == OrderStatus.inProgress;
-    final color = isCompleted ? AppColors.success : isPending ? AppColors.warning : AppColors.info;
-    final icon = isCompleted ? Icons.check_circle_rounded : isPending ? Icons.pending_rounded : Icons.local_shipping_rounded;
-
-    return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  order.garmentType,
-                  style: GoogleFonts.poppins(
-                    color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-                Text(
-                  order.customerName,
-                  style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            'Rs ${order.amount.toInt()}',
-            style: GoogleFonts.poppins(
-              color: isCompleted ? AppColors.success : AppColors.textPrimary,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

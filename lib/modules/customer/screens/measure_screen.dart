@@ -146,10 +146,10 @@ class _MeasureScreenState extends State<MeasureScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-            ok ? 'Measurements saved' : (CustomerService().lastError ?? 'Measurements could not be saved. Please try again.'),
+            ok ? 'Measurements saved to your account. Find them in Profile, under My Measurements. They fill in your next order.' : (CustomerService().lastError ?? 'Measurements could not be saved. Please try again.'),
             style: GoogleFonts.poppins()),
         backgroundColor: ok ? AppColors.success : AppColors.error,
-        duration: const Duration(seconds: 2),
+        duration: Duration(seconds: ok ? 4 : 2),
       ),
     );
   }

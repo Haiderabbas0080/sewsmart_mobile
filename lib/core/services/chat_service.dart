@@ -1,8 +1,10 @@
 // ─── Chat Service ─────────────────────────────────────────────────────────────
-// Two kinds of conversation, both on the SewSmart API (docs/API.md 3.13) and
-// shared by the customer and tailor apps:
-//   - an order chat, keyed by the order id (/orders/:id/messages)
-//   - a direct (pre-order) chat, keyed by the other user's id (/chats/:id/messages)
+// A customer and a tailor have one conversation on the SewSmart API
+// (docs/API.md 3.13), shared by the customer and tailor apps. It opens with
+// either of two addresses, which show the same messages:
+//   - the id of any of their orders (/orders/:id/messages). A message sent
+//     there is about that order.
+//   - the other user's id (/chats/:id/messages)
 // The API reads the user from the sign-in token.
 
 import '../models/app_models.dart';
@@ -18,7 +20,7 @@ class ChatService {
   // The message of the last send that failed.
   String? lastError;
 
-  // GET /api/conversations, latest activity first (orders and direct threads).
+  // GET /api/conversations, latest activity first, one per person.
   Future<List<ConversationModel>> getConversations() async {
     try {
       return (await _api.getList('/conversations')).map(ConversationModel.fromJson).toList();
@@ -27,14 +29,14 @@ class ChatService {
     }
   }
 
-  // ── Order chat ───────────────────────────────────────────────────────────────
+  // ── By an order's id ───────────────────────────────────────────────────────────────
   Future<List<MessageModel>> getMessages(String orderId) => _getMessages('/orders/$orderId/messages');
   Future<MessageModel?> sendMessage(String orderId, String text) => _sendText('/orders/$orderId/messages', text);
   Future<MessageModel?> sendFile(String orderId, UploadFile file, {String text = ''}) =>
       _sendFile('/orders/$orderId/messages', file, text: text);
   Future<bool> markMessagesRead(String orderId) => _markRead('/orders/$orderId/messages/read');
 
-  // ── Direct (pre-order) chat, keyed by the other user's id ─────────────────────
+  // ── By the other user's id ─────────────────────
   Future<List<MessageModel>> getDirectMessages(String otherId) => _getMessages('/chats/$otherId/messages');
   Future<MessageModel?> sendDirectMessage(String otherId, String text) => _sendText('/chats/$otherId/messages', text);
   Future<MessageModel?> sendDirectFile(String otherId, UploadFile file, {String text = ''}) =>

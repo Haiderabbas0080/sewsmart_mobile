@@ -9,7 +9,9 @@ import '../services/tailor_service.dart';
 import 'order_detail_screen.dart';
 
 class IncomingOrdersScreen extends StatefulWidget {
-  const IncomingOrdersScreen({super.key});
+  // The tab to open on: 0 Pending, 1 In Progress, 2 Completed, 3 Closed.
+  final int initialTab;
+  const IncomingOrdersScreen({super.key, this.initialTab = 0});
 
   @override
   State<IncomingOrdersScreen> createState() => _IncomingOrdersScreenState();
@@ -25,7 +27,7 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 4, vsync: this, initialIndex: widget.initialTab);
     _loadOrders();
     // Load again when an order changes here or on the order detail screen.
     AppRefresh.orders.addListener(_loadOrders);
@@ -268,6 +270,8 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         controller: _tabController,
         // Fill the whole tab, like the tab bars on the customer screens.
         indicatorSize: TabBarIndicatorSize.tab,
+        // Four tabs fit without cutting their names.
+        labelPadding: EdgeInsets.zero,
         indicator: BoxDecoration(
           gradient: LinearGradient(colors: [AppColors.teal, AppColors.tealLight]),
           borderRadius: BorderRadius.circular(10),
@@ -411,7 +415,7 @@ class _OrderCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Container(
+                        Flexible(child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: AppColors.textMuted.withValues(alpha: 0.12),
@@ -419,9 +423,11 @@ class _OrderCard extends StatelessWidget {
                           ),
                           child: Text(
                             order.measurementsText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 9),
                           ),
-                        ),
+                        )),
                       ],
                     ),
                   ],

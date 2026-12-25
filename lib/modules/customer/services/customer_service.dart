@@ -329,6 +329,25 @@ class CustomerService {
         return true;
       }, false);
 
+  // ── Saved tailors ───────────────────────────────────────────────────────────
+  // GET /api/saved-tailors, the latest saved first.
+  Future<List<TailorModel>> getSavedTailors() => _try(
+        () async => (await _api.getList('/saved-tailors')).map(TailorModel.fromJson).toList(),
+        const <TailorModel>[],
+      );
+
+  // POST /api/saved-tailors
+  Future<bool> saveTailor(String tailorId) => _try(() async {
+        await _api.post('/saved-tailors', {'tailor_id': tailorId});
+        return true;
+      }, false);
+
+  // DELETE /api/saved-tailors/:id
+  Future<bool> unsaveTailor(String tailorId) => _try(() async {
+        await _api.delete('/saved-tailors/$tailorId');
+        return true;
+      }, false);
+
   // ── Searches and AI recommendations ─────────────────────────────────────────
   // POST /api/searches. customerName is not sent: the API reads the token.
   Future<void> recordSearch(String query, {String customerName = 'Customer'}) async {

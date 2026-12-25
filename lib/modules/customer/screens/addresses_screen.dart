@@ -4,6 +4,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/utils/validators.dart';
 import '../services/customer_service.dart';
 
@@ -322,7 +323,37 @@ class _AddressFormState extends State<_AddressForm> {
       TextEditingController(text: widget.address?.phone ?? AuthService().currentUser?.phone ?? '');
   late final TextEditingController _landmarkCtrl = TextEditingController(text: widget.address?.landmark ?? '');
   bool _saving = false;
+  bool _locating = false;
   String? _error;
+  // Opens the phone's settings when they caused _error.
+  VoidCallback? _openSettings;
+
+  // Fills in the area and the city. A phone cannot tell the house number.
+  Future<void> _useCurrentLocation() async {
+    setState(() {
+      _locating = true;
+      _error = null;
+      _openSettings = null;
+    });
+    try {
+      final place = await LocationService.currentPlace();
+      if (!mounted) return;
+      setState(() {
+        if (place.area.isNotEmpty) _areaCtrl.text = place.area;
+        if (place.city.isNotEmpty) _cityCtrl.text = place.city;
+        _located = true;
+      });
+    } on LocationProblem catch (problem) {
+      if (!mounted) return;
+      setState(() {
+        _error = problem.message;
+        _openSettings = problem.openSettings;
+      });
+    }
+    if (mounted) setState(() => _locating = false);
+  }
+
+  bool _located = false;
 
   bool get _isEdit => widget.address != null;
 
@@ -347,12 +378,16 @@ class _AddressFormState extends State<_AddressForm> {
   Future<void> _save() async {
     final problem = _problem();
     if (problem != null) {
-      setState(() => _error = problem);
+      setState(() {
+        _error = problem;
+        _openSettings = null;
+      });
       return;
     }
     setState(() {
       _saving = true;
       _error = null;
+      _openSettings = null;
     });
     final existing = widget.address;
     final AddressModel? saved;
@@ -423,6 +458,36 @@ class _AddressFormState extends State<_AddressForm> {
                   .toList(),
             ),
             const SizedBox(height: 16),
+            if (LocationService.supported) ...[
+              OutlinedButton.icon(
+                onPressed: _locating ? null : _useCurrentLocation,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryLight,
+                  side: BorderSide(color: AppColors.divider),
+                  minimumSize: const Size.fromHeight(46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                icon: _locating
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primaryLight),
+                      )
+                    : const Icon(Icons.my_location_rounded, size: 18),
+                label: Text(
+                  _locating ? 'Finding your location...' : 'Use my current location',
+                  style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500),
+                ),
+              ),
+              if (_located) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Area and city filled in. Check them, and add your house number and street.',
+                  style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
+                ),
+              ],
+              const SizedBox(height: 16),
+            ],
             AppTextField(
               ctrl: _streetCtrl,
               hint: 'House or flat number and street',
@@ -445,6 +510,7 @@ class _AddressFormState extends State<_AddressForm> {
               label: 'Phone',
               icon: Icons.phone_outlined,
               keyboard: TextInputType.phone,
+              inputFormatters: Validators.mobileInput,
             ),
             const SizedBox(height: 12),
             AppTextField(
@@ -456,6 +522,11 @@ class _AddressFormState extends State<_AddressForm> {
             if (_error != null) ...[
               const SizedBox(height: 10),
               Text(_error!, style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12)),
+              if (_openSettings != null)
+                TextButton(
+                  onPressed: _openSettings,
+                  child: Text('Open settings', style: GoogleFonts.poppins(color: AppColors.primaryLight, fontSize: 12)),
+                ),
             ],
             const SizedBox(height: 20),
             GradientButton(text: _isEdit ? 'Save Changes' : 'Save Address', onTap: _save, loading: _saving),

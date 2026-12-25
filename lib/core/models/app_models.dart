@@ -192,6 +192,9 @@ enum MessageType { text, image, document }
 class MessageModel {
   final String id, senderId, receiverId, text;
   final MessageType type;
+  // The order the message was sent from, or null for one sent from the
+  // tailor's profile. One chat holds the messages of all its orders.
+  final String? orderId;
   // The link of the picture or PDF, for image and document messages.
   final String? fileUrl;
   final DateTime time;
@@ -200,13 +203,14 @@ class MessageModel {
   const MessageModel({
     required this.id, required this.senderId, required this.receiverId,
     required this.text, required this.type, required this.time,
-    this.fileUrl, this.isRead = false,
+    this.orderId, this.fileUrl, this.isRead = false,
   });
 
   factory MessageModel.fromJson(Map<String, dynamic> j) => MessageModel(
     id: j['id'], senderId: j['sender_id'], receiverId: j['receiver_id'],
     text: j['text'] ?? '',
     type: MessageType.values.byName(j['type'] ?? 'text'),
+    orderId: j['order_id'] as String?,
     fileUrl: j['file_url'] as String?,
     time: DateTime.parse(j['created_at']),
     isRead: j['is_read'] ?? false,
@@ -445,7 +449,8 @@ class WithdrawalModel {
 // ── Chat Conversation ─────────────────────────────────────────────────────────
 // One conversation per order, between its customer and its tailor.
 class ConversationModel {
-  // orderId and garmentType are null for a direct (pre-order) chat.
+  // One conversation per person. orderId and garmentType are those of the
+  // latest order with them, null before the first.
   final String? orderId, garmentType;
   final String otherUserId, otherUserName, lastMessage;
   final DateTime? lastMessageAt;
@@ -457,7 +462,7 @@ class ConversationModel {
     this.unreadCount = 0,
   });
 
-  // A conversation started before any order, keyed by the other user.
+  // No order yet, so the chat opens by the other user's ID.
   bool get isDirect => orderId == null;
 
   factory ConversationModel.fromJson(Map<String, dynamic> j) => ConversationModel(
@@ -660,6 +665,8 @@ class LiveStream {
   final int viewers, peakViewers, likes, durationSeconds;
   final double earnings;
   final String? pinnedGarmentId;
+  // Every pinned item, the first on top.
+  final List<GarmentPricing> pinned;
   final DateTime startedAt;
   final List<LiveGift> gifts;
   // The latest five gifts, oldest first.
@@ -671,7 +678,7 @@ class LiveStream {
     this.tailorName = '',
     this.giftsEnabled = true, this.viewers = 0, this.peakViewers = 0,
     this.likes = 0, this.durationSeconds = 0, this.earnings = 0,
-    this.pinnedGarmentId, this.gifts = const [], this.recentGifts = const [],
+    this.pinnedGarmentId, this.pinned = const [], this.gifts = const [], this.recentGifts = const [],
   });
 
   factory LiveStream.fromJson(Map<String, dynamic> j) => LiveStream(
@@ -684,6 +691,9 @@ class LiveStream {
     likes: j['likes'] ?? 0, durationSeconds: j['duration_seconds'] ?? 0,
     earnings: ((j['earnings'] ?? 0) as num).toDouble(),
     pinnedGarmentId: j['pinned_garment_id'],
+    pinned: ((j['pinned_garments'] ?? [?j['pinned_garment']]) as List)
+        .map((g) => GarmentPricing.fromJson(Map<String, dynamic>.from(g as Map)))
+        .toList(),
     gifts: ((j['gifts'] ?? []) as List)
         .map((g) => LiveGift.fromJson(Map<String, dynamic>.from(g as Map)))
         .toList(),
@@ -706,6 +716,7 @@ class LiveStream {
     durationSeconds: durationSeconds ?? this.durationSeconds,
     earnings: earnings ?? this.earnings,
     pinnedGarmentId: pinnedGarmentId ?? this.pinnedGarmentId,
+    pinned: pinned,
     gifts: gifts ?? this.gifts,
     recentGifts: recentGifts,
   );
@@ -771,6 +782,7 @@ class DisputeModel {
 // A document a tailor sends to be verified. type is cnicFront, cnicBack or
 // businessProof.
 class VerificationDocument {
+  // url is empty for the demo requests, which have no files.
   final String type, url;
   const VerificationDocument({required this.type, this.url = ''});
 
@@ -787,11 +799,13 @@ class VerificationRequest {
   final String? rejectionReason;
   // Set when the admin asked for more documents. The request stays pending.
   final String? adminMessage;
+  // The tailor has the verified badge. Also true while an update waits.
+  final bool isVerified;
 
   const VerificationRequest({
     required this.id, required this.status, required this.cnicNumber,
     required this.documents, required this.submittedAt,
-    this.rejectionReason, this.adminMessage,
+    this.rejectionReason, this.adminMessage, this.isVerified = false,
   });
 
   factory VerificationRequest.fromJson(Map<String, dynamic> j) => VerificationRequest(
@@ -801,6 +815,7 @@ class VerificationRequest {
         .toList(),
     submittedAt: DateTime.parse(j['submitted_at']),
     rejectionReason: j['rejection_reason'], adminMessage: j['admin_message'],
+    isVerified: j['is_verified'] ?? j['status'] == 'approved',
   );
 
   bool has(String type) => documents.any((d) => d.type == type);

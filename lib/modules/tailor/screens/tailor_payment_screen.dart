@@ -234,7 +234,7 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
     double figure(String key) => (earnings[key] as num?)?.toDouble() ?? 0;
     final lastPaid = _withdrawals.where((w) => w.status == 'paid').firstOrNull;
     final cards = [
-      _EarnCard('Total Earned', _loading ? '...' : _rs(figure('total')), AppColors.success,
+      _EarnCard('Available Balance', _loading ? '...' : _rs(figure('available')), AppColors.success,
           Icons.payments_rounded),
       _EarnCard('Waiting for Payout', _loading ? '...' : _rs(figure('requested')), AppColors.warning,
           Icons.hourglass_top_rounded),

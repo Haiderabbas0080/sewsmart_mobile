@@ -127,6 +127,12 @@ class TailorService {
         null,
       );
 
+  // GET /api/tailors/:id/reviews, the signed-in tailor's own, newest first.
+  Future<List<ReviewModel>> getMyReviews() => _try(
+        () async => (await _api.getList('/tailors/${_me('')}/reviews')).map(ReviewModel.fromJson).toList(),
+        const <ReviewModel>[],
+      );
+
   // ── Portfolio ───────────────────────────────────────────────────────────────
   // GET /api/tailors/:id/portfolio
   Future<List<PortfolioItem>> getPortfolio(String tailorId) => _try(
@@ -231,12 +237,12 @@ class TailorService {
         null,
       );
 
-  // PUT /api/streams/:id/pin. garmentId is an item from the tailor's price
-  // list, or null to unpin.
-  Future<bool> pinStreamItem(String streamId, String? garmentId) => _try(() async {
-        await _api.put('/streams/$streamId/pin', {'garment_id': garmentId});
-        return true;
-      }, false);
+  // PUT /api/streams/:id/pin. garmentIds are items from the tailor's
+  // price list, the first on top. Returns the stream as it is now.
+  Future<LiveStream?> pinStreamItems(String streamId, List<String> garmentIds) => _try(
+        () async => LiveStream.fromJson(ApiClient.asMap(await _api.put('/streams/$streamId/pin', {'garment_ids': garmentIds}))),
+        null,
+      );
 
   // PUT /api/streams/:id/end
   Future<LiveStream?> endStream(String streamId) => _try(

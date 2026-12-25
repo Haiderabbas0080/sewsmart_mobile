@@ -62,11 +62,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
+    final city = _cityCtrl.text.trim();
     // Passwords are taken exactly as typed, spaces included.
     final pass = _passCtrl.text;
     final confirm = _confirmPassCtrl.text;
 
-    if (name.isEmpty || email.isEmpty || phone.isEmpty || pass.isEmpty) {
+    if (name.isEmpty || email.isEmpty || phone.isEmpty || city.isEmpty || pass.isEmpty) {
       setState(() => _errorMsg = 'Please fill in all required fields');
       return;
     }
@@ -83,8 +84,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _errorMsg = 'Years of experience must be a whole number, e.g. 5');
       return;
     }
-    if (pass.length < 8) {
-      setState(() => _errorMsg = 'Password must be at least 8 characters');
+    final passwordProblem = Validators.passwordProblem(pass);
+    if (passwordProblem != null) {
+      setState(() => _errorMsg = passwordProblem);
       return;
     }
     if (pass != confirm) {
@@ -166,7 +168,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       phone: _phoneCtrl.text.trim(),
       password: _passCtrl.text,
       role: _role,
-      city: _cityCtrl.text.trim().isEmpty ? null : _cityCtrl.text.trim(),
+      city: _cityCtrl.text.trim(),
       experienceYears: int.tryParse(_experienceCtrl.text.trim()),
       specialties: specialties,
     );
@@ -242,7 +244,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ],
                 const SizedBox(height: 24),
                 GradientButton(
-                  text: _step == 2 ? 'Verify & Sign Up' : 'Send Code',
+                  text: _step == 2 ? 'Verify & Register' : 'Register Account',
                   onTap: _step == 2 ? _verifyOtp : _register,
                   loading: _loading,
                 ),
@@ -288,9 +290,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         const SizedBox(height: 14),
         AppTextField(onChanged: _clearError, ctrl: _emailCtrl, hint: 'Email address', icon: Icons.email_outlined, keyboard: TextInputType.emailAddress),
         const SizedBox(height: 14),
-        AppTextField(onChanged: _clearError, ctrl: _phoneCtrl, hint: 'Phone number (e.g. 03001234567)', icon: Icons.phone_outlined, keyboard: TextInputType.phone),
+        AppTextField(onChanged: _clearError, ctrl: _phoneCtrl, hint: 'Phone number (e.g. 03001234567)', icon: Icons.phone_outlined, keyboard: TextInputType.phone, inputFormatters: Validators.mobileInput),
         const SizedBox(height: 14),
-        AppTextField(onChanged: _clearError, ctrl: _cityCtrl, hint: 'City (optional)', icon: Icons.location_city_outlined),
+        AppTextField(onChanged: _clearError, ctrl: _cityCtrl, hint: 'City', icon: Icons.location_city_outlined),
         if (_role == UserRole.tailor) ...[
           const SizedBox(height: 14),
           AppTextField(onChanged: _clearError, ctrl: _experienceCtrl, hint: 'Years of experience (e.g. 5)', icon: Icons.workspace_premium_outlined, keyboard: TextInputType.number),
@@ -300,7 +302,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         const SizedBox(height: 14),
         AppTextField(onChanged: _clearError, 
           ctrl: _passCtrl,
-          hint: 'Password (at least 8 characters)',
+          hint: 'Password',
           icon: Icons.lock_outline_rounded,
           obscure: _obscurePass,
           suffix: IconButton(
@@ -320,6 +322,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
             icon: Icon(_obscureConfirm ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: AppColors.textMuted, size: 18),
             onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
           ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          Validators.passwordRule,
+          style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
         ),
       ],
     );

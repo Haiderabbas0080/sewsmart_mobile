@@ -7,10 +7,13 @@ import '../../../core/models/app_models.dart';
 import '../../../core/services/api_client.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/upload_picker.dart';
+import '../../../core/utils/app_refresh.dart';
 import '../../../core/utils/validators.dart';
+import '../../../core/widgets/profile_photo.dart';
 import '../../auth/screens/login_screen.dart';
 import '../../auth/screens/verification_screen.dart';
 import '../services/tailor_service.dart';
+import 'tailor_reviews_screen.dart';
 
 class TailorProfileManageScreen extends StatefulWidget {
   // The tab to open on: 0 Profile, 1 Portfolio, 2 Pricing.
@@ -34,6 +37,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
   final _bioCtrl = TextEditingController();
 
   bool _saving = false;
+  bool _uploadingPhoto = false;
 
   // The tailor's own price list (GET /api/tailors/:id/garments).
   final List<GarmentPricing> _pricing = [];
@@ -181,6 +185,20 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     _showMessage(ok ? 'Sample removed' : (TailorService().lastError ?? 'Could not remove the sample'), ok: ok);
   }
 
+  Future<void> _changePhoto() => changeProfilePhoto(
+        context,
+        busy: (uploading) {
+          if (mounted) setState(() => _uploadingPhoto = uploading);
+        },
+      );
+
+  Widget _initialLetter() => Center(
+        child: Text(
+          initialsOf(_profile?.name ?? AuthService().currentUser?.name ?? '', max: 1),
+          style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 34),
+        ),
+      );
+
   void _showMessage(String text, {bool ok = true}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -207,10 +225,17 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
     super.initState();
     _tabController = TabController(length: 3, vsync: this, initialIndex: widget.initialTab);
     _loadProfile();
+    AppRefresh.profile.addListener(_showProfile);
+  }
+
+  // The photo may have changed on the other copy of this screen.
+  void _showProfile() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    AppRefresh.profile.removeListener(_showProfile);
     _tabController.dispose();
     _nameCtrl.dispose();
     _phoneCtrl.dispose();
@@ -252,6 +277,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
       // The header shows the saved name.
       if (updated != null) _profile = updated;
     });
+    if (updated != null) AppRefresh.profileChanged();
     _showMessage(updated != null ? 'Profile updated' : (TailorService().lastError ?? 'Could not save the profile'), ok: updated != null);
   }
 
@@ -438,33 +464,47 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
       child: Column(
         children: [
           Stack(
+            clipBehavior: Clip.none,
             alignment: Alignment.bottomRight,
             children: [
-              Container(
+              // Tap to add, change or remove the profile photo.
+              GestureDetector(
+                onTap: _uploadingPhoto ? null : _changePhoto,
+                child: Container(
                 width: 88,
                 height: 88,
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: LinearGradient(colors: [AppColors.teal, AppColors.tealLight]),
                 ),
-                child: Center(
-                  child: Text(
-                    initialsOf(_profile?.name ?? AuthService().currentUser?.name ?? '', max: 1),
-                    style: GoogleFonts.poppins(
-                        color: Colors.white, fontWeight: FontWeight.bold, fontSize: 34),
-                  ),
+                child: (AuthService().currentUser?.avatar ?? '').isNotEmpty
+                    ? NetworkPicture(url: AuthService().currentUser!.avatar, radius: 44, placeholder: _initialLetter())
+                    : _initialLetter(),
                 ),
               ),
-              if (_profile?.isVerified ?? false)
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: AppColors.success,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.bg, width: 2),
+              // The verified mark is next to the name.
+              Positioned(
+                right: -4,
+                bottom: -2,
+                child: Tooltip(
+                  message: 'Change profile photo',
+                  child: GestureDetector(
+                    onTap: _uploadingPhoto ? null : _changePhoto,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.divider),
+                      ),
+                      child: _uploadingPhoto
+                          ? const Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(Icons.camera_alt_rounded, color: AppColors.tealLight, size: 16),
+                    ),
+                  ),
                 ),
-                child: const Icon(Icons.check, color: Colors.white, size: 14),
               ),
             ],
           ),
@@ -487,7 +527,14 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
             ],
           ),
           const SizedBox(height: 4),
-          StarRating(rating: _profile?.rating ?? 0),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TailorReviewsScreen())),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: StarRating(rating: _profile?.rating ?? 0),
+            ),
+          ),
         ],
       ),
     );

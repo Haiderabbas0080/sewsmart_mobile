@@ -8,8 +8,9 @@ import '../services/customer_service.dart';
 import 'browse_tailors_screen.dart';
 import 'customer_ai_recommendations_screen.dart';
 
-// Designs the customer saved from AI Recommendations. The heart removes one,
-// with an undo, and Find Tailors opens the tailors for its category.
+// Two tabs. Designs the customer saved from AI Recommendations: the heart
+// removes one, with an undo, and Find Tailors opens the tailors for its
+// category. And the tailors they saved from a tailor's profile.
 class SavedDesignsScreen extends StatefulWidget {
   const SavedDesignsScreen({super.key});
 
@@ -19,19 +20,32 @@ class SavedDesignsScreen extends StatefulWidget {
 
 class _SavedDesignsScreenState extends State<SavedDesignsScreen> {
   List<DesignModel> _designs = [];
+  List<TailorModel> _tailors = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
     _load();
+    // A tailor's profile, opened from here, can save or remove the tailor.
+    AppRefresh.wishlist.addListener(_load);
+  }
+
+  @override
+  void dispose() {
+    AppRefresh.wishlist.removeListener(_load);
+    super.dispose();
   }
 
   Future<void> _load() async {
-    final designs = await CustomerService().getWishlist();
+    final (designs, tailors) = await (
+      CustomerService().getWishlist(),
+      CustomerService().getSavedTailors(),
+    ).wait;
     if (!mounted) return;
     setState(() {
       _designs = designs;
+      _tailors = tailors;
       _loading = false;
     });
   }
@@ -73,6 +87,18 @@ class _SavedDesignsScreenState extends State<SavedDesignsScreen> {
     setState(() => _designs.insert(index > _designs.length ? _designs.length : index, design));
   }
 
+  Future<void> _removeTailor(TailorModel tailor) async {
+    final ok = await CustomerService().unsaveTailor(tailor.id);
+    if (ok) AppRefresh.wishlistChanged();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(ok ? '${tailor.name} removed' : 'Could not remove ${tailor.name}', style: GoogleFonts.poppins()),
+        backgroundColor: ok ? AppColors.info : AppColors.error,
+      ));
+  }
+
   Future<void> _exploreDesigns() async {
     await Navigator.push(
       context,
@@ -96,21 +122,74 @@ class _SavedDesignsScreenState extends State<SavedDesignsScreen> {
       backgroundColor: AppColors.bg,
       body: AuroraBackground(
         child: SafeArea(
-          child: Column(
-            children: [
-              SewAppBar(
-                title: 'Saved Designs',
-                subtitle: _loading ? null : '${_designs.length} saved',
-              ),
-              Expanded(child: _buildBody()),
-            ],
+          child: DefaultTabController(
+            length: 2,
+            child: Column(
+              children: [
+                const SewAppBar(title: 'Saved', subtitle: 'Designs and tailors you kept'),
+                TabBar(
+                  indicatorColor: AppColors.primaryLight,
+                  dividerColor: AppColors.divider,
+                  labelColor: AppColors.primaryLight,
+                  unselectedLabelColor: AppColors.textSecondary,
+                  labelStyle: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
+                  unselectedLabelStyle: GoogleFonts.poppins(fontSize: 13),
+                  tabs: [
+                    Tab(text: _loading ? 'Designs' : 'Designs (${_designs.length})'),
+                    Tab(text: _loading ? 'Tailors' : 'Tailors (${_tailors.length})'),
+                  ],
+                ),
+                Expanded(child: TabBarView(children: [_buildDesigns(), _buildTailors()])),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildTailors() {
+    if (_loading) {
+      return Center(child: CircularProgressIndicator(color: AppColors.primaryLight, strokeWidth: 2));
+    }
+    if (_tailors.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const EmptyState(
+                icon: Icons.bookmark_border_rounded,
+                title: 'No saved tailors yet',
+                subtitle: 'Tap the bookmark on a tailor\'s profile to see them here',
+              ),
+              const SizedBox(height: 20),
+              GradientButton(
+                text: 'Find a Tailor',
+                width: 200,
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BrowseTailorsScreen())),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      color: AppColors.primaryLight,
+      backgroundColor: AppColors.card,
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        physics: const AlwaysScrollableScrollPhysics(),
+        itemCount: _tailors.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (_, i) => TailorListCard(tailor: _tailors[i], onUnsave: () => _removeTailor(_tailors[i])),
+      ),
+    );
+  }
+
+  Widget _buildDesigns() {
     if (_loading) {
       return Center(child: CircularProgressIndicator(color: AppColors.primaryLight, strokeWidth: 2));
     }
@@ -138,7 +217,7 @@ class _SavedDesignsScreenState extends State<SavedDesignsScreen> {
       backgroundColor: AppColors.card,
       onRefresh: _load,
       child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         physics: const AlwaysScrollableScrollPhysics(),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
