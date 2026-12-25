@@ -40,6 +40,8 @@ dependencies:
   http_parser: ^4.1.2
   # Picks pictures and PDFs on Android, iOS and the web, for the uploads.
   file_picker: ^13.6.0
+  # Takes a photo with the camera or from the library, for the virtual try-on.
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

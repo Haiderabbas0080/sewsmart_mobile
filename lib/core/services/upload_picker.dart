@@ -8,6 +8,9 @@
 // saves sending a file the API would refuse.
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'api_client.dart';
 
@@ -68,4 +71,71 @@ class UploadPicker {
   }
 
   static const _tooBig = 'The file must be 5 MB or less.';
+
+  // ── Camera and photo library ────────────────────────────────────────────────
+  // For photos of a person or of cloth. The phone makes the photo smaller and
+  // turns an iPhone's HEIC into JPEG, so a photo of any size can be sent.
+  static final ImagePicker _photos = ImagePicker();
+
+  static bool get hasCamera => _photos.supportsImageSource(ImageSource.camera);
+
+  // null when the user closes the camera or the library.
+  static Future<UploadFile?> pickPhoto({required bool camera}) async {
+    final XFile? photo;
+    try {
+      photo = await _photos.pickImage(
+        source: camera ? ImageSource.camera : ImageSource.gallery,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 90,
+        requestFullMetadata: false,
+      );
+    } on PlatformException catch (e) {
+      if (e.code.contains('denied') || e.code.contains('restricted')) {
+        throw UploadProblem(camera
+            ? 'SewSmart may not use the camera. Allow it in your phone settings, or choose a photo instead.'
+            : 'SewSmart may not open your photos. Allow it in your phone settings.');
+      }
+      throw UploadProblem(camera ? 'The camera could not open. Try again.' : 'Your photos could not open. Try again.');
+    } catch (_) {
+      throw UploadProblem(camera ? 'The camera could not open. Try again.' : 'Your photos could not open. Try again.');
+    }
+    return photo == null ? null : _readPhoto(photo);
+  }
+
+  // Android may close the app while the camera is open. The photo taken then
+  // is handed over at the next start. null when there is none.
+  static Future<UploadFile?> recoverPhoto() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final lost = (await _photos.retrieveLostData()).file;
+      return lost == null ? null : await _readPhoto(lost);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<UploadFile> _readPhoto(XFile photo) async {
+    final Uint8List bytes;
+    try {
+      bytes = await photo.readAsBytes();
+    } catch (_) {
+      throw const UploadProblem('The photo could not be read. Choose another one.');
+    }
+    if (bytes.length > maxBytes) throw const UploadProblem(_tooBig);
+    final type = pictureType(bytes);
+    if (type == null) throw const UploadProblem('Choose a JPG, PNG or WebP picture.');
+    return UploadFile(name: 'photo.${type.split('/').last}', bytes: bytes, contentType: type);
+  }
+
+  // The type of a picture from its first bytes, as the API checks it. null for
+  // anything else.
+  static String? pictureType(Uint8List bytes) {
+    bool at(int start, List<int> expected) =>
+        bytes.length >= start + expected.length && listEquals(bytes.sublist(start, start + expected.length), expected);
+    if (at(0, const [0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+    if (at(0, const [0x89, 0x50, 0x4E, 0x47])) return 'image/png';
+    if (at(0, const [0x52, 0x49, 0x46, 0x46]) && at(8, const [0x57, 0x45, 0x42, 0x50])) return 'image/webp';
+    return null;
+  }
 }

@@ -466,6 +466,78 @@ class TryOnResult {
   );
 }
 
+// The cuts a try-on can show, by the ids the API takes (docs/API.md 3.11).
+enum TryOnStyle {
+  shortKurti('short_kurti', 'Short Kurti', 'Straight, ends at the hip'),
+  longKameez('long_kameez', 'Long Kameez', 'Straight, ends at mid-calf'),
+  frock('frock', 'Anarkali Frock', 'Fitted top, long flared skirt');
+
+  final String id, label, description;
+  const TryOnStyle(this.id, this.label, this.description);
+
+  static TryOnStyle? fromId(String id) {
+    for (final style in values) {
+      if (style.id == id) return style;
+    }
+    return null;
+  }
+
+  // The cuts that words such as a recommended design's name ask for. Empty when
+  // none is clear, so the customer chooses. Children's and men's clothes are
+  // left out because a try-on is for adult women's cuts only.
+  static Set<TryOnStyle> matching(String text) {
+    final words = text.toLowerCase();
+    bool has(String pattern) => RegExp('\\b(?:$pattern)\\b').hasMatch(words);
+    if (has('kids?|child|children|girls?|boys?|baby|mens?|sherwani|pajama')) return const {};
+    final found = {
+      if (has('kurtis?|(?:short|choti|chhoti) (?:shirt|kameez|qameez|kurta)')) shortKurti,
+      if (has('(?:long|lambi) (?:shirt|kameez|qameez|kurta)')) longKameez,
+      if (has('anarkali|frocks?')) frock,
+    };
+    if (found.isEmpty && has('kameez|qameez')) return const {longKameez};
+    return found;
+  }
+}
+
+// One preview on the server: one cut, for one set of photos.
+class TryOnPreview {
+  final String id, status, sourceId;
+  final TryOnStyle? style;
+  final bool isMock;
+  final String? message;
+
+  const TryOnPreview({
+    required this.id, required this.status, required this.style,
+    this.sourceId = '', this.isMock = false, this.message,
+  });
+
+  bool get isActive => status == 'queued' || status == 'generating';
+
+  factory TryOnPreview.fromJson(Map<String, dynamic> j) => TryOnPreview(
+    id: j['id'], status: j['status'], style: TryOnStyle.fromId(j['style'] ?? ''),
+    sourceId: j['source_id'] ?? '', isMock: j['is_mock'] ?? false, message: j['message'],
+  );
+}
+
+// Whether previews can be made now, and what the customer has to agree to.
+class TryOnOptions {
+  final bool available, isMock;
+  final String? message;
+  final String disclosureVersion, disclosureText;
+  final int remainingToday;
+
+  const TryOnOptions({
+    required this.available, required this.disclosureVersion, required this.disclosureText,
+    this.isMock = false, this.message, this.remainingToday = 0,
+  });
+
+  factory TryOnOptions.fromJson(Map<String, dynamic> j) => TryOnOptions(
+    available: j['available'] ?? false, isMock: j['is_mock'] ?? false, message: j['message'],
+    disclosureVersion: j['disclosure']['version'], disclosureText: j['disclosure']['text'],
+    remainingToday: j['remaining_today'] ?? 0,
+  );
+}
+
 // ── Live Stream ───────────────────────────────────────────────────────────────
 class LiveGift {
   final String name;

@@ -21,7 +21,9 @@ class ApiException implements Exception {
   // 0 when the server could not be reached at all.
   final int status;
   final String message;
-  const ApiException(this.status, this.message);
+  // Tells some errors apart, such as daily_limit. Most answers have none.
+  final String? code;
+  const ApiException(this.status, this.message, [this.code]);
 
   bool get notFound => status == 404;
 
@@ -99,6 +101,17 @@ class ApiClient {
         if (_token != null) 'Authorization': 'Bearer $_token',
       };
 
+  static final RegExp _privateFile = RegExp(r'/api(/orders/[^/?]+/messages/[^/?]+/file)$');
+
+  // How to load a picture from the link the API gave. A preview shared in a
+  // chat needs the sign-in token (docs/API.md 3.13), which is only ever sent to
+  // the app's own API. Every other picture is at a public link.
+  (String, Map<String, String>?) picture(String url) {
+    final path = _privateFile.firstMatch(url)?.group(1);
+    if (path == null || _token == null) return (url, null);
+    return ('$baseUrl$path', {'Authorization': 'Bearer $_token'});
+  }
+
   Future<dynamic> get(String path, {Map<String, Object?>? query}) =>
       _send(() => _http.get(_uri(path, query), headers: _headers()));
 
@@ -125,10 +138,11 @@ class ApiClient {
     String path, {
     Map<String, String> fields = const {},
     Map<String, UploadFile> files = const {},
+    Map<String, String> headers = const {},
   }) =>
       _send(() async {
         final request = http.MultipartRequest(method, _uri(path))
-          ..headers.addAll(_headers())
+          ..headers.addAll({..._headers(), ...headers})
           ..fields.addAll(fields);
         files.forEach((field, file) {
           request.files.add(http.MultipartFile.fromBytes(
@@ -141,6 +155,10 @@ class ApiClient {
         return http.Response.fromStream(await _http.send(request));
       }, timeout: _uploadTimeout);
 
+  // A file only the signed-in user may open, such as a try-on preview.
+  Future<Uint8List> getBytes(String path) async =>
+      (await _request(() => _http.get(_uri(path), headers: _headers()), _uploadTimeout)).bodyBytes;
+
   // A list answer as a list of maps, ready for the models' fromJson.
   Future<List<Map<String, dynamic>>> getList(String path, {Map<String, Object?>? query}) async {
     final data = await get(path, query: query);
@@ -150,7 +168,20 @@ class ApiClient {
   // An object answer as a map.
   static Map<String, dynamic> asMap(dynamic data) => Map<String, dynamic>.from(data as Map);
 
-  Future<dynamic> _send(Future<http.Response> Function() request, {Duration timeout = _timeout}) async {
+  Future<dynamic> _send(Future<http.Response> Function() request, {Duration timeout = _timeout}) async =>
+      _decode(await _request(request, timeout));
+
+  static dynamic _decode(http.Response res) {
+    final text = utf8.decode(res.bodyBytes, allowMalformed: true);
+    if (text.isEmpty) return null;
+    try {
+      return jsonDecode(text);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<http.Response> _request(Future<http.Response> Function() request, Duration timeout) async {
     http.Response res;
     try {
       res = await request().timeout(timeout);
@@ -160,22 +191,14 @@ class ApiClient {
         'Cannot reach the SewSmart server. Check that the API is running.',
       );
     }
-    final text = utf8.decode(res.bodyBytes);
-    dynamic data;
-    if (text.isNotEmpty) {
-      try {
-        data = jsonDecode(text);
-      } catch (_) {
-        data = null;
-      }
-    }
     if (res.statusCode >= 400) {
+      final data = _decode(res);
       final message = data is Map && data['message'] is String
           ? data['message'] as String
           : 'Something went wrong (${res.statusCode})';
-      throw ApiException(res.statusCode, message);
+      throw ApiException(res.statusCode, message, data is Map ? data['code'] as String? : null);
     }
-    return data;
+    return res;
   }
 }
 
