@@ -2,14 +2,16 @@
 
 // Errors that become an HTTP response. Throw one from any route handler and the
 // error handler sends `{ "message": "..." }` with its status code, as
-// docs/API.md section 1 describes. Express 5 passes thrown errors and rejected
+// docs/API.md section 1 describes. An optional code, such as `daily_limit`, is
+// sent next to it for an app that has to tell errors apart. Express 5 passes thrown errors and rejected
 // promises to the error handler, so handlers need no try/catch for this.
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.name = 'HttpError';
     this.status = status;
+    if (code) this.code = code;
   }
 }
 

@@ -14,7 +14,7 @@ function notFoundHandler(req, res) {
 }
 
 function describe(err) {
-  if (err instanceof HttpError) return { status: err.status, message: err.message };
+  if (err instanceof HttpError) return { status: err.status, message: err.message, code: err.code };
   if (err.type === 'entity.parse.failed') {
     return { status: 400, message: 'The request body is not valid JSON' };
   }
@@ -38,7 +38,7 @@ async function errorHandler(err, req, res, next) {
   await removeUploadedFiles(req).catch(() => {});
   const known = describe(err);
   if (known) {
-    res.status(known.status).json({ message: known.message });
+    res.status(known.status).json({ message: known.message, code: known.code });
     return;
   }
   console.error(err);
