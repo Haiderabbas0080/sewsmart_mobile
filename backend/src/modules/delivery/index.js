@@ -82,6 +82,7 @@ router.post('/orders/:id/delivery-request', requireRole('tailor'), async (req, r
     type: 'delivery',
     title: 'Your order is ready',
     body: `${displayName(tailor)} finished your ${order.garment_type} (order ${order.id}). Choose a delivery date and time.`,
+    order_id: order.id,
   });
   await sendOrder(res, updated);
 });
@@ -131,6 +132,7 @@ router.put('/orders/:id/delivery-schedule', requireRole('customer'), async (req,
     type: 'delivery',
     title: changed ? 'Delivery rescheduled' : 'Delivery scheduled',
     body: `${displayName(customer)} chose ${delivery.text}, ${deliverySlot} for order ${order.id}, at ${address.area}, ${address.city}.`,
+    order_id: order.id,
   });
   await sendOrder(res, updated);
 });

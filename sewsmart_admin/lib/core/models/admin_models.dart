@@ -682,7 +682,7 @@ class AdminSettings {
 
 // ── Payouts (docs/API.md 4.12) ────────────────────────────────────────────────
 
-// Where a tailor wants the money: a JazzCash or EasyPaisa wallet, or a bank account.
+// Where a tailor wants the money: a JazzCash or Easypaisa wallet, or a bank account.
 class PayoutAccountInfo {
   final String type;
   final String accountNumber;
@@ -706,7 +706,7 @@ class PayoutAccountInfo {
     iban: j['iban'] as String?,
   );
 
-  // JazzCash, EasyPaisa, or the bank's name.
+  // JazzCash, Easypaisa, or the bank's name.
   String get label => type == 'bank' ? (bankName ?? 'Bank') : (paymentMethodLabels[type] ?? titleCase(type));
 }
 
@@ -922,7 +922,7 @@ String orderStatusLabel(String value) {
   }
 }
 
-const paymentMethodLabels = {'jazzCash': 'JazzCash', 'easyPaisa': 'EasyPaisa', 'bank': 'Bank', 'card': 'Card'};
+const paymentMethodLabels = {'jazzCash': 'JazzCash', 'easyPaisa': 'Easypaisa', 'bank': 'Bank', 'card': 'Card'};
 const paymentStatusLabels = {'completed': 'Paid', 'pending': 'Processing', 'refunded': 'Refunded', 'failed': 'Failed'};
 
 // The API value of a label, for filters: Paid -> completed.

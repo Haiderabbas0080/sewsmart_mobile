@@ -5,6 +5,8 @@ import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/utils/app_refresh.dart';
+import '../../../core/utils/date_format.dart';
+import '../../../core/utils/input_formatters.dart';
 import '../../../core/utils/validators.dart';
 import '../../../navigation/app_router.dart';
 import '../services/customer_service.dart';
@@ -23,11 +25,13 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
   PaymentMethod _selectedMethod = PaymentMethod.jazzCash;
   final _mobileCtrl = TextEditingController();
   final _accountCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
   final _cardNameCtrl = TextEditingController();
   final _cardNumCtrl = TextEditingController();
   final _cardExpCtrl = TextEditingController();
-  final _cardCvcCtrl = TextEditingController();
+  // The customer's saved methods that can pay (not cash on delivery), and the
+  // one chosen. With a saved method chosen no details are typed again.
+  List<SavedPaymentMethod> _saved = [];
+  SavedPaymentMethod? _savedChoice;
   bool _loading = false;
   bool _success = false;
   PaymentModel? _paymentResult;
@@ -39,31 +43,55 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
     super.initState();
     _successCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
     _successScale = CurvedAnimation(parent: _successCtrl, curve: Curves.elasticOut);
+    _loadSaved();
+  }
+
+  // GET /api/payment-methods. The default is chosen first, unless it is a
+  // card that has expired.
+  Future<void> _loadSaved() async {
+    final all = await CustomerService().getPaymentMethods();
+    if (!mounted) return;
+    final payable = all.where((m) => m.type != 'cashOnDelivery').toList();
+    setState(() {
+      _saved = payable;
+      final usable = payable.where((m) => !(m.type == 'card' && Validators.isCardExpired(m.expiry ?? ''))).toList();
+      final pick = usable.where((m) => m.isDefault).firstOrNull ?? usable.firstOrNull;
+      if (pick != null) _chooseSaved(pick);
+    });
+  }
+
+  void _chooseSaved(SavedPaymentMethod? method) {
+    _savedChoice = method;
+    if (method != null) _selectedMethod = PaymentMethod.values.byName(method.type);
   }
 
   @override
   void dispose() {
     _mobileCtrl.dispose();
     _accountCtrl.dispose();
-    _otpCtrl.dispose();
     _cardNameCtrl.dispose();
     _cardNumCtrl.dispose();
     _cardExpCtrl.dispose();
-    _cardCvcCtrl.dispose();
     _successCtrl.dispose();
     super.dispose();
   }
 
-  // Checks the boxes of the chosen method. Returns what to fix, or null.
+  // Checks the boxes of the chosen method. Returns what to fix, or null. A
+  // wallet PIN or a card CVV is never asked for: the wallet or the bank asks
+  // the customer to approve the payment itself.
   String? _checkFields() {
+    final saved = _savedChoice;
+    if (saved != null) {
+      if (saved.type == 'card' && Validators.isCardExpired(saved.expiry ?? '')) {
+        return 'This saved card has expired. Choose another method.';
+      }
+      return null;
+    }
     switch (_selectedMethod) {
       case PaymentMethod.jazzCash:
       case PaymentMethod.easyPaisa:
         if (!Validators.isMobile(_mobileCtrl.text)) {
           return 'Enter your wallet mobile number, e.g. 0300-1234567';
-        }
-        if (!RegExp(r'^\d{4,6}$').hasMatch(_otpCtrl.text.trim())) {
-          return 'Enter the 4 to 6 digit PIN or OTP';
         }
         return null;
       case PaymentMethod.bank:
@@ -73,24 +101,10 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
         return null;
       case PaymentMethod.card:
         if (_cardNameCtrl.text.trim().isEmpty) return "Enter the cardholder's name";
-        if (Validators.digitsOnly(_cardNumCtrl.text).length != 16) {
-          return 'Enter the 16-digit card number';
-        }
-        if (!_isValidExpiry(_cardExpCtrl.text)) return 'Enter a valid expiry date as MM/YY';
-        if (!RegExp(r'^\d{3,4}$').hasMatch(_cardCvcCtrl.text.trim())) return 'Enter the CVC from the back of the card';
-        return null;
+        final digits = Validators.digitsOnly(_cardNumCtrl.text).length;
+        if (digits < 13 || digits > 19) return 'Enter the card number (13 to 19 digits)';
+        return Validators.expiryProblem(_cardExpCtrl.text);
     }
-  }
-
-  // MM/YY that has not passed. A card works until the end of its expiry month.
-  bool _isValidExpiry(String value) {
-    final match = RegExp(r'^(\d{2})\s*/\s*(\d{2})$').firstMatch(value.trim());
-    if (match == null) return false;
-    final month = int.parse(match.group(1)!);
-    final year = 2000 + int.parse(match.group(2)!);
-    if (month < 1 || month > 12) return false;
-    final now = DateTime.now();
-    return year > now.year || (year == now.year && month >= now.month);
   }
 
   Future<void> _pay() async {
@@ -127,11 +141,26 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: AuroraBackground(
-        child: SafeArea(
-          child: _success ? _buildSuccessView() : _buildPaymentView(),
+    final messenger = ScaffoldMessenger.of(context);
+    return PopScope(
+      // Leaving without paying keeps the order, unpaid. Say so on the screen
+      // the customer goes back to.
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop || _success) return;
+        messenger.showSnackBar(SnackBar(
+          content: Text(
+            'Order ${widget.orderId} is placed but not paid. Pay it from My Orders.',
+            style: GoogleFonts.poppins(fontSize: 12),
+          ),
+          backgroundColor: AppColors.warning,
+        ));
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bg,
+        body: AuroraBackground(
+          child: SafeArea(
+            child: _success ? _buildSuccessView() : _buildPaymentView(),
+          ),
         ),
       ),
     );
@@ -151,9 +180,15 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
                 const SizedBox(height: 24),
                 Text('Payment Method', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 15)),
                 const SizedBox(height: 12),
-                _buildMethodSelector(),
-                const SizedBox(height: 20),
-                _buildMethodFields(),
+                if (_saved.isNotEmpty) ...[
+                  _buildSavedMethods(),
+                  const SizedBox(height: 16),
+                ],
+                if (_savedChoice == null) ...[
+                  _buildMethodSelector(),
+                  const SizedBox(height: 20),
+                  _buildMethodFields(),
+                ],
                 const SizedBox(height: 28),
                 GradientButton(
                   text: 'Pay Rs ${widget.amount.toInt()}',
@@ -202,7 +237,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
               const SizedBox(height: 4),
               Text('Rs ${widget.amount.toInt()}', style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 28)),
               const SizedBox(height: 4),
-              Text('Order #${widget.orderId}', style: GoogleFonts.poppins(color: Colors.white60, fontSize: 11)),
+              Text('Order ${widget.orderId}', style: GoogleFonts.poppins(color: Colors.white60, fontSize: 11)),
             ],
           ),
           Container(
@@ -216,21 +251,88 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
     );
   }
 
+  static String _labelFor(String type) => const {
+        'jazzCash': 'JazzCash',
+        'easyPaisa': 'Easypaisa',
+        'bank': 'Bank Transfer',
+        'card': 'Debit / Credit Card',
+      }[type] ?? type;
+
+  // The saved methods, and "Use another method" to type new details.
+  Widget _buildSavedMethods() {
+    Widget tile({required bool selected, required IconData icon, required String title, String? subtitle, required VoidCallback onTap, bool disabled = false}) {
+      return GestureDetector(
+        onTap: disabled ? null : onTap,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primary.withValues(alpha: 0.1) : AppColors.card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: selected ? AppColors.primary : AppColors.divider, width: selected ? 1.5 : 1),
+          ),
+          child: Row(children: [
+            Icon(icon, color: disabled ? AppColors.textMuted : AppColors.primaryLight, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(title, style: GoogleFonts.poppins(color: disabled ? AppColors.textMuted : AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                if (subtitle != null)
+                  Text(subtitle, style: GoogleFonts.poppins(color: disabled ? AppColors.error : AppColors.textMuted, fontSize: 11)),
+              ]),
+            ),
+            Icon(selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                color: selected ? AppColors.primary : AppColors.textMuted, size: 20),
+          ]),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Saved Methods', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 8),
+        ..._saved.map((m) {
+          final expired = m.type == 'card' && Validators.isCardExpired(m.expiry ?? '');
+          final detail = m.expiry != null ? '${m.detail}  ·  Exp ${m.expiry}' : m.detail;
+          return tile(
+            selected: _savedChoice?.id == m.id,
+            icon: m.type == 'card' ? Icons.credit_card_rounded : (m.type == 'bank' ? Icons.account_balance_rounded : Icons.account_balance_wallet_rounded),
+            title: '${_labelFor(m.type)}${m.isDefault ? '  (Default)' : ''}',
+            subtitle: expired ? '$detail  ·  Expired' : detail,
+            disabled: expired,
+            onTap: () => setState(() => _chooseSaved(m)),
+          );
+        }),
+        tile(
+          selected: _savedChoice == null,
+          icon: Icons.add_card_rounded,
+          title: 'Use another method',
+          onTap: () => setState(() => _chooseSaved(null)),
+        ),
+      ],
+    );
+  }
+
   Widget _buildMethodSelector() {
     final methods = [
       {'method': PaymentMethod.jazzCash, 'label': 'JazzCash', 'icon': Icons.phone_android_rounded, 'color': AppColors.error},
-      {'method': PaymentMethod.easyPaisa, 'label': 'EasyPaisa', 'icon': Icons.account_balance_wallet_rounded, 'color': AppColors.success},
+      {'method': PaymentMethod.easyPaisa, 'label': 'Easypaisa', 'icon': Icons.account_balance_wallet_rounded, 'color': AppColors.success},
       {'method': PaymentMethod.bank, 'label': 'Bank Transfer', 'icon': Icons.account_balance_rounded, 'color': AppColors.info},
-      {'method': PaymentMethod.card, 'label': 'Card', 'icon': Icons.credit_card_rounded, 'color': AppColors.primary},
+      {'method': PaymentMethod.card, 'label': 'Debit / Credit Card', 'icon': Icons.credit_card_rounded, 'color': AppColors.primary},
     ];
 
-    return GridView.count(
-      crossAxisCount: 2,
+    // A fixed tile height, so the tiles do not grow tall on a wide screen.
+    return GridView(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        mainAxisExtent: 52,
+      ),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
-      childAspectRatio: 2.4,
       children: methods.map((m) {
         final method = m['method'] as PaymentMethod;
         final selected = _selectedMethod == method;
@@ -267,19 +369,19 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
             Text('JazzCash Details', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
             const SizedBox(height: 10),
             AppTextField(ctrl: _mobileCtrl, hint: 'JazzCash mobile number', icon: Icons.phone_android_rounded, keyboard: TextInputType.phone),
-            const SizedBox(height: 12),
-            AppTextField(ctrl: _otpCtrl, hint: 'JazzCash PIN / OTP', icon: Icons.pin_outlined, keyboard: TextInputType.number),
+            const SizedBox(height: 8),
+            _approveNote('JazzCash'),
           ],
         );
       case PaymentMethod.easyPaisa:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('EasyPaisa Details', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
+            Text('Easypaisa Details', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
             const SizedBox(height: 10),
-            AppTextField(ctrl: _mobileCtrl, hint: 'EasyPaisa mobile number', icon: Icons.phone_android_rounded, keyboard: TextInputType.phone),
-            const SizedBox(height: 12),
-            AppTextField(ctrl: _otpCtrl, hint: 'EasyPaisa MPIN', icon: Icons.pin_outlined, keyboard: TextInputType.number),
+            AppTextField(ctrl: _mobileCtrl, hint: 'Easypaisa mobile number', icon: Icons.phone_android_rounded, keyboard: TextInputType.phone),
+            const SizedBox(height: 8),
+            _approveNote('Easypaisa'),
           ],
         );
       case PaymentMethod.bank:
@@ -310,21 +412,23 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
           children: [
             Text('Card Details', style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.w500)),
             const SizedBox(height: 10),
-            AppTextField(ctrl: _cardNameCtrl, hint: 'Cardholder Name', icon: Icons.person_outline),
+            AppTextField(ctrl: _cardNameCtrl, hint: 'Cardholder name', icon: Icons.person_outline),
             const SizedBox(height: 12),
-            AppTextField(ctrl: _cardNumCtrl, hint: 'Card Number (16 digits)', icon: Icons.credit_card_rounded, keyboard: TextInputType.number),
+            AppTextField(ctrl: _cardNumCtrl, hint: 'Card number', icon: Icons.credit_card_rounded, keyboard: TextInputType.number, inputFormatters: [CardNumberFormatter()]),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: AppTextField(ctrl: _cardExpCtrl, hint: 'MM/YY', icon: Icons.calendar_today_outlined)),
-                const SizedBox(width: 12),
-                Expanded(child: AppTextField(ctrl: _cardCvcCtrl, hint: 'CVC', icon: Icons.lock_outline_rounded, keyboard: TextInputType.number)),
-              ],
-            ),
+            AppTextField(ctrl: _cardExpCtrl, hint: 'Expiry (MM/YY)', icon: Icons.calendar_today_outlined, keyboard: TextInputType.number, inputFormatters: [ExpiryFormatter()]),
+            const SizedBox(height: 8),
+            Text('The CVV is never asked for here. Your bank may ask you to confirm the payment.',
+                style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
           ],
         );
     }
   }
+
+  Widget _approveNote(String wallet) => Text(
+        'You approve the payment in your $wallet app. Never share your PIN.',
+        style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+      );
 
   Widget _bankRow(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
@@ -420,16 +524,10 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
   );
 
   String _methodLabel() {
-    switch (_selectedMethod) {
-      case PaymentMethod.jazzCash: return 'JazzCash';
-      case PaymentMethod.easyPaisa: return 'EasyPaisa';
-      case PaymentMethod.bank: return 'Bank Transfer';
-      case PaymentMethod.card: return 'Card';
-    }
+    final label = _labelFor(_selectedMethod.name);
+    final saved = _savedChoice;
+    return saved != null ? '$label ${saved.detail}' : label;
   }
 
-  String _formattedDate() {
-    final now = DateTime.now();
-    return '${now.day}/${now.month}/${now.year} ${now.hour}:${now.minute.toString().padLeft(2, '0')}';
-  }
+  String _formattedDate() => formatDateTime(_paymentResult?.createdAt ?? DateTime.now());
 }

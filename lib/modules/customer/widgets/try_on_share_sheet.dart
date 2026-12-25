@@ -47,21 +47,25 @@ class _ShareSheet extends StatefulWidget {
 }
 
 class _ShareSheetState extends State<_ShareSheet> {
-  late final Future<List<ConversationModel>> _chats = widget.loadChats();
+  // Only order chats: a preview belongs to an order, and a chat started before
+  // one has no order ID.
+  late final Future<List<ConversationModel>> _chats =
+      widget.loadChats().then((chats) => [for (final chat in chats) if (!chat.isDirect) chat]);
   ConversationModel? _chosen;
   bool _sending = false;
   String? _error;
 
   Future<void> _send(ConversationModel chat) async {
     final previewId = widget.card.previewId;
-    if (previewId == null || _sending) return;
+    final orderId = chat.orderId;
+    if (previewId == null || orderId == null || _sending) return;
     setState(() {
       _sending = true;
       _error = null;
     });
     final style = widget.card.style;
     final error = await widget.send(
-      chat.orderId,
+      orderId,
       previewId,
       widget.card.isMock
           ? '${style.label}: test placeholder, not an AI picture.'

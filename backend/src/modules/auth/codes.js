@@ -1,7 +1,7 @@
 'use strict';
 
-// One-time codes for issue #15: a 4-digit code that confirms a customer's phone
-// at sign-up, and an 8-character code that resets a password. Only a hash of
+// One-time codes for issue #15: a 4-digit sign-up code, emailed to the new
+// customer or tailor, and an 8-character code that resets a password. Only a hash of
 // each code is kept, so the store never holds a code that could be used.
 //
 // There is no SMS or email service yet, so `deliver` writes the code to the
@@ -11,8 +11,19 @@
 const crypto = require('node:crypto');
 
 const store = require('../../db/store');
+const mailer = require('../../common/mailer');
 
 const codes = store.collection('auth_codes');
+
+// Plain emails for the codes. The code is the only thing that matters, so the
+// body is short and the same in both.
+const codeEmailHtml = (heading, code, note) => `
+  <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#1f2937">
+    <h2 style="color:#6d28d9;margin:0 0 8px">SewSmart</h2>
+    <p style="font-size:15px;margin:0 0 16px">${heading}</p>
+    <div style="font-size:32px;font-weight:bold;letter-spacing:6px;background:#f3f0ff;color:#6d28d9;text-align:center;padding:16px;border-radius:12px">${code}</div>
+    <p style="font-size:13px;color:#6b7280;margin:16px 0 0">${note}</p>
+  </div>`;
 
 const OTP_MINUTES = 10;
 const RESET_MINUTES = 15;
@@ -32,15 +43,32 @@ const helpers = {
   makeResetCode: () => Array.from({ length: 8 }, () => RESET_ALPHABET[crypto.randomInt(RESET_ALPHABET.length)]).join(''),
   deliver: (message) => console.log(`[codes] ${message}`),
 
-  // Sends a new code to the phone. An older code for the phone stops working.
-  async sendOtp(phone) {
+  // Emails the sign-up code with Brevo when it is configured; returns false
+  // otherwise so the caller falls back to the log. Tests can replace it.
+  emailOtp: (email, name, code) => mailer.sendEmail({
+    to: email, name,
+    subject: 'Your SewSmart verification code',
+    html: codeEmailHtml('Your verification code is:', code, 'It expires in 10 minutes. If you did not sign up, ignore this email.'),
+  }),
+
+  // Sends a new code to the phone, and emails it too when channel is 'email'
+  // and an email is given. An older code for the phone stops working. Returns
+  // { channel: 'email' } when the email went out, else { channel: 'log' }.
+  async sendOtp(phone, { email = null, name = null, channel = 'sms' } = {}) {
     const code = helpers.makeOtp();
     await codes.deleteById(`otp:${phone}`);
     await codes.insert({
       id: `otp:${phone}`, purpose: 'otp', code_hash: hash(code),
+      // The address the code went to. Sign-up must use this same email, so
+      // the code proves the person owns it.
+      email: email ? String(email).toLowerCase() : null,
       expires_at: minutesFromNow(OTP_MINUTES), attempts: 0, verified_at: null,
     });
     helpers.deliver(`Sign-up code for ${phone}: ${code}`);
+    if (channel === 'email' && email && (await helpers.emailOtp(email, name, code))) {
+      return { channel: 'email' };
+    }
+    return { channel: 'log' };
   },
 
   // True when the code is right and still valid. Five wrong tries use it up.
@@ -55,10 +83,13 @@ const helpers = {
     return true;
   },
 
-  // True when the phone passed the code check in the last 30 minutes.
-  async phoneVerified(phone) {
+  // True when the code sent for this phone and email was confirmed in the
+  // last 30 minutes. A code sent to another email does not count.
+  async signUpVerified(phone, email) {
     const record = await codes.findById(`otp:${phone}`);
-    return Boolean(record && record.verified_at && Date.parse(record.verified_at) > Date.now() - VERIFIED_MINUTES * 60 * 1000);
+    if (!record || !record.verified_at) return false;
+    if (Date.parse(record.verified_at) <= Date.now() - VERIFIED_MINUTES * 60 * 1000) return false;
+    return Boolean(record.email) && record.email === String(email).toLowerCase();
   },
 
   // After sign-up, so one confirmation cannot open a second account.
@@ -66,7 +97,8 @@ const helpers = {
     await codes.deleteById(`otp:${phone}`);
   },
 
-  // Emails a reset code to the user. An older code of theirs stops working.
+  // Emails a reset code to the user with Brevo when configured, and always
+  // logs it as a fallback. An older code of theirs stops working.
   async sendResetCode(user) {
     const code = helpers.makeResetCode();
     await codes.deleteById(`reset:${user.id}`);
@@ -75,6 +107,11 @@ const helpers = {
       expires_at: minutesFromNow(RESET_MINUTES),
     });
     helpers.deliver(`Password reset code for ${user.email}: ${code}`);
+    await mailer.sendEmail({
+      to: user.email, name: user.name,
+      subject: 'Your SewSmart password reset code',
+      html: codeEmailHtml('Your password reset code is:', code, 'It expires in 15 minutes. If you did not ask to reset your password, ignore this email.'),
+    });
   },
 
   // Uses up a reset code and returns the ID of its user, or null.

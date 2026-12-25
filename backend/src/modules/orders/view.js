@@ -29,6 +29,10 @@ function orderView(order, usersById) {
     has_design_ref: Boolean(order.has_design_ref),
     design_ref_url: order.design_ref_url ?? null,
     delivery_schedule: order.delivery_schedule ?? null,
+    // Orders from before payment_status was kept count as paid once the
+    // tailor has taken them.
+    payment_status: order.payment_status
+      ?? (['pending', 'rejected', 'cancelled'].includes(order.status) ? 'unpaid' : 'paid'),
     created_at: order.created_at,
     updated_at: order.updated_at ?? order.created_at,
   };

@@ -7,6 +7,7 @@
 //   PUT  /api/orders/:id/accept                       the tailor accepts a pending order
 //   PUT  /api/orders/:id/reject                       { reason? } the tailor rejects a pending order
 //   PUT  /api/orders/:id/status                       { status } the next step of the order
+//   PUT  /api/orders/:id/cancel                       the customer cancels a pending order (refunded if paid)
 //   POST /api/coupons/validate                        { code, amount, tailor_id? }
 //   GET/PUT /api/measurements                         measurements.js
 //   /api/addresses                                    addresses.js
@@ -146,6 +147,9 @@ router.post('/orders', customersOnly, upload.single('designRef'), checkFiles, as
     has_design_ref: hasDesignRef,
     design_ref_url: req.file ? fileUrl(req, req.file) : null,
     delivery_schedule: null,
+    // unpaid until POST /api/payments, then paid; refunded when a paid order
+    // is rejected or cancelled.
+    payment_status: 'unpaid',
     created_at: now,
     updated_at: now,
   });
@@ -155,6 +159,13 @@ router.post('/orders', customersOnly, upload.single('designRef'), checkFiles, as
     type: 'new_order',
     title: 'New order',
     body: `${displayName(customer)} ordered a ${order.garment_type} for Rs ${order.amount}. Order ${order.id}.`,
+    order_id: order.id,
+  });
+  await notify(order.customer_id, {
+    type: 'order',
+    title: 'Order placed',
+    body: `Your ${order.garment_type} order ${order.id} with ${displayName(tailor)} was placed. Pay Rs ${order.amount} to confirm it.`,
+    order_id: order.id,
   });
   await sendOrder(res, order, 201);
 });
@@ -176,6 +187,7 @@ router.put('/orders/:id/accept', tailorsOnly, async (req, res) => {
     type: 'order',
     title: 'Order accepted',
     body: `${displayName(tailor)} accepted your ${order.garment_type} order ${order.id}.`,
+    order_id: order.id,
   });
   await sendOrder(res, updated);
 });
@@ -195,6 +207,7 @@ router.put('/orders/:id/reject', tailorsOnly, async (req, res) => {
   });
   const paid = await payments.find({ order_id: order.id, status: 'completed' });
   for (const payment of paid) await payments.updateById(payment.id, { status: 'refunded', refunded_at: now });
+  if (paid.length) await orders.updateById(order.id, { payment_status: 'refunded' });
 
   const tailor = await users.findById(req.user.id);
   const refundText = paid.length ? ' Your payment will be refunded.' : '';
@@ -202,7 +215,46 @@ router.put('/orders/:id/reject', tailorsOnly, async (req, res) => {
     type: 'order',
     title: 'Order rejected',
     body: `${displayName(tailor)} could not take your ${order.garment_type} order ${order.id}.${reason ? ` ${reason}` : ''}${refundText}`,
+    order_id: order.id,
   });
+  await sendOrder(res, updated);
+});
+
+// PUT /api/orders/:id/cancel
+// The customer cancels an order the tailor has not accepted yet. A payment
+// already made is refunded in full, as when the tailor rejects (decision 19).
+router.put('/orders/:id/cancel', customersOnly, async (req, res) => {
+  const order = await findOwnOrder(req);
+  if (order.customer_id !== req.user.id) throw notFound('Order not found');
+  if (order.status !== 'pending') {
+    throw conflict(`Order ${order.id} is ${order.status}. Only an order the tailor has not accepted can be cancelled`);
+  }
+  const now = nowIso();
+  const paid = await payments.find({ order_id: order.id, status: 'completed' });
+  for (const payment of paid) await payments.updateById(payment.id, { status: 'refunded', refunded_at: now });
+  const updated = await orders.updateById(order.id, {
+    status: 'cancelled',
+    cancelled_at: now,
+    updated_at: now,
+    ...(paid.length ? { payment_status: 'refunded' } : {}),
+  });
+  const customer = await users.findById(req.user.id);
+  await notify(order.tailor_id, {
+    type: 'order',
+    title: 'Order cancelled',
+    body: `${displayName(customer)} cancelled order ${order.id} (${order.garment_type}).`,
+    order_id: order.id,
+  });
+  // A paid order: the customer keeps a record that the money comes back.
+  if (paid.length) {
+    const amount = paid.reduce((sum, payment) => sum + payment.amount, 0);
+    await notify(order.customer_id, {
+      type: 'payment',
+      title: 'Refund on its way',
+      body: `Order ${order.id} was cancelled. Rs ${amount} is refunded in full.`,
+      order_id: order.id,
+    });
+  }
   await sendOrder(res, updated);
 });
 
@@ -230,12 +282,14 @@ router.put('/orders/:id/status', signedIn, async (req, res) => {
       type: status === 'delivered' ? 'delivery' : 'order',
       title: status === 'delivered' ? 'Order delivered' : 'Order update',
       body: `Your ${order.garment_type} (order ${order.id}) ${step.text}.`,
+      order_id: order.id,
     });
   } else {
     await notify(order.tailor_id, {
       type: 'order',
       title: 'Order completed',
       body: `${displayName(actor)} confirmed receiving the ${order.garment_type} of order ${order.id}.`,
+      order_id: order.id,
     });
   }
   await sendOrder(res, updated);

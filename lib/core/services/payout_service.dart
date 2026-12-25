@@ -51,6 +51,20 @@ class PayoutService {
         null,
       );
 
+  // PUT /api/payout-accounts/:id. The type cannot change.
+  Future<PayoutAccount?> updatePayoutAccount(String id, {
+    required String type, required String accountNumber,
+    required String accountName, String? bankName, String? iban,
+  }) => _try(
+        () async => PayoutAccount.fromJson(ApiClient.asMap(await _api.put('/payout-accounts/$id', {
+          'account_number': accountNumber,
+          'account_name': accountName,
+          if (type == 'bank' && bankName != null) 'bank_name': bankName,
+          if (type == 'bank') 'iban': iban ?? '',
+        }))),
+        null,
+      );
+
   // PUT /api/payout-accounts/:id/default
   Future<bool> setDefaultPayoutAccount(String id) => _try(() async {
         await _api.put('/payout-accounts/$id/default');

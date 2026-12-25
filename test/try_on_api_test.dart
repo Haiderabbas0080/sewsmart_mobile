@@ -70,8 +70,8 @@ void main() {
     }
     expect(again.ready, hasLength(3));
 
-    final chat = (await ChatService().getConversations()).first;
-    final sent = await ChatService().sendPreview(chat.orderId, again.ready.first.previewId!, text: 'Mock preview');
+    final chat = (await ChatService().getConversations()).firstWhere((c) => !c.isDirect);
+    final sent = await ChatService().sendPreview(chat.orderId!, again.ready.first.previewId!, text: 'Mock preview');
     expect(sent?.fileUrl, isNotNull, reason: ChatService().lastError);
     final (address, headers) = api.picture(sent!.fileUrl!);
     expect((await http.get(Uri.parse(address))).statusCode, 401);

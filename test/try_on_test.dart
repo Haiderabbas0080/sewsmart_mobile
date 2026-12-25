@@ -380,6 +380,8 @@ void main() {
               card,
               loadChats: () async => const [
                 ConversationModel(orderId: 'ORD-1001', garmentType: 'Kameez', otherUserId: 'T001', otherUserName: 'Sana'),
+                // A chat from before any order cannot take a preview.
+                ConversationModel(otherUserId: 'T003', otherUserName: 'Zara'),
               ],
               send: (order, preview, text) async {
                 sent.add((order, preview, text));
@@ -392,6 +394,7 @@ void main() {
       );
       await tester.tap(find.text('share'));
       await settle(tester);
+      expect(find.text('Zara'), findsNothing);
       await tester.tap(find.text('Sana'));
       await settle(tester);
       expect(sent, isEmpty);

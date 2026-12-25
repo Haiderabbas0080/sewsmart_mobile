@@ -27,7 +27,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo of yourself and your fabric for the virtual try-on.</string>
+	<string>Take a photo of yourself and your fabric for the virtual try-on, or show your work in a live stream.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo of yourself and your fabric for the virtual try-on.</string>
 	<key>UIApplicationSceneManifest</key>

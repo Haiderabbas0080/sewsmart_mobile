@@ -6,6 +6,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../services/customer_service.dart';
+import '../../../core/widgets/network_picture.dart';
+import 'place_order_screen.dart';
 import 'tailor_profile_screen.dart';
 
 class BrowseTailorsScreen extends StatefulWidget {
@@ -57,6 +59,10 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
     final query = _searchCtrl.text.trim().toLowerCase();
     if (query.length < 3 || query == _lastRecorded) return;
     _recordTimer = Timer(const Duration(milliseconds: 1200), () {
+      // Only searches for a kind of garment are saved: not a tailor's name,
+      // and not a search that found nothing.
+      final isTailorName = _allTailors.any((t) => t.name.toLowerCase().contains(query));
+      if (_filtered.isEmpty || isTailorName) return;
       _lastRecorded = query;
       CustomerService().recordSearch(query);
     });
@@ -96,7 +102,7 @@ class _BrowseTailorsScreenState extends State<BrowseTailorsScreen> {
             children: [
               SewAppBar(
                 title: 'Find a Tailor',
-                subtitle: '${_filtered.length} tailors available',
+                subtitle: '${_filtered.length} ${_filtered.length == 1 ? 'tailor' : 'tailors'} available',
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
@@ -190,15 +196,15 @@ class _TailorListCard extends StatelessWidget {
                 height: 56,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: tailor.isVerified
-                        ? [AppColors.primary, AppColors.teal]
-                        : [AppColors.cardAlt, AppColors.divider],
-                  ),
+                  gradient: LinearGradient(colors: [AppColors.primary, AppColors.teal]),
                 ),
-                child: Center(
-                  child: Text(tailor.userAvatar, style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 22)),
-                ),
+                clipBehavior: Clip.antiAlias,
+                // avatar is the tailor's photo URL; without one, the initial.
+                child: tailor.userAvatar.startsWith('http')
+                    ? NetworkPicture(url: tailor.userAvatar, radius: 0)
+                    : Center(
+                        child: Text(initialsOf(tailor.name, max: 1), style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 22)),
+                      ),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -262,8 +268,9 @@ class _TailorListCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
+              // Book Now starts the order; the rest of the card opens the profile.
               GestureDetector(
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TailorProfileScreen(tailor: tailor))),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PlaceOrderScreen(tailor: tailor))),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
                   decoration: BoxDecoration(

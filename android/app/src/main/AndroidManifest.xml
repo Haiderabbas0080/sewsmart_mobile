@@ -2,6 +2,11 @@
     <!-- Release builds need this to download the Poppins font (google_fonts)
          and, later, to reach the backend. Debug builds get it from src/debug. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The tailor's live stream uses the camera. Not required to install, so
+         viewers and devices without a camera can still use the rest of the app. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
     <application
         android:label="SewSmart"
         android:name="${applicationName}"

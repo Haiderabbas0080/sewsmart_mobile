@@ -1,7 +1,7 @@
 'use strict';
 
 // Auth and profile, issue #15 (docs/API.md 3.1 Auth and 3.3).
-//   POST /api/auth/send-otp          { phone }                       sign-up code for a customer's phone
+//   POST /api/auth/send-otp          { phone, email, name? }         sign-up code, emailed to a new customer or tailor
 //   POST /api/auth/verify-otp        { phone, otp }
 //   POST /api/auth/register          { name, email, phone, password, role, city?,
 //                                      experience_years?, specialties? }   the last two for tailors
@@ -25,13 +25,15 @@ const { badRequest, unauthorized, forbidden, conflict } = require('../../common/
 const { nextId } = require('../../common/ids');
 const { nowIso } = require('../../common/time');
 const { signToken, requireRole, revokeToken } = require('../../middleware/auth');
+const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
 const codes = require('./codes');
 
 const router = Router();
 const users = store.collection('users');
+const avatarUpload = createUpload({ folder: 'avatars', allow: 'images', maxFiles: 1 });
 
 // The register screen accepts 4 characters (docs/API.md 3.3 and decision 13).
-const MIN_PASSWORD = 4;
+const MIN_PASSWORD = 8;
 // Compared against when the email is unknown, so a wrong email takes as long
 // to answer as a wrong password.
 const DUMMY_HASH = bcrypt.hashSync('no-account-has-this-password', config.bcryptRounds);
@@ -74,6 +76,13 @@ function userView(user) {
   };
 }
 
+// a***@gmail.com, so the app can say where the code went without showing the
+// whole address.
+function maskEmail(email) {
+  const [user, domain] = email.split('@');
+  return `${user.slice(0, 1)}${'*'.repeat(Math.max(1, user.length - 1))}@${domain}`;
+}
+
 async function phoneTaken(mobile, exceptId) {
   const owner = await users.findOne((user) => user.phone === mobile && !user.deleted_at && user.id !== exceptId);
   return Boolean(owner);
@@ -81,8 +90,21 @@ async function phoneTaken(mobile, exceptId) {
 
 // POST /api/auth/send-otp
 router.post('/auth/send-otp', async (req, res) => {
-  await codes.sendOtp(validate.phone(validate.body(req).phone));
-  res.status(204).end();
+  const body = validate.body(req);
+  const phone = validate.phone(body.phone);
+  // The code is emailed, and sign-up must use the same email.
+  const email = validate.email(body.email);
+  const name = body.name ? validate.text(body.name, 'name', { max: 80, fallback: '' }) : null;
+  // Emailed with Brevo when it is set up. The code is also written to the
+  // server window, so the team can test without email.
+  const result = await codes.sendOtp(phone, { email, name, channel: 'email' });
+  res.json({
+    sent: true,
+    channel: result.channel,
+    // channel is 'email' when the email went out, 'log' when it could not
+    // be sent and the code is only in the server window.
+    destination: maskEmail(email),
+  });
 });
 
 // POST /api/auth/verify-otp
@@ -118,8 +140,9 @@ router.post('/auth/register', async (req, res) => {
 
   if (await users.findOne({ email: mail, deleted_at: null })) throw conflict('An account with this email already exists');
   if (await phoneTaken(mobile)) throw conflict('An account with this phone number already exists');
-  if (role === 'customer' && !(await codes.phoneVerified(mobile))) {
-    throw badRequest('Confirm your phone number with the code first');
+  // Customers and tailors both confirm their email with the code first.
+  if (!(await codes.signUpVerified(mobile, mail))) {
+    throw badRequest('Confirm your email with the code we sent first');
   }
 
   const user = await users.insert({
@@ -131,7 +154,8 @@ router.post('/auth/register', async (req, res) => {
     city,
     avatar: null,
     status: 'active',
-    // A customer's phone is confirmed. A tailor waits for the admin (4.5).
+    // A customer is verified by the email code. A tailor also waits for the
+    // admin to check their documents (4.5).
     is_verified: role === 'customer',
     password_hash: await bcrypt.hash(pass, config.bcryptRounds),
     created_at: nowIso(),
@@ -200,6 +224,20 @@ router.put('/users/me', requireRole('customer', 'tailor'), async (req, res) => {
   }
   if (body.city !== undefined) changes.city = validate.text(body.city, 'city', { required: false, max: 40, fallback: null });
   const user = await users.updateById(req.user.id, { ...changes, updated_at: nowIso() });
+  res.json(userView(user));
+});
+
+// POST /api/users/me/avatar — a profile picture (JPG, PNG or WebP) as the
+// `avatar` file field. Returns the updated user.
+router.post('/users/me/avatar', requireRole('customer', 'tailor'), avatarUpload.single('avatar'), checkFiles, async (req, res) => {
+  if (!req.file) throw badRequest('Send the picture as the avatar field');
+  const user = await users.updateById(req.user.id, { avatar: fileUrl(req, req.file), updated_at: nowIso() });
+  res.json(userView(user));
+});
+
+// DELETE /api/users/me/avatar — remove the profile picture.
+router.delete('/users/me/avatar', requireRole('customer', 'tailor'), async (req, res) => {
+  const user = await users.updateById(req.user.id, { avatar: null, updated_at: nowIso() });
   res.json(userView(user));
 });
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_theme.dart';
 
@@ -85,17 +86,24 @@ class AppTextField extends StatelessWidget {
   final String? label;
   final int maxLines;
   final ValueChanged<String>? onChanged;
-  const AppTextField({super.key, required this.hint, this.icon, this.obscure = false, this.ctrl, this.keyboard, this.suffix, this.label, this.maxLines = 1, this.onChanged});
+  final List<TextInputFormatter>? inputFormatters;
+  const AppTextField({super.key, required this.hint, this.icon, this.obscure = false, this.ctrl, this.keyboard, this.suffix, this.label, this.maxLines = 1, this.onChanged, this.inputFormatters});
 
+  // The field keeps its name for screen readers after text is typed, when the
+  // hint is no longer shown.
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: ctrl, obscureText: obscure, keyboardType: keyboard,
-    maxLines: maxLines, onChanged: onChanged,
-    style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 14),
-    decoration: InputDecoration(
-      hintText: hint, labelText: label,
-      prefixIcon: icon != null ? Icon(icon, color: AppColors.textMuted, size: 18) : null,
-      suffixIcon: suffix,
+  Widget build(BuildContext context) => Semantics(
+    label: label ?? hint,
+    textField: true,
+    child: TextField(
+      controller: ctrl, obscureText: obscure, keyboardType: keyboard,
+      maxLines: maxLines, onChanged: onChanged, inputFormatters: inputFormatters,
+      style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 14),
+      decoration: InputDecoration(
+        hintText: hint, labelText: label,
+        prefixIcon: icon != null ? Icon(icon, color: AppColors.textMuted, size: 18) : null,
+        suffixIcon: suffix,
+      ),
     ),
   );
 }
@@ -158,7 +166,8 @@ class StarRating extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
     Icon(Icons.star_rounded, color: AppColors.gold, size: size + 2),
     const SizedBox(width: 2),
-    Text(rating.toStringAsFixed(1), style: GoogleFonts.poppins(color: AppColors.gold, fontWeight: FontWeight.w600, fontSize: size)),
+    // A tailor with no reviews yet shows "New", not 0.0.
+    Text(rating > 0 ? rating.toStringAsFixed(1) : 'New', style: GoogleFonts.poppins(color: AppColors.gold, fontWeight: FontWeight.w600, fontSize: size)),
   ]);
 }
 
@@ -317,4 +326,22 @@ class EmptyState extends StatelessWidget {
     Text(title, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 14, fontWeight: FontWeight.w500)),
     if (subtitle != null) Text(subtitle!, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12), textAlign: TextAlign.center),
   ]));
+}
+
+
+// ── Payment Badge ─────────────────────────────────────────────────────────────
+// Paid, Unpaid or Refunded, next to an order's status.
+class PaymentBadge extends StatelessWidget {
+  final String status; // paid, unpaid, refunded
+  const PaymentBadge({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (status) {
+      'unpaid' => ('Unpaid', AppColors.error),
+      'refunded' => ('Refunded', AppColors.info),
+      _ => ('Paid', AppColors.success),
+    };
+    return StatusBadge(label: label, color: color);
+  }
 }

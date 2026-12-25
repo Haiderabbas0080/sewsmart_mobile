@@ -5,7 +5,7 @@
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { request, store, createApp, freshData, tokenFor, bearer } = require('./helpers');
+const { request, store, createApp, freshData, tokenFor, bearer, FILES } = require('./helpers');
 
 const app = createApp();
 const as = (id) => bearer(tokenFor(id));
@@ -200,3 +200,69 @@ describe('L1 gifts', () => {
     assert.equal((await post('/api/streams/LIVE1002/gifts', 'T001', { gift: 'Rose' })).status, 403);
   });
 });
+
+describe('L1 gifts and expired cards', () => {
+  it('refuses a gift charged to an expired default card', async () => {
+    const methods = store.collection('payment_methods');
+    await methods.updateById('PM001', { is_default: false });
+    await methods.insert({ id: 'PM900', customer_id: 'C001', type: 'card', detail: '•••• 1111', account_name: 'Ayesha', expiry: '01/20', is_default: true });
+    const res = await post('/api/streams/LIVE1002/gifts', 'C001', { gift: 'Rose' });
+    assert.equal(res.status, 409);
+    assert.equal(res.body.message, 'Your default card has expired. Choose another default payment method to send gifts');
+  });
+});
+
+describe('L1 live frames', () => {
+  const sendFrame = (streamId, id = 'T001', file = FILES.jpg, name = 'frame.jpg') =>
+    request(app).post(`/api/streams/${streamId}/frame`).set(as(id)).attach('frame', file, name);
+
+  it('the host sends a frame and viewers can fetch the latest one', async () => {
+    const { body } = await start('T001');
+    // Nothing before the first frame.
+    const before = await get(`/api/streams/${body.id}/frame`);
+    assert.deepEqual(before.body, { frame_url: null, frame_at: null });
+
+    assert.equal((await sendFrame(body.id)).status, 204);
+
+    const now = await get(`/api/streams/${body.id}/frame`, 'C001');
+    assert.match(now.body.frame_url, /\/uploads\/streams\/.+\.jpg$/);
+    assert.equal(typeof now.body.frame_at, 'string');
+  });
+
+  it('only the stream\'s own tailor can send frames', async () => {
+    const { body } = await start('T001');
+    assert.equal((await sendFrame(body.id, 'T002')).status, 403);
+    // A customer is blocked before the file is even read.
+    assert.equal(
+      (await request(app).post(`/api/streams/${body.id}/frame`).set(as('C001')).attach('frame', FILES.jpg, 'f.jpg')).status,
+      403,
+    );
+  });
+
+  it('frames are gone once the stream ends', async () => {
+    const { body } = await start('T001');
+    assert.equal((await sendFrame(body.id)).status, 204);
+    await put(`/api/streams/${body.id}/end`, 'T001');
+
+    const after = await get(`/api/streams/${body.id}/frame`);
+    assert.deepEqual(after.body, { frame_url: null, frame_at: null });
+    // And no new frame can be sent to an ended stream.
+    assert.equal((await sendFrame(body.id)).status, 409);
+  });
+});
+
+describe('L1 abandoned live streams', () => {
+  it('ends a live stream that has sent no frame for six hours', async () => {
+    const old = new Date(Date.now() - 7 * 60 * 60 * 1000).toISOString();
+    await store.collection('streams').insert({
+      id: 'LS9001', tailor_id: 'T002', title: 'Left open', category: 'Q&A Session', status: 'live', gifts_enabled: true,
+      viewers: 3, peak_viewers: 3, likes: 0, earnings: 0, pinned_garment_id: null, started_at: old, ended_at: null,
+    });
+    const live = await get('/api/streams?status=live');
+    assert.ok(!live.body.some((item) => item.id === 'LS9001'));
+    const stored = await store.collection('streams').findById('LS9001');
+    assert.equal(stored.status, 'ended');
+    assert.equal(stored.viewers, 0);
+  });
+});
+

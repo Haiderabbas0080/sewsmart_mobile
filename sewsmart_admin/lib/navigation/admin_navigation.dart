@@ -262,13 +262,13 @@ class _AdminShellState extends State<AdminShell> {
                   ),
                 ),
 
-                // Logout
+                // Sign out
                 const Divider(color: Color(0xFF2E3353), height: 1),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: SidebarItem(
                     icon: Icons.logout_rounded,
-                    label: 'Logout',
+                    label: 'Sign Out',
                     isActive: false,
                     isCollapsed: collapsed,
                     onTap: () => _confirmLogout(context),
@@ -323,11 +323,11 @@ class _AdminShellState extends State<AdminShell> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Text(
-          'Confirm Logout',
+          'Sign Out?',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
         content: Text(
-          'Are you sure you want to logout from the admin panel?',
+          'Are you sure you want to sign out of the admin panel?',
           style: GoogleFonts.poppins(fontSize: 14, color: AdminColors.textSecondary),
         ),
         actions: [
@@ -353,7 +353,7 @@ class _AdminShellState extends State<AdminShell> {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
             ),
-            child: Text('Logout', style: GoogleFonts.poppins()),
+            child: Text('Sign Out', style: GoogleFonts.poppins()),
           ),
         ],
       ),
@@ -445,6 +445,7 @@ _BellEntry _bellEntry(AdminNotificationItem item) {
         color: AdminColors.error,
         title: '${_plural(n, 'tailor is', 'tailors are')} live now',
         subtitle: 'Watch in the SewSmart app',
+        section: AdminSection.tailors,
       );
     default:
       return _BellEntry(icon: Icons.notifications_rounded, color: AdminColors.textSecondary, title: '$n ${item.type}');

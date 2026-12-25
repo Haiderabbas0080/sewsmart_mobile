@@ -62,8 +62,8 @@ describe('P2 saved payment methods', () => {
     const res = await get('/api/payment-methods', 'C001');
     assert.equal(res.status, 200);
     assert.deepEqual(res.body, [
-      { id: 'PM001', type: 'jazzCash', detail: '0301-2345678', account_name: 'Ayesha Khan', is_default: true },
-      { id: 'PM002', type: 'cashOnDelivery', detail: '', account_name: '', is_default: false },
+      { id: 'PM001', type: 'jazzCash', detail: '0301-2345678', account_name: 'Ayesha Khan', expiry: null, is_default: true },
+      { id: 'PM002', type: 'cashOnDelivery', detail: '', account_name: '', expiry: null, is_default: false },
     ]);
   });
 
@@ -75,6 +75,30 @@ describe('P2 saved payment methods', () => {
     assert.equal(res.body.is_default, false);
     const stored = await store.collection('payment_methods').findById('PM004');
     assert.ok(!JSON.stringify(stored).includes('4111'), 'the full card number is not stored');
+  });
+
+  it('keeps a card expiry and refuses an expired card', async () => {
+    const ok = await post('/api/payment-methods', 'C003', { type: 'card', account_number: '4111111111111111', account_name: 'Hina Malik', expiry: '12/99' });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.expiry, '12/99');
+    const old = await post('/api/payment-methods', 'C003', { type: 'card', account_number: '5500000000000004', account_name: 'Hina Malik', expiry: '01/20' });
+    assert.equal(old.status, 400);
+    assert.equal(old.body.message, 'This card has expired');
+    assert.equal((await post('/api/payment-methods', 'C003', { type: 'card', account_number: '5500000000000004', account_name: 'Hina', expiry: '13/30' })).status, 400);
+  });
+
+  it('edits a saved method', async () => {
+    const card = await post('/api/payment-methods', 'C003', { type: 'card', account_number: '4111111111111111', account_name: 'Hina', expiry: '12/98' });
+    const edited = await put(`/api/payment-methods/${card.body.id}`, 'C003', { account_name: 'Hina Malik', expiry: '11/99' });
+    assert.equal(edited.status, 200);
+    assert.equal(edited.body.account_name, 'Hina Malik');
+    assert.equal(edited.body.expiry, '11/99');
+    assert.equal(edited.body.detail, '•••• 1111', 'the number is kept when left out');
+    assert.equal((await put(`/api/payment-methods/${card.body.id}`, 'C003', { expiry: '01/20' })).status, 400);
+    assert.equal((await put(`/api/payment-methods/${card.body.id}`, 'C001', { account_name: 'X' })).status, 404);
+    const wallet = await put('/api/payment-methods/PM001', 'C001', { account_number: '0302-1112223' });
+    assert.equal(wallet.body.detail, '0302-1112223');
+    assert.equal((await put('/api/payment-methods/PM001', 'C001', {})).status, 400);
   });
 
   it('makes the first method the default and refuses duplicates', async () => {
@@ -173,6 +197,23 @@ describe('P5 payout accounts', () => {
     assert.equal((await put('/api/payout-accounts/PA002/default', 'T001')).body.is_default, true);
     assert.equal((await del('/api/payout-accounts/PA001', 'T001')).status, 204);
     assert.equal((await del('/api/payout-accounts/PA002', 'T002')).status, 404);
+  });
+  it('edits a saved account but not its type', async () => {
+    const res = await put('/api/payout-accounts/PA001', 'T001', {
+      type: 'jazzCash', account_number: '9876543210', account_name: 'Sana F.', bank_name: 'Meezan', iban: '',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.type, 'bank');
+    assert.equal(res.body.account_number, '9876543210');
+    assert.equal(res.body.bank_name, 'Meezan');
+    assert.equal(res.body.iban, null);
+    assert.equal(res.body.is_default, true);
+    await post('/api/payout-accounts', 'T001', wallet);
+    const clash = await put('/api/payout-accounts/PA002', 'T001', { account_number: '0302-3456789', account_name: 'Sana' });
+    assert.equal(clash.status, 200, 'its own number is not a clash');
+    await post('/api/payout-accounts', 'T001', { ...wallet, account_number: '03111111111' });
+    assert.equal((await put('/api/payout-accounts/PA003', 'T001', { account_number: '03023456789', account_name: 'Sana' })).status, 409);
+    assert.equal((await put('/api/payout-accounts/PA001', 'T002', { account_number: '1234567890', account_name: 'X', bank_name: 'MCB' })).status, 404);
   });
 });
 

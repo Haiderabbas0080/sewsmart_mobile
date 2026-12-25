@@ -7,6 +7,7 @@ import '../../../core/models/app_models.dart';
 import '../../../core/services/payout_service.dart';
 import '../../../core/services/auth_service.dart';
 import '../services/tailor_service.dart';
+import 'tailor_payment_screen.dart';
 
 class TailorEarningsScreen extends StatefulWidget {
   const TailorEarningsScreen({super.key});
@@ -18,6 +19,8 @@ class TailorEarningsScreen extends StatefulWidget {
 class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   Map<String, dynamic>? _earnings;
   List<OrderModel> _orders = [];
+  // The shop's rating from GET /api/tailors/me.
+  double _rating = 0;
   bool _loading = true;
   bool _withdrawing = false;
 
@@ -30,10 +33,12 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   Future<void> _loadData() async {
     final earnings = await TailorService().getEarnings(AuthService().currentUser?.id ?? '');
     final orders = await TailorService().getOrders(AuthService().currentUser?.id ?? '');
+    final profile = await TailorService().getMyProfile();
     if (mounted) {
       setState(() {
         _earnings = earnings;
         _orders = orders;
+        _rating = profile?.rating ?? 0;
         _loading = false;
       });
     }
@@ -42,19 +47,39 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   // POST /api/withdrawals: the whole available balance, paid to the default
   // payout account on the next Monday.
   Future<void> _handleWithdraw() async {
+    final available = _earnings?['available'] as double? ?? 0;
+    if (available <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('You have no earnings to withdraw yet', style: GoogleFonts.poppins()),
+        backgroundColor: AppColors.warning,
+      ));
+      return;
+    }
     setState(() => _withdrawing = true);
     final withdrawal = await PayoutService().requestWithdrawal();
     if (!mounted) return;
     setState(() => _withdrawing = false);
+    final error = PayoutService().lastError ?? 'Could not request the withdrawal';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           withdrawal != null
               ? 'Withdrawal of Rs ${withdrawal.amount.toInt()} requested. It is paid on Monday.'
-              : (PayoutService().lastError ?? 'Could not request the withdrawal'),
+              : error,
           style: GoogleFonts.poppins(),
         ),
         backgroundColor: withdrawal != null ? AppColors.success : AppColors.error,
+        // Without a payout account, open the screen where one is added.
+        action: withdrawal == null && error.toLowerCase().contains('payout account')
+            ? SnackBarAction(
+                label: 'Add Account',
+                textColor: Colors.white,
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const TailorPaymentScreen()),
+                ).then((_) => _loadData()),
+              )
+            : null,
       ),
     );
     if (withdrawal != null) _loadData();
@@ -105,10 +130,16 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
     );
   }
 
+  // Orders that bring money: paid ones that were not rejected or cancelled.
+  List<OrderModel> get _paidOrders => _orders
+      .where((o) => o.isPaid && o.status != OrderStatus.rejected && o.status != OrderStatus.cancelled)
+      .toList();
+
   Widget _buildHeaderCard() {
     final total = _earnings?['total'] as double? ?? 0;
     final thisMonth = _earnings?['thisMonth'] as double? ?? 0;
-    final totalOrders = _orders.length;
+    // Earnings count completed orders, so the average does too.
+    final totalOrders = _orders.where((o) => o.status == OrderStatus.completed).length;
     final avgPerOrder = totalOrders > 0 ? total / totalOrders : 0;
 
     return Container(
@@ -163,13 +194,22 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
   Widget _buildMetricGrid() {
     final pending = _earnings?['pending'] as double? ?? 0;
     final withdrawn = _earnings?['withdrawn'] as double? ?? 0;
-    return GridView.count(
-      crossAxisCount: 2,
-      crossAxisSpacing: 12,
-      mainAxisSpacing: 12,
+    // Customers who ordered more than once from this shop.
+    final ordersPerCustomer = <String, int>{};
+    for (final o in _paidOrders) {
+      ordersPerCustomer[o.customerId] = (ordersPerCustomer[o.customerId] ?? 0) + 1;
+    }
+    final repeatCustomers = ordersPerCustomer.values.where((n) => n > 1).length;
+    // A fixed height (the phone size), so a wide screen does not stretch the cards.
+    return GridView(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        mainAxisExtent: 104,
+      ),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 1.5,
       children: [
         MetricCard(
           label: 'Pending Payment',
@@ -185,13 +225,13 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
         ),
         MetricCard(
           label: 'Avg Rating',
-          value: '4.9',
+          value: _rating > 0 ? _rating.toStringAsFixed(1) : 'New',
           icon: Icons.star_rounded,
           color: AppColors.gold,
         ),
         MetricCard(
           label: 'Repeat Customers',
-          value: '18',
+          value: '$repeatCustomers',
           icon: Icons.people_rounded,
           color: AppColors.primary,
         ),
@@ -324,10 +364,10 @@ class _TailorEarningsScreenState extends State<TailorEarningsScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        if (_orders.isEmpty)
+        if (_paidOrders.isEmpty)
           const EmptyState(icon: Icons.receipt_rounded, title: 'No transactions yet')
         else
-          ..._orders.map((order) => _TransactionRow(order: order)),
+          ..._paidOrders.map((order) => _TransactionRow(order: order)),
       ],
     );
   }

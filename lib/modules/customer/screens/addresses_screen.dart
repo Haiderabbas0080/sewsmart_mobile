@@ -70,7 +70,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
     if (ok) await _load();
     if (!mounted) return;
     _showMessage(
-      ok ? '${_labelText(address.label)} is now your default address' : 'Could not change the default address',
+      ok ? '${_labelText(address.label)} address set as default' : 'Could not change the default address',
       ok ? AppColors.success : AppColors.error,
     );
   }
@@ -117,7 +117,7 @@ class _AddressesScreenState extends State<AddressesScreen> {
     final ok = await CustomerService().removeAddress(address.id);
     if (ok) await _load();
     if (!mounted) return;
-    _showMessage(ok ? 'Address removed' : 'Could not remove the address', AppColors.error);
+    _showMessage(ok ? 'Address removed' : 'Could not remove the address', ok ? AppColors.success : AppColors.error);
   }
 
   @override
@@ -151,6 +151,8 @@ class _AddressesScreenState extends State<AddressesScreen> {
                                 onEdit: () => _openForm(address: address),
                                 onSetDefault: () => _setDefault(address),
                                 onRemove: () => _confirmRemove(address),
+                                // The default can go only when it is the last one.
+                                canRemove: !address.isDefault || _addresses.length == 1,
                               )),
                           const SizedBox(height: 6),
                           GradientButton(text: 'Add New Address', onTap: () => _openForm()),
@@ -181,11 +183,13 @@ class _AddressesScreenState extends State<AddressesScreen> {
 class _AddressCard extends StatelessWidget {
   final AddressModel address;
   final VoidCallback onEdit, onSetDefault, onRemove;
+  final bool canRemove;
   const _AddressCard({
     required this.address,
     required this.onEdit,
     required this.onSetDefault,
     required this.onRemove,
+    this.canRemove = true,
   });
 
   PopupMenuItem<String> _menuItem(String value, IconData icon, String text, Color color) {
@@ -205,7 +209,9 @@ class _AddressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = address;
     final landmark = a.landmark;
-    return Container(
+    return GestureDetector(
+      onTap: a.isDefault ? null : onSetDefault,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
       decoration: BoxDecoration(
@@ -273,6 +279,7 @@ class _AddressCard extends StatelessWidget {
           PopupMenuButton<String>(
             color: AppColors.cardAlt,
             icon: Icon(Icons.more_vert_rounded, color: AppColors.textMuted, size: 18),
+            tooltip: 'Options',
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             onSelected: (value) {
               if (value == 'edit') onEdit();
@@ -283,10 +290,12 @@ class _AddressCard extends StatelessWidget {
               _menuItem('edit', Icons.edit_outlined, 'Edit', AppColors.textPrimary),
               if (!a.isDefault)
                 _menuItem('default', Icons.check_circle_outline_rounded, 'Set as Default', AppColors.success),
-              _menuItem('remove', Icons.delete_outline_rounded, 'Remove', AppColors.error),
+              if (canRemove)
+                _menuItem('remove', Icons.delete_outline_rounded, 'Remove', AppColors.error),
             ],
           ),
         ],
+      ),
       ),
     );
   }

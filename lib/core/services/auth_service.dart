@@ -14,6 +14,18 @@ class AuthResult {
   const AuthResult({required this.success, this.token, this.user, this.error});
 }
 
+// Where a sign-up code was sent. channel is 'email' (emailed) or 'log' (the
+// email could not be sent, so it is only in the API window); destination is
+// the masked email.
+class OtpSendResult {
+  final bool ok;
+  final String channel;
+  final String destination;
+  const OtpSendResult({required this.ok, required this.channel, required this.destination});
+
+  bool get emailed => channel == 'email';
+}
+
 class AuthService {
   // ── Singleton ──────────────────────────────────────────────────────────────
   static final AuthService _instance = AuthService._();
@@ -83,14 +95,21 @@ class AuthService {
   }
 
   // ── OTP ────────────────────────────────────────────────────────────────────
-  // POST /api/auth/send-otp and POST /api/auth/verify-otp. Until SMS is set up,
-  // the code is printed in the window where the API runs.
-  Future<bool> sendOtp(String phone) async {
+  // POST /api/auth/send-otp and POST /api/auth/verify-otp. The server emails
+  // the code (Brevo) and also prints it in the window where the API runs.
+  // Customers and tailors both confirm their email this way before sign-up.
+  Future<OtpSendResult> sendOtp(String phone, {required String email, String? name}) async {
     try {
-      await _api.post('/auth/send-otp', {'phone': phone});
-      return true;
+      final body = <String, dynamic>{'phone': phone, 'email': email};
+      if (name != null && name.isNotEmpty) body['name'] = name;
+      final res = ApiClient.asMap(await _api.post('/auth/send-otp', body));
+      return OtpSendResult(
+        ok: true,
+        channel: (res['channel'] as String?) ?? 'log',
+        destination: (res['destination'] as String?) ?? email,
+      );
     } on ApiException {
-      return false;
+      return OtpSendResult(ok: false, channel: 'log', destination: email);
     }
   }
 
@@ -150,6 +169,30 @@ class AuthService {
         if (phone != null) 'phone': phone.trim(),
         if (city != null) 'city': city.trim(),
       });
+      _currentUser = UserModel.fromJson(ApiClient.asMap(data));
+      return AuthResult(success: true, user: _currentUser);
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
+  }
+
+  // POST /api/users/me/avatar — a profile picture (multipart).
+  Future<AuthResult> updateAvatar(UploadFile image) async {
+    if (_currentUser == null) return const AuthResult(success: false, error: 'Not signed in');
+    try {
+      final data = await _api.sendForm('POST', '/users/me/avatar', files: {'avatar': image});
+      _currentUser = UserModel.fromJson(ApiClient.asMap(data));
+      return AuthResult(success: true, user: _currentUser);
+    } on ApiException catch (e) {
+      return AuthResult(success: false, error: e.message);
+    }
+  }
+
+  // DELETE /api/users/me/avatar — remove the profile picture.
+  Future<AuthResult> removeAvatar() async {
+    if (_currentUser == null) return const AuthResult(success: false, error: 'Not signed in');
+    try {
+      final data = await _api.delete('/users/me/avatar');
       _currentUser = UserModel.fromJson(ApiClient.asMap(data));
       return AuthResult(success: true, user: _currentUser);
     } on ApiException catch (e) {

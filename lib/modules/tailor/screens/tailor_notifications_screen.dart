@@ -4,6 +4,13 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/services/notification_service.dart';
+import '../services/tailor_service.dart';
+import 'order_detail_screen.dart';
+import 'tailor_chat_screen.dart';
+import 'tailor_payment_screen.dart';
+import '../../auth/screens/verification_screen.dart';
+import '../../../core/utils/notification_links.dart';
+import '../../../navigation/app_router.dart';
 
 class TailorNotificationsScreen extends StatefulWidget {
   const TailorNotificationsScreen({super.key});
@@ -62,24 +69,65 @@ class _TailorNotificationsScreenState
 
   String _timeAgo(DateTime dt) {
     final diff = DateTime.now().difference(dt);
+    if (diff.inMinutes < 1) return 'Just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
     if (diff.inHours < 24) return '${diff.inHours}h ago';
     return '${diff.inDays}d ago';
   }
 
-  // PUT /api/notifications/read-all
+  // Marks the notification read and opens what it is about: a direct chat, an
+  // order's chat or detail page, the Chat tab, payouts for a withdrawal, or
+  // verification. A notice with nothing to open shows its full text.
+  Future<void> _open(NotificationModel n, int i) async {
+    if (!n.isRead) {
+      NotificationService().markRead(n.id);
+      setState(() => _notifications[i] = n.asRead());
+    }
+    final nav = Navigator.of(context);
+    if (n.chatWith != null) {
+      nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), otherUserId: n.chatWith)));
+      return;
+    }
+    final orderId = orderIdOf(n);
+    if (isChatNotification(n)) {
+      if (orderId != null) {
+        nav.push(MaterialPageRoute(builder: (_) => TailorChatScreen(contactName: chatContactOf(n), orderId: orderId)));
+      } else {
+        nav.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const MainNavigationTailor(initialIndex: 2)),
+          (route) => false,
+        );
+      }
+      return;
+    }
+    if (orderId != null) {
+      final order = await TailorService().getOrder(orderId);
+      if (!mounted) return;
+      if (order == null) {
+        showOrderGone(context);
+        return;
+      }
+      nav.push(MaterialPageRoute(builder: (_) => OrderDetailScreen(order: order)));
+      return;
+    }
+    // Withdrawal paid or failed.
+    if (n.type == 'payment') {
+      nav.push(MaterialPageRoute(builder: (_) => const TailorPaymentScreen()));
+      return;
+    }
+    // Verified, not approved, or more documents needed.
+    final text = '${n.title} ${n.body}'.toLowerCase();
+    if (n.type == 'verified' || text.contains('verif') || text.contains('documents')) {
+      nav.push(MaterialPageRoute(builder: (_) => const VerificationScreen()));
+      return;
+    }
+    showNotificationDetail(context, n);
+  }
+
+  // PUT /api/notifications/read-all. Each keeps where it leads.
   void _markAllRead() {
     NotificationService().markAllRead();
-    setState(() {
-      _notifications = _notifications.map((n) => NotificationModel(
-        id: n.id,
-        title: n.title,
-        body: n.body,
-        type: n.type,
-        isRead: true,
-        createdAt: n.createdAt,
-      )).toList();
-    });
+    setState(() => _notifications = _notifications.map((n) => n.asRead()).toList());
   }
 
   @override
@@ -124,19 +172,7 @@ class _TailorNotificationsScreenState
                         color: _notifColor(n.type),
                         icon: _notifIcon(n.type),
                         timeStr: _timeAgo(n.createdAt),
-                        onTap: () {
-                          if (!n.isRead) NotificationService().markRead(n.id);
-                          setState(() {
-                            _notifications[i] = NotificationModel(
-                              id: n.id,
-                              title: n.title,
-                              body: n.body,
-                              type: n.type,
-                              isRead: true,
-                              createdAt: n.createdAt,
-                            );
-                          });
-                        },
+                        onTap: () => _open(n, i),
                       );
                     },
                   ),

@@ -7,6 +7,7 @@ import '../../../core/services/auth_service.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../services/customer_service.dart';
 import 'order_tracking_screen.dart';
+import '../../../core/utils/date_format.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
   const OrderHistoryScreen({super.key});
@@ -161,7 +162,11 @@ class _OrderCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(order.id, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11, fontWeight: FontWeight.w500)),
-              StatusBadge(label: order.statusLabel, color: _statusColor),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                PaymentBadge(status: order.paymentStatus),
+                const SizedBox(width: 6),
+                StatusBadge(label: order.statusLabel, color: _statusColor),
+              ]),
             ],
           ),
           const SizedBox(height: 10),
@@ -183,7 +188,7 @@ class _OrderCard extends StatelessWidget {
                   Icon(Icons.calendar_today_outlined, color: AppColors.textMuted, size: 12),
                   const SizedBox(width: 4),
                   Text(
-                    '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}',
+                    formatDate(order.createdAt),
                     style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
                   ),
                 ],

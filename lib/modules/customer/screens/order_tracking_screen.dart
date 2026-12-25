@@ -9,6 +9,9 @@ import '../../support/screens/raise_dispute_screen.dart';
 import '../../tailor/screens/tailor_chat_screen.dart';
 import '../services/customer_service.dart';
 import 'write_review_screen.dart';
+import '../../../core/utils/date_format.dart';
+import '../../../core/widgets/network_picture.dart';
+import 'payment_screen.dart';
 
 class OrderTrackingScreen extends StatefulWidget {
   final OrderModel order;
@@ -22,6 +25,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   // The order as shown. It changes when the customer confirms receiving it.
   late OrderModel _order = widget.order;
   bool _confirming = false;
+  bool _cancelling = false;
   DateTime? _selectedDate;
   String? _selectedTimeSlot;
   bool _scheduleSaved = false;
@@ -182,6 +186,12 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildOrderInfoCard(),
+                      if (_order.canCancel) ...[
+                        const SizedBox(height: 14),
+                        _buildPaymentActions(),
+                      ],
+                      const SizedBox(height: 20),
+                      _buildDetailsCard(),
                       const SizedBox(height: 20),
                       _buildTimeline(),
                       if (_order.status == OrderStatus.readyForDelivery && !_scheduleSaved) ...[
@@ -226,7 +236,11 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(_order.id, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
-              StatusBadge(label: _order.statusLabel, color: _statusColor()),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                PaymentBadge(status: _order.paymentStatus),
+                const SizedBox(width: 6),
+                StatusBadge(label: _order.statusLabel, color: _statusColor()),
+              ]),
             ],
           ),
           const SizedBox(height: 10),
@@ -255,13 +269,147 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                 children: [
                   Text('Ordered', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 10)),
                   Text(
-                    '${_order.createdAt.day}/${_order.createdAt.month}/${_order.createdAt.year}',
+                    formatDate(_order.createdAt),
                     style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12),
                   ),
                 ],
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  // GET /api/orders/:id, after paying or cancelling.
+  Future<void> _reloadOrder() async {
+    final fresh = await CustomerService().getOrder(_order.id);
+    if (fresh != null && mounted) setState(() => _order = fresh);
+  }
+
+  // Pay Now for an unpaid order, and Cancel Order while the tailor has not
+  // accepted it. A paid order that is cancelled is refunded.
+  Widget _buildPaymentActions() {
+    final unpaid = _order.isUnpaid;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (unpaid) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.warning.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.warning.withValues(alpha: 0.3)),
+            ),
+            child: Row(children: [
+              Icon(Icons.info_outline_rounded, color: AppColors.warning, size: 16),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('This order is not paid yet. Pay now so the tailor can start on it.',
+                    style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 10),
+          GradientButton(
+            text: 'Pay Now — Rs ${_order.amount.toInt()}',
+            onTap: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PaymentScreen(amount: _order.amount, orderId: _order.id, tailorId: _order.tailorId),
+                ),
+              );
+              await _reloadOrder();
+              AppRefresh.ordersChanged();
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+        TextButton.icon(
+          onPressed: _cancelling ? null : _cancelOrder,
+          icon: Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
+          label: Text(_cancelling ? 'Cancelling...' : 'Cancel Order',
+              style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600, fontSize: 13)),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _cancelOrder() async {
+    final refund = _order.isPaid;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card,
+        title: Text('Cancel Order?', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600)),
+        content: Text(
+          refund
+              ? 'Order ${_order.id} will be cancelled and your Rs ${_order.amount.toInt()} refunded.'
+              : 'Order ${_order.id} will be cancelled.',
+          style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 13),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Keep Order', style: GoogleFonts.poppins(color: AppColors.textMuted))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Cancel Order', style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600))),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    setState(() => _cancelling = true);
+    final updated = await CustomerService().cancelOrder(_order.id);
+    if (!mounted) return;
+    setState(() {
+      _cancelling = false;
+      if (updated != null) _order = updated;
+    });
+    if (updated != null) AppRefresh.ordersChanged();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(
+        updated != null
+            ? (refund ? 'Order cancelled. Your payment will be refunded.' : 'Order cancelled')
+            : (CustomerService().lastError ?? 'The order could not be cancelled'),
+        style: GoogleFonts.poppins(fontSize: 12),
+      ),
+      backgroundColor: updated != null ? AppColors.success : AppColors.error,
+    ));
+  }
+
+  // What was ordered: the price, the measurements, the notes and the design
+  // picture the customer sent.
+  Widget _buildDetailsCard() {
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 110, child: Text(label, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12))),
+            Expanded(child: Text(value, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 12))),
+          ]),
+        );
+    final design = _order.designRefUrl;
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Order Details', style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 15)),
+          const SizedBox(height: 10),
+          if (_order.discount > 0) ...[
+            row('Price', 'Rs ${_order.subtotal.toInt()}'),
+            row('Discount', '- Rs ${_order.discount.toInt()}${_order.couponCode != null ? ' (${_order.couponCode})' : ''}'),
+          ],
+          row('Total', 'Rs ${_order.amount.toInt()}'),
+          row('Measurements', _order.measurements.trim().isEmpty ? '—' : _order.measurementsText),
+          if ((_order.notes ?? '').isNotEmpty) row('Notes', _order.notes!),
+          if (design != null) ...[
+            const SizedBox(height: 6),
+            Text('Design reference', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 12)),
+            const SizedBox(height: 6),
+            GestureDetector(
+              onTap: () => showPictureViewer(context, design, title: 'Design reference'),
+              child: SizedBox(height: 120, width: 120, child: NetworkPicture(url: design, radius: 10)),
+            ),
+          ],
         ],
       ),
     );
@@ -282,6 +430,33 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
   }
 
   Widget _buildTimeline() {
+    // A rejected or cancelled order has no progress to show, only how it ended.
+    if (_order.status == OrderStatus.rejected || _order.status == OrderStatus.cancelled) {
+      final rejected = _order.status == OrderStatus.rejected;
+      final refund = _order.paymentStatus == 'refunded' ? ' Your payment is refunded in full.' : '';
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.error.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.3)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(rejected ? Icons.block_rounded : Icons.cancel_outlined, color: AppColors.error, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              (rejected
+                      ? '${_order.tailorName} could not take this order.'
+                      : 'This order was cancelled.') +
+                  refund,
+              style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12, height: 1.4),
+            ),
+          ),
+        ]),
+      );
+    }
     final steps = [
       {'label': 'Order Placed', 'icon': Icons.add_shopping_cart_rounded, 'sub': 'Your order was placed'},
       {'label': 'Accepted', 'icon': Icons.thumb_up_rounded, 'sub': 'Tailor accepted your order'},
@@ -555,28 +730,6 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                       Icon(Icons.chat_bubble_outline_rounded, color: AppColors.primaryLight, size: 18),
                       const SizedBox(width: 8),
                       Text('Chat', style: GoogleFonts.poppins(color: AppColors.primaryLight, fontWeight: FontWeight.w600, fontSize: 13)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: GestureDetector(
-                onTap: () => showComingSoon(context, 'Video calls with your tailor'),
-                child: Container(
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: AppColors.teal.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.teal.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.videocam_outlined, color: AppColors.tealLight, size: 18),
-                      const SizedBox(width: 8),
-                      Text('Video', style: GoogleFonts.poppins(color: AppColors.tealLight, fontWeight: FontWeight.w600, fontSize: 13)),
                     ],
                   ),
                 ),
