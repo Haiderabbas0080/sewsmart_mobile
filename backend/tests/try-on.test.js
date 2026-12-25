@@ -161,22 +161,17 @@ describe('try-on pictures', () => {
 });
 
 describe('Pictures of the cut', () => {
-  it('sends the kameez drawing from the app, and none for the other cuts', async () => {
-    const drawing = await loadReference('long_kameez');
-    assert.ok(drawing, 'the kameez drawing is part of the backend');
+  it('sends the drawing of the chosen cut from the app', async () => {
     for (const style of STYLE_IDS) {
+      const drawing = await loadReference(style);
+      assert.ok(drawing, `the ${style} drawing is part of the backend`);
       const provider = standIn();
       const { app, previews } = appWith(provider);
       assert.equal((await send(app, { style })).status, 202);
       await previews.idle();
       const [call] = provider.calls;
-      if (style === 'long_kameez') {
-        assert.ok(call.reference.bytes.equals(drawing.bytes));
-        assert.match(call.prompt, /End the hem at the same place/);
-      } else {
-        assert.equal(call.reference, null);
-        assert.doesNotMatch(call.prompt, /image 3/);
-      }
+      assert.ok(call.reference.bytes.equals(drawing.bytes));
+      assert.match(call.prompt, /End the hem at the same place/);
     }
   });
 });
