@@ -217,8 +217,8 @@ class _OrdersScreenState extends State<OrdersScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         title: Text('Cancel order ${order.id}?', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
         content: Text(
-          'The customer and the tailor are told at once. A paid order is not refunded by this; '
-          'use a dispute refund for that.',
+          'The customer and the tailor are told at once. If the customer has paid, '
+          'the payment is refunded in full.',
           style: GoogleFonts.poppins(fontSize: 13, color: AdminColors.textSecondary),
         ),
         actions: [

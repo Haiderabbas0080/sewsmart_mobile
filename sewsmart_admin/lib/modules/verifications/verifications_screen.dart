@@ -43,14 +43,16 @@ class _VerificationsScreenState extends State<VerificationsScreen> {
     }).toList();
   }
 
-  Future<void> _approve(String id, String role) async {
+  Future<void> _approve(String id, String role, {bool isUpdate = false}) async {
     final ok = await _service.approveVerification(id);
     _load();
     if (ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${role[0].toUpperCase()}${role.substring(1)} account activated successfully!',
+            isUpdate
+                ? 'Document update approved.'
+                : '${role[0].toUpperCase()}${role.substring(1)} account activated successfully!',
             style: GoogleFonts.poppins(),
           ),
           backgroundColor: AdminColors.success,
@@ -175,7 +177,7 @@ class _VerificationsScreenState extends State<VerificationsScreen> {
             child: _VerificationList(
               items: _getItems('tailor'),
               loading: _loading,
-              onApprove: (id) => _approve(id, 'tailor'),
+              onApprove: (id) => _approve(id, 'tailor', isUpdate: _all.any((v) => v.id == id && v.isUpdate)),
               onReject: _showRejectDialog,
               onRequestDocs: _requestMoreDocs,
             ),
@@ -271,6 +273,10 @@ class _VerificationCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (v.isUpdate) ...[
+                const AdminBadge(label: 'Document update', color: AdminColors.info),
+                const SizedBox(width: 8),
+              ],
               statusBadge(v.status),
             ],
           ),
@@ -284,13 +290,13 @@ class _VerificationCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              DocumentThumb(label: 'CNIC Front', url: v.document('cnicFront')?.url ?? ''),
+              DocumentThumb(label: 'CNIC Front', document: v.document('cnicFront')),
               const SizedBox(width: 12),
-              DocumentThumb(label: 'CNIC Back', url: v.document('cnicBack')?.url ?? '', icon: Icons.badge_outlined),
+              DocumentThumb(label: 'CNIC Back', document: v.document('cnicBack'), icon: Icons.badge_outlined),
               const SizedBox(width: 12),
               DocumentThumb(
                 label: 'Business Proof',
-                url: v.document('businessProof')?.url ?? '',
+                document: v.document('businessProof'),
                 icon: Icons.storefront_rounded,
                 color: color,
               ),

@@ -199,6 +199,8 @@ class PendingVerification {
   final bool documentsSubmitted;
   final String cnicNumber;
   final List<VerificationDocument> documents;
+  // New documents of a tailor who is verified already.
+  final bool isUpdate;
 
   PendingVerification({
     required this.id,
@@ -211,6 +213,7 @@ class PendingVerification {
     required this.documentsSubmitted,
     this.cnicNumber = '',
     this.documents = const [],
+    this.isUpdate = false,
   });
 
   // The uploaded file of one document type, or null.
@@ -231,6 +234,7 @@ class PendingVerification {
     status: titleCase(j['status'] ?? 'pending'),
     documentsSubmitted: j['documents_submitted'] ?? false,
     cnicNumber: j['cnic_number'] ?? '',
+    isUpdate: j['is_update'] ?? false,
     documents: [
       for (final d in (j['documents'] ?? const []) as List)
         VerificationDocument.fromJson(Map<String, dynamic>.from(d as Map)),
@@ -242,14 +246,17 @@ class PendingVerification {
 // address of its file. The demo requests have no files, so url is empty.
 class VerificationDocument {
   final String type;
+  // Opens only with the admin's token (ApiClient.getFile).
   final String url;
+  final bool isPdf;
 
-  const VerificationDocument({required this.type, required this.url});
+  const VerificationDocument({required this.type, required this.url, this.isPdf = false});
 
-  factory VerificationDocument.fromJson(Map<String, dynamic> j) =>
-      VerificationDocument(type: j['type'] ?? '', url: j['url'] ?? '');
-
-  bool get isPdf => url.toLowerCase().endsWith('.pdf');
+  factory VerificationDocument.fromJson(Map<String, dynamic> j) => VerificationDocument(
+        type: j['type'] ?? '',
+        url: j['url'] ?? '',
+        isPdf: j['content_type'] == 'application/pdf',
+      );
 }
 
 class AdminOrder {

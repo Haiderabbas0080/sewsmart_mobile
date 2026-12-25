@@ -568,7 +568,7 @@ class _PendingVerificationsCardState extends State<_PendingVerificationsCard> {
       _load();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Account activated successfully!',
+          content: Text('Verification approved.',
               style: GoogleFonts.poppins()),
           backgroundColor: AdminColors.success,
         ),

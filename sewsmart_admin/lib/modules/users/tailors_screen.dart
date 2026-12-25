@@ -565,13 +565,13 @@ class _PendingCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                DocumentThumb(label: 'CNIC Front', url: v.document('cnicFront')?.url ?? ''),
+                DocumentThumb(label: 'CNIC Front', document: v.document('cnicFront')),
                 const SizedBox(width: 12),
-                DocumentThumb(label: 'CNIC Back', url: v.document('cnicBack')?.url ?? '', icon: Icons.badge_outlined),
+                DocumentThumb(label: 'CNIC Back', document: v.document('cnicBack'), icon: Icons.badge_outlined),
                 const SizedBox(width: 12),
                 DocumentThumb(
                   label: 'Business Proof',
-                  url: v.document('businessProof')?.url ?? '',
+                  document: v.document('businessProof'),
                   icon: Icons.storefront_rounded,
                   color: AdminColors.success,
                 ),

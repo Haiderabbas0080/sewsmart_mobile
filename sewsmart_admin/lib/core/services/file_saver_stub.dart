@@ -6,4 +6,4 @@ bool saveFile(Uint8List bytes, String fileName, String mimeType) => false;
 
 bool saveTextFile(String text, String fileName, String mimeType) => false;
 
-void openInNewTab(String url) {}
+void openInNewTab(Uint8List bytes, String mimeType) {}

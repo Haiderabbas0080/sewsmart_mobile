@@ -26,7 +26,11 @@ bool saveFile(Uint8List bytes, String fileName, String mimeType) {
 bool saveTextFile(String text, String fileName, String mimeType) =>
     saveFile(Uint8List.fromList(utf8.encode('\uFEFF$text')), fileName, mimeType);
 
-// Opens [url] in a new browser tab, such as a PDF document.
-void openInNewTab(String url) {
+// Opens a file in a new browser tab, such as a PDF document.
+void openInNewTab(Uint8List bytes, String mimeType) {
+  final blob = web.Blob(<JSAny>[bytes.toJS].toJS, web.BlobPropertyBag(type: mimeType));
+  final url = web.URL.createObjectURL(blob);
   web.window.open(url, '_blank');
+  // Long enough for the new tab to load it.
+  Future<void>.delayed(const Duration(minutes: 1), () => web.URL.revokeObjectURL(url));
 }

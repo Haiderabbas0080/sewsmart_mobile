@@ -1,5 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../models/admin_models.dart';
+import '../services/api_client.dart';
 import '../services/file_saver.dart';
 import '../theme/admin_theme.dart';
 
@@ -858,27 +862,100 @@ class EmptyState extends StatelessWidget {
 // DocumentThumb — one uploaded verification document
 // ─────────────────────────────────────────────────────────────
 // Shows the picture when there is one, and a tap opens it large. A PDF opens
-// in a new browser tab. Without a file it says "Not uploaded".
-class DocumentThumb extends StatelessWidget {
+// in a new browser tab. Without a file it says "Not uploaded". The files are
+// private, so they are loaded with the admin's token.
+class DocumentThumb extends StatefulWidget {
   final String label;
-  final String url;
+  final VerificationDocument? document;
   final IconData icon;
   final Color color;
 
   const DocumentThumb({
     super.key,
     required this.label,
-    required this.url,
+    required this.document,
     this.icon = Icons.badge_rounded,
     this.color = AdminColors.info,
   });
 
-  bool get _isPdf => url.toLowerCase().endsWith('.pdf');
+  @override
+  State<DocumentThumb> createState() => _DocumentThumbState();
+}
+
+class _DocumentThumbState extends State<DocumentThumb> {
+  Uint8List? _bytes;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(DocumentThumb old) {
+    super.didUpdateWidget(old);
+    if (old.document?.url != widget.document?.url) _load();
+  }
+
+  Future<void> _load() async {
+    final url = widget.document?.url;
+    _bytes = null;
+    _failed = false;
+    if (url == null) return;
+    Uint8List? bytes;
+    try {
+      bytes = await ApiClient().getFile(url);
+    } on ApiException {
+      bytes = null;
+    }
+    if (!mounted || url != widget.document?.url) return;
+    setState(() {
+      _bytes = bytes;
+      _failed = bytes == null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final hasFile = url.isNotEmpty;
-    final tint = hasFile ? color : AdminColors.textSecondary;
+    final document = widget.document;
+    final bytes = _bytes;
+    final tint = document == null ? AdminColors.textSecondary : widget.color;
+    final Widget content;
+    if (document == null) {
+      content = _note(widget.icon, 'Not uploaded', tint);
+    } else if (_failed) {
+      content = _note(Icons.broken_image_outlined, 'Cannot load', tint);
+    } else if (bytes == null) {
+      content = const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)));
+    } else if (document.isPdf) {
+      content = _note(Icons.picture_as_pdf_rounded, 'PDF · open', tint);
+    } else {
+      content = Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stackTrace) => _note(Icons.broken_image_outlined, 'Cannot load', tint),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              color: Colors.black54,
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Text(
+                widget.label,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(fontSize: 10, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final box = Container(
       width: 130,
       height: 90,
@@ -888,39 +965,13 @@ class DocumentThumb extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: tint.withValues(alpha: 0.3)),
       ),
-      child: hasFile && !_isPdf
-          ? Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.network(
-                  url,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) =>
-                      _note(Icons.broken_image_outlined, 'Cannot load', tint),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    color: Colors.black54,
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.poppins(fontSize: 10, color: Colors.white),
-                    ),
-                  ),
-                ),
-              ],
-            )
-          : _note(hasFile ? Icons.picture_as_pdf_rounded : icon, hasFile ? 'PDF · open' : 'Not uploaded', tint),
+      child: content,
     );
-    if (!hasFile) return box;
+    if (document == null || bytes == null) return box;
     return Tooltip(
-      message: _isPdf ? 'Open $label in a new tab' : 'View $label',
+      message: document.isPdf ? 'Open ${widget.label} in a new tab' : 'View ${widget.label}',
       child: InkWell(
-        onTap: () => _open(context),
+        onTap: () => document.isPdf ? openInNewTab(bytes, 'application/pdf') : _openPicture(context, bytes),
         borderRadius: BorderRadius.circular(10),
         child: box,
       ),
@@ -934,7 +985,7 @@ class DocumentThumb extends StatelessWidget {
         Icon(iconData, color: tint, size: 24),
         const SizedBox(height: 4),
         Text(
-          label,
+          widget.label,
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(fontSize: 11, color: tint, fontWeight: FontWeight.w500),
         ),
@@ -943,11 +994,7 @@ class DocumentThumb extends StatelessWidget {
     );
   }
 
-  void _open(BuildContext context) {
-    if (_isPdf) {
-      openInNewTab(url);
-      return;
-    }
+  void _openPicture(BuildContext context, Uint8List bytes) {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -961,12 +1008,7 @@ class DocumentThumb extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(label, style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w600)),
-                  ),
-                  IconButton(
-                    tooltip: 'Open in a new tab',
-                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                    onPressed: () => openInNewTab(url),
+                    child: Text(widget.label, style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w600)),
                   ),
                   IconButton(
                     tooltip: 'Close',
@@ -979,19 +1021,7 @@ class DocumentThumb extends StatelessWidget {
             Flexible(
               child: Padding(
                 padding: const EdgeInsets.all(16),
-                child: InteractiveViewer(
-                  child: Image.network(
-                    url,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Padding(
-                      padding: const EdgeInsets.all(40),
-                      child: Text(
-                        'The file could not be loaded.',
-                        style: GoogleFonts.poppins(color: AdminColors.textSecondary),
-                      ),
-                    ),
-                  ),
-                ),
+                child: InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
               ),
             ),
           ],

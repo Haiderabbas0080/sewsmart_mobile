@@ -9,6 +9,7 @@
 //   flutter run -d chrome --dart-define=API_URL=http://192.168.1.5:5000/api
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -81,6 +82,23 @@ class ApiClient {
   // An object answer as a map.
   Future<Map<String, dynamic>> getMap(String path, {Map<String, Object?>? query}) async =>
       Map<String, dynamic>.from(await get(path, query: query) as Map);
+
+  static final RegExp _privateFile = RegExp(r'/api(/verifications/[^/?]+/documents/[^/?]+)$');
+
+  // The bytes of a tailor's document, from the link the API gave. The token is
+  // only ever sent to the panel's own API.
+  Future<Uint8List> getFile(String url) async {
+    final path = _privateFile.firstMatch(url)?.group(1);
+    if (path == null) throw const ApiException(404, 'The file could not be loaded.');
+    http.Response res;
+    try {
+      res = await _http.get(_uri(path), headers: _headers()).timeout(_timeout);
+    } catch (_) {
+      throw const ApiException(0, 'Cannot reach the SewSmart server. Check that the API is running.');
+    }
+    if (res.statusCode >= 400) throw ApiException(res.statusCode, 'The file could not be loaded.');
+    return res.bodyBytes;
+  }
 
   Future<dynamic> _send(Future<http.Response> Function() request) async {
     http.Response res;
