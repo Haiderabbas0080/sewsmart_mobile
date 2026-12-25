@@ -39,11 +39,13 @@ const SIGNATURES = {
   'application/pdf': (head) => head.toString('latin1', 0, 5) === '%PDF-',
 };
 
-function createUpload({ folder, allow = 'images', maxFiles = 10 }) {
+// Files of a `private: true` upload go to PRIVATE_UPLOAD_DIR, which has no
+// public address. The module that takes them must send them itself.
+function createUpload({ folder, allow = 'images', maxFiles = 10, private: isPrivate = false }) {
   if (!/^[a-z0-9-]+$/.test(folder)) throw new Error(`Upload folder "${folder}" must be lowercase letters, digits or dashes`);
   const types = allow === 'documents' ? DOCUMENT_TYPES : IMAGE_TYPES;
   const allowedText = allow === 'documents' ? 'a JPG, PNG, WebP or PDF file' : 'a JPG, PNG or WebP image';
-  const directory = path.join(config.uploadDir, folder);
+  const directory = path.join(isPrivate ? config.privateUploadDir : config.uploadDir, folder);
   fs.mkdirSync(directory, { recursive: true });
 
   return multer({
@@ -105,4 +107,8 @@ function fileUrl(req, file) {
   return `${baseUrl(req)}/uploads/${relative}`;
 }
 
-module.exports = { createUpload, checkFiles, fileUrl, baseUrl, uploadedFiles, removeUploadedFiles };
+// A stored link as the apps need it. The demo pictures are stored as a path on
+// this server, such as /demo/portfolio/PF001.jpg, and get its address here.
+const fileLink = (req, link) => (link && link.startsWith('/') ? `${baseUrl(req)}${link}` : link || '');
+
+module.exports = { createUpload, checkFiles, fileUrl, fileLink, baseUrl, uploadedFiles, removeUploadedFiles };

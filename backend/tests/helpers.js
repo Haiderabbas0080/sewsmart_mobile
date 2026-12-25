@@ -14,6 +14,7 @@ process.env.SEED_ADMIN_PASSWORD = 'admin-test-password';
 process.env.SEED_USER_PASSWORD = 'user-test-password';
 process.env.BCRYPT_ROUNDS = '4';
 process.env.MAX_UPLOAD_MB = '1';
+process.env.PRIVATE_UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-test-private-'));
 process.env.UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-test-uploads-'));
 // The try-on never leaves the computer in the tests: it is the mock, or a stand-in.
 process.env.SEWSMART_PREVIEW_ENABLED = 'true';
@@ -29,6 +30,7 @@ process.env.SEWSMART_PREVIEW_CONCURRENCY = '2';
 process.env.SEWSMART_PREVIEW_RESULT_HOURS = '24';
 process.env.SEWSMART_PREVIEW_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sewsmart-test-try-on-'));
 process.on('exit', () => {
+  fs.rmSync(process.env.PRIVATE_UPLOAD_DIR, { recursive: true, force: true });
   fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
   fs.rmSync(process.env.SEWSMART_PREVIEW_DIR, { recursive: true, force: true });
 });

@@ -6,7 +6,7 @@
 //
 // Tailor:
 //   POST /api/streams                 { title, category, gifts_enabled? } goes live
-//   PUT  /api/streams/:id/pin         { garment_id } an item of the tailor's price list, or null
+//   PUT  /api/streams/:id/pin         { garment_ids } items of the tailor's price list, the first on top
 //   PUT  /api/streams/:id/end
 // Everyone signed in:
 //   GET  /api/streams?status=live     most viewers first
@@ -54,9 +54,14 @@ const GIFTS = { Star: 10, Rose: 50, Diamond: 100, Crown: 500 };
 const CHAT_LINES = 40;
 // The gifts named in recent_gifts, so the host and the viewers see who sent what.
 const RECENT_GIFTS = 5;
+const MAX_PINNED = 5;
 // A live stream with no camera frame for this long is treated as abandoned
 // (the app closed without ending it) and ended when it is next read.
 const STALE_MS = 6 * 60 * 60 * 1000;
+
+// The pinned items, the first on top. Streams from before several could be
+// pinned have one pinned_garment_id.
+const pinnedIds = (stream) => stream.pinned_garment_ids ?? (stream.pinned_garment_id ? [stream.pinned_garment_id] : []);
 
 // userId is the caller, so each recent gift says whether it is their own
 // (mine), and the app does not show their own gift twice.
@@ -76,7 +81,10 @@ async function streamView(stream, usersById, userId) {
       mine: gift.viewer_id === userId,
       created_at: gift.created_at,
     }));
-  const pinned = stream.pinned_garment_id ? await garments.findById(stream.pinned_garment_id) : null;
+  // An item taken off the price list is no longer pinned.
+  const pinned = (await Promise.all(pinnedIds(stream).map((id) => garments.findById(id))))
+    .filter(Boolean)
+    .map(({ id, garment, price, estimated_time }) => ({ id, garment, price, estimated_time }));
   const end = stream.ended_at ? Date.parse(stream.ended_at) : Date.now();
   return {
     id: stream.id,
@@ -91,8 +99,10 @@ async function streamView(stream, usersById, userId) {
     likes: stream.likes,
     earnings: stream.earnings,
     duration_seconds: Math.max(0, Math.floor((end - Date.parse(stream.started_at)) / 1000)),
-    pinned_garment_id: stream.pinned_garment_id ?? null,
-    pinned_garment: pinned ? { id: pinned.id, garment: pinned.garment, price: pinned.price } : null,
+    pinned_garments: pinned,
+    // The top one alone, for app versions from before several could be pinned.
+    pinned_garment_id: pinned[0]?.id ?? null,
+    pinned_garment: pinned[0] ? { id: pinned[0].id, garment: pinned[0].garment, price: pinned[0].price } : null,
     started_at: stream.started_at,
     ended_at: stream.ended_at ?? null,
     gifts: summary,
@@ -165,7 +175,7 @@ router.post('/streams', tailorsOnly, async (req, res) => {
     peak_viewers: 0,
     likes: 0,
     earnings: 0,
-    pinned_garment_id: null,
+    pinned_garment_ids: [],
     started_at: nowIso(),
     ended_at: null,
   });
@@ -218,16 +228,24 @@ router.get('/streams/:id/frame', signedIn, async (req, res) => {
 });
 
 // PUT /api/streams/:id/pin
+// garment_ids replaces the pinned items. garment_id, from older app versions,
+// pins that one alone, and null takes everything down.
 router.put('/streams/:id/pin', tailorsOnly, async (req, res) => {
   const stream = await ownLiveStream(req);
   const body = validate.body(req);
-  let garmentId = null;
-  if (body.garment_id !== null) {
-    garmentId = validate.text(body.garment_id, 'garment_id', { max: 20 });
-    const garment = await garments.findById(garmentId);
+  let ids;
+  if (body.garment_ids !== undefined) {
+    if (!Array.isArray(body.garment_ids)) throw badRequest('garment_ids must be a list');
+    ids = [...new Set(body.garment_ids.map((id) => validate.text(id, 'garment_ids', { max: 20 })))];
+    if (ids.length > MAX_PINNED) throw badRequest(`You can pin up to ${MAX_PINNED} items at a time`);
+  } else {
+    ids = body.garment_id === null ? [] : [validate.text(body.garment_id, 'garment_id', { max: 20 })];
+  }
+  for (const id of ids) {
+    const garment = await garments.findById(id);
     if (!garment || garment.tailor_id !== req.user.id) throw notFound('This garment is not in your price list');
   }
-  await sendStream(req, res, await streams.updateById(stream.id, { pinned_garment_id: garmentId }));
+  await sendStream(req, res, await streams.updateById(stream.id, { pinned_garment_ids: ids }));
 });
 
 // PUT /api/streams/:id/end — the viewers leave with it, and the last frame is

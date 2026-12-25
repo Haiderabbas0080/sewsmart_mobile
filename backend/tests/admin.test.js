@@ -275,6 +275,34 @@ describe('M7 orders', () => {
     assert.match(customerNote[0].body, /ORD-1008/);
   });
 
+  it('refunds a paid order in full when it cancels it, and only that order', async () => {
+    const payments = store.collection('payments');
+    const paid = await payments.find({ order_id: 'ORD-1001', status: 'completed' });
+    const others = (await payments.find({ status: 'completed' })).length - paid.length;
+    assert.ok(paid.length);
+
+    assert.equal((await put('/api/admin/orders/ORD-1001/cancel')).status, 200);
+
+    assert.equal((await payments.find({ order_id: 'ORD-1001', status: 'completed' })).length, 0);
+    assert.equal((await payments.find({ status: 'completed' })).length, others);
+    const order = await store.collection('orders').findById('ORD-1001');
+    assert.equal(order.status, 'cancelled');
+    assert.equal(order.payment_status, 'refunded');
+    const note = async (userId) =>
+      (await store.collection('notifications').find({ user_id: userId, order_id: 'ORD-1001', title: 'Order cancelled' }))[0].body;
+    assert.ok((await note(order.customer_id)).includes(`Rs ${sum(paid)} is refunded in full`));
+    assert.match(await note(order.tailor_id), /payment is refunded in full/);
+  });
+
+  it('says nothing about a refund when nothing was paid', async () => {
+    const payments = store.collection('payments');
+    assert.equal((await payments.find({ order_id: 'ORD-1010', status: 'completed' })).length, 0);
+    assert.equal((await put('/api/admin/orders/ORD-1010/cancel')).status, 200);
+    const notes = await store.collection('notifications').find({ order_id: 'ORD-1010', title: 'Order cancelled' });
+    assert.equal(notes.length, 2);
+    for (const note of notes) assert.doesNotMatch(note.body, /refund/);
+  });
+
   it('refuses to cancel a finished order', async () => {
     const res = await put('/api/admin/orders/ORD-1002/cancel');
     assert.equal(res.status, 409);

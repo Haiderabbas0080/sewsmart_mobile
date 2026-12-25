@@ -28,7 +28,7 @@ beforeEach(async () => {
 afterEach(() => Object.assign(codes, original));
 
 const customer = {
-  name: 'Hina Malik', email: 'Hina@Example.com', phone: '0301 7654321', password: 'hina1234', role: 'customer', city: 'Multan',
+  name: 'Hina Malik', email: 'Hina@Example.com', phone: '0301 7654321', password: 'Hina@1234', role: 'customer', city: 'Multan',
 };
 
 // Sends the sign-up code to the email and confirms it, as the app does.
@@ -106,7 +106,7 @@ describe('register', () => {
     const me = await request(app).get('/api/users/me').set(bearer(res.body.token));
     assert.equal(me.body.id, 'C009');
     const saved = await store.collection('users').findById('C009');
-    assert.notEqual(saved.password_hash, 'hina1234');
+    assert.notEqual(saved.password_hash, 'Hina@1234');
     // The confirmation is used up, and the phone now belongs to Hina.
     assert.equal(await store.collection('auth_codes').findById('otp:0301-7654321'), null);
     assert.equal((await post('/api/auth/register', { ...customer, email: 'other@example.com' })).status, 409);
@@ -114,7 +114,7 @@ describe('register', () => {
 
   it('signs up a tailor after the email code, waiting for the admin', async () => {
     const tailor = {
-      name: 'Bano Stitching', email: 'bano@stitch.pk', phone: '0333-1112223', password: 'bano1234', role: 'tailor',
+      name: 'Bano Stitching', email: 'bano@stitch.pk', phone: '0333-1112223', password: 'Bano@1234', role: 'tailor', city: 'Lahore',
       experience_years: '6', specialties: 'Bridal, Formal, Bridal',
     };
     const noCode = await post('/api/auth/register', tailor);
@@ -146,6 +146,19 @@ describe('register', () => {
     assert.equal((await post('/api/auth/register', { ...customer, email: 'not-an-email' })).status, 400);
     const short = await post('/api/auth/register', { ...customer, password: 'abc' });
     assert.equal(short.body.message, 'password must be at least 8 characters');
+    const weak = {
+      'hina@1234': 'password must have an uppercase letter',
+      'HINA@1234': 'password must have a lowercase letter',
+      'Hina@hina': 'password must have a number',
+      'Hina 1234': 'password must have a special character',
+    };
+    for (const [password, message] of Object.entries(weak)) {
+      const res = await post('/api/auth/register', { ...customer, password });
+      assert.equal(res.status, 400);
+      assert.equal(res.body.message, message);
+    }
+    assert.equal((await post('/api/auth/register', { ...customer, city: ' ' })).status, 400);
+    assert.equal((await post('/api/auth/register', { ...customer, city: undefined })).status, 400);
     const taken = await post('/api/auth/register', { ...customer, email: 'AYESHA@email.com' });
     assert.equal(taken.status, 409);
     const phoneTaken = await post('/api/auth/register', { ...customer, role: 'tailor', email: 'new@example.com', phone: '0300-1234567' });
@@ -192,11 +205,11 @@ describe('forgot and reset password', () => {
 
     const short = await post('/api/auth/reset-password', { token: 'resetabc', new_password: 'abc' });
     assert.equal(short.status, 400);
-    assert.equal((await post('/api/auth/reset-password', { token: 'resetabc', new_password: 'brand-new' })).status, 204);
-    assert.equal((await post('/api/auth/reset-password', { token: 'RESETABC', new_password: 'brand-new' })).status, 400);
+    assert.equal((await post('/api/auth/reset-password', { token: 'resetabc', new_password: 'Brand-new1' })).status, 204);
+    assert.equal((await post('/api/auth/reset-password', { token: 'RESETABC', new_password: 'Brand-new1' })).status, 400);
 
     assert.equal((await post('/api/auth/login', { email: 'ayesha@email.com', password: PASSWORD })).status, 401);
-    assert.equal((await post('/api/auth/login', { email: 'ayesha@email.com', password: 'brand-new' })).status, 200);
+    assert.equal((await post('/api/auth/login', { email: 'ayesha@email.com', password: 'Brand-new1' })).status, 200);
   });
 
   it('answers 204 for an unknown email and sends nothing', async () => {
@@ -207,7 +220,7 @@ describe('forgot and reset password', () => {
   it('refuses an expired code', async () => {
     await post('/api/auth/forgot-password', { email: 'ayesha@email.com' });
     await store.collection('auth_codes').updateById('reset:C001', { expires_at: new Date(Date.now() - 1000).toISOString() });
-    assert.equal((await post('/api/auth/reset-password', { token: 'RESETABC', new_password: 'brand-new' })).status, 400);
+    assert.equal((await post('/api/auth/reset-password', { token: 'RESETABC', new_password: 'Brand-new1' })).status, 400);
   });
 });
 

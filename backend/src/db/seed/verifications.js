@@ -2,7 +2,7 @@
 
 // Verification requests. Every verified tailor has an approved one.
 // The pending ones fill the admin Verifications screen. The seed has no
-// document files, so each document's url is empty.
+// document files, so each document's file is null.
 //
 // `documents` lists the document types on file: cnicFront, cnicBack and
 // businessProof.

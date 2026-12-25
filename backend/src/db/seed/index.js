@@ -117,7 +117,6 @@ async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10
   }));
 
   const portfolioDocs = portfolio.map(({ days_ago: days, ...item }) => ({
-    image_url: '',
     status: 'active',
     ...item,
     created_at: at(days),
@@ -128,7 +127,7 @@ async function seed({ adminEmail, adminPassword, userPassword, bcryptRounds = 10
     admin_message: null,
     ...request,
     role: usersById.get(request.user_id).role,
-    documents: documents.map((type) => ({ type, url: '' })),
+    documents: documents.map((type) => ({ type, file: null })),
     submitted_at: at(days),
     decided_at: request.status === 'pending' ? null : at(days - 1),
   }));

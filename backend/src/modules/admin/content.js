@@ -9,6 +9,7 @@ const { notFound } = require('../../common/errors');
 const { displayName, loadUsers } = require('../../common/people');
 const { newestFirst } = require('../../common/lists');
 const { recalcTailorRating } = require('../../common/ratings');
+const { fileLink } = require('../../middleware/upload');
 const { closeReportsFor } = require('../content-reports/reports');
 
 const portfolio = store.collection('portfolio');
@@ -24,7 +25,7 @@ async function listDesigns(req, res) {
     title: design.title,
     type: 'design',
     status: design.status,
-    image_url: design.image_url || '',
+    image_url: fileLink(req, design.image_url),
     created_at: design.created_at,
   })));
 }

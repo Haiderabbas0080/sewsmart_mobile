@@ -3,7 +3,7 @@
 // Auth and profile, issue #15 (docs/API.md 3.1 Auth and 3.3).
 //   POST /api/auth/send-otp          { phone, email, name? }         sign-up code, emailed to a new customer or tailor
 //   POST /api/auth/verify-otp        { phone, otp }
-//   POST /api/auth/register          { name, email, phone, password, role, city?,
+//   POST /api/auth/register          { name, email, phone, password, role, city,
 //                                      experience_years?, specialties? }   the last two for tailors
 //   POST /api/auth/login             { email, password }
 //   POST /api/auth/logout
@@ -32,7 +32,8 @@ const router = Router();
 const users = store.collection('users');
 const avatarUpload = createUpload({ folder: 'avatars', allow: 'images', maxFiles: 1 });
 
-// The register screen accepts 4 characters (docs/API.md 3.3 and decision 13).
+// The same rule as the app's Validators.passwordProblem (docs/API.md 3.3 and
+// decision 13).
 const MIN_PASSWORD = 8;
 // Compared against when the email is unknown, so a wrong email takes as long
 // to answer as a wrong password.
@@ -44,6 +45,10 @@ function password(value, field) {
     throw badRequest(`${field} must be at least ${MIN_PASSWORD} characters`);
   }
   if (value.length > 100) throw badRequest(`${field} must be at most 100 characters`);
+  if (!/[A-Z]/.test(value)) throw badRequest(`${field} must have an uppercase letter`);
+  if (!/[a-z]/.test(value)) throw badRequest(`${field} must have a lowercase letter`);
+  if (!/[0-9]/.test(value)) throw badRequest(`${field} must have a number`);
+  if (!/[^A-Za-z0-9\s]/.test(value)) throw badRequest(`${field} must have a special character`);
   return value;
 }
 
@@ -124,7 +129,7 @@ router.post('/auth/register', async (req, res) => {
   const mail = validate.email(body.email);
   const mobile = validate.phone(body.phone);
   const pass = password(body.password, 'password');
-  const city = validate.text(body.city, 'city', { required: false, max: 40, fallback: null });
+  const city = validate.text(body.city, 'city', { max: 40 });
 
   const extra = {};
   if (role === 'tailor') {

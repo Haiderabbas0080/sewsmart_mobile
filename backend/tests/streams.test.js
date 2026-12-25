@@ -16,7 +16,7 @@ const start = (id = 'T001', body = {}) => post('/api/streams', id, { title: 'Bri
 
 const STREAM_KEYS = [
   'category', 'duration_seconds', 'earnings', 'ended_at', 'gifts', 'gifts_enabled', 'id', 'likes', 'peak_viewers',
-  'pinned_garment', 'pinned_garment_id', 'recent_gifts', 'started_at', 'status', 'tailor_id', 'tailor_name', 'title',
+  'pinned_garment', 'pinned_garment_id', 'pinned_garments', 'recent_gifts', 'started_at', 'status', 'tailor_id', 'tailor_name', 'title',
   'viewers',
 ];
 
@@ -71,6 +71,24 @@ describe('L1 the tailor goes live', () => {
     assert.equal((await put(`/api/streams/${body.id}/pin`, 'T001', { garment_id: 'G007' })).status, 404);
     assert.equal((await put(`/api/streams/${body.id}/pin`, 'T002', { garment_id: 'G007' })).status, 403);
     assert.equal((await put(`/api/streams/${body.id}/pin`, 'T001', { garment_id: null })).body.pinned_garment_id, null);
+  });
+
+  it('pins several items, the first on top', async () => {
+    const { body } = await start();
+    const own = (await store.collection('garments').find({ tailor_id: 'T001' })).map((garment) => garment.id);
+    const url = `/api/streams/${body.id}/pin`;
+    const [first, second] = own;
+    const res = await put(url, 'T001', { garment_ids: [second, first, second] });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.pinned_garments.map((garment) => garment.id), [second, first]);
+    assert.deepEqual(Object.keys(res.body.pinned_garments[0]).sort(), ['estimated_time', 'garment', 'id', 'price']);
+    assert.equal(res.body.pinned_garment_id, second);
+    // Viewers get the same list.
+    assert.deepEqual((await get(`/api/streams/${body.id}`, 'C001')).body.pinned_garments, res.body.pinned_garments);
+    assert.equal((await put(url, 'T001', { garment_ids: [first, 'G007'] })).status, 404);
+    assert.equal((await put(url, 'T001', { garment_ids: first })).status, 400);
+    assert.equal((await put(url, 'T001', { garment_ids: ['1', '2', '3', '4', '5', '6'] })).status, 400);
+    assert.deepEqual((await put(url, 'T001', { garment_ids: [] })).body.pinned_garments, []);
   });
 
   it('ends the stream with the final numbers and the gifts by type', async () => {

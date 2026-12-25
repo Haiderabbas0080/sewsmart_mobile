@@ -15,7 +15,7 @@ const asUser = (id) => bearer(tokenFor(id));
 const asAdmin = () => bearer(tokenFor('AD001'));
 
 const documentsOnDisk = () => {
-  const dir = path.join(config.uploadDir, 'documents');
+  const dir = path.join(config.privateUploadDir, 'documents');
   return fs.existsSync(dir) ? fs.readdirSync(dir).length : 0;
 };
 
@@ -57,11 +57,61 @@ describe('M6 verification documents (mobile)', () => {
     assert.equal(res.body.status, 'pending');
     assert.equal(res.body.cnic_number, '33100-8901234-9');
     assert.deepEqual(res.body.documents.map((doc) => doc.type), ['cnicFront', 'cnicBack', 'businessProof']);
-    assert.ok(res.body.documents.every((doc) => /\/uploads\/documents\/[0-9a-f-]{36}\.(jpg|png|pdf)$/.test(doc.url)));
+    assert.ok(res.body.documents.every((doc) => new URL(doc.url).pathname === `/api/verifications/${res.body.id}/documents/${doc.type}`));
     assert.equal(await store.collection('verifications').findById('VR006'), null);
 
-    const file = await request(app).get(new URL(res.body.documents[2].url).pathname);
-    assert.equal(file.status, 200);
+    // Only the tailor and the admin can open a file.
+    const file = new URL(res.body.documents[2].url).pathname;
+    for (const who of [asUser('T005'), asAdmin()]) {
+      const opened = await request(app).get(file).set(who);
+      assert.equal(opened.status, 200);
+      assert.equal(opened.headers['content-type'], 'application/pdf');
+      assert.equal(opened.headers['cache-control'], 'private, no-store');
+    }
+    assert.equal((await request(app).get(file)).status, 401);
+    assert.equal((await request(app).get(file).set(asUser('T001'))).status, 404);
+    assert.equal((await request(app).get(file).set(asUser('C001'))).status, 403);
+  });
+
+  it('never serves the old public folder of documents', async () => {
+    const dir = path.join(config.uploadDir, 'documents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'old.jpg'), FILES.jpg);
+    for (const url of ['/uploads/documents/old.jpg', '/uploads//documents/old.jpg', '/uploads/%64ocuments/old.jpg', '/uploads/Documents/old.jpg']) {
+      assert.equal((await request(app).get(url)).status, 404, url);
+    }
+  });
+
+  it('replaces one document of a pending request and keeps the others', async () => {
+    const send = () => request(app).post('/api/verifications').set(asUser('T005')).field('cnic_number', '33100-8901234-9');
+    const first = await send().attach('cnicFront', FILES.jpg, 'a.jpg').attach('cnicBack', FILES.jpg, 'b.jpg').attach('businessProof', FILES.pdf, 'c.pdf');
+    const before = documentsOnDisk();
+    const second = await send().attach('cnicFront', FILES.png, 'better.png');
+    assert.equal(second.status, 201);
+    assert.equal(await store.collection('verifications').findById(first.body.id), null);
+    assert.deepEqual(second.body.documents.map((doc) => doc.content_type), ['image/png', 'image/jpeg', 'application/pdf']);
+    assert.equal(documentsOnDisk(), before, 'the replaced file is deleted');
+    assert.equal((await request(app).get(new URL(second.body.documents[2].url).pathname).set(asUser('T005'))).status, 200);
+  });
+
+  it('lets a verified tailor update documents without losing the badge', async () => {
+    const send = () => request(app).post('/api/verifications').set(asUser('T001'));
+    assert.equal((await send().field('cnic_number', '35202-1234567-1')).body.message, 'Send at least one new document');
+    const changed = await send().field('cnic_number', '35202-7654321-1').attach('businessProof', FILES.pdf, 'shop.pdf');
+    assert.equal(changed.body.message, 'Your CNIC number is verified and cannot be changed');
+
+    const res = await send().attach('businessProof', FILES.pdf, 'shop.pdf');
+    assert.equal(res.status, 201);
+    assert.equal(res.body.status, 'pending');
+    assert.equal(res.body.is_verified, true);
+    assert.equal(res.body.cnic_number, '35202-1234567-1');
+    assert.equal((await store.collection('verifications').findById('VR001')).status, 'approved');
+    const row = (await request(app).get('/api/admin/verifications?status=pending').set(asAdmin())).body.find((item) => item.id === res.body.id);
+    assert.equal(row.is_update, true);
+
+    await request(app).put(`/api/admin/verifications/${res.body.id}/reject`).set(asAdmin()).send({ reason: 'Blurred' });
+    assert.equal((await store.collection('users').findById('T001')).is_verified, true);
+    assert.match((await notificationsFor('T001', 'account')).at(-1).body, /still verified/);
   });
 
   it('refuses a request with a missing document and keeps no files', async () => {
@@ -237,6 +287,7 @@ describe('M9 disputes (admin)', () => {
     assert.equal(res.body.resolution_notes, 'Full refund issued');
     const payment = await store.collection('payments').findOne({ order_id: 'ORD-1009' });
     assert.equal(payment.status, 'refunded');
+    assert.equal((await store.collection('orders').findById('ORD-1009')).payment_status, 'refunded');
     assert.equal((await notificationsFor('C008', 'issue_resolved')).length, 1);
     assert.equal((await notificationsFor('T002', 'issue_resolved')).length, 1);
 

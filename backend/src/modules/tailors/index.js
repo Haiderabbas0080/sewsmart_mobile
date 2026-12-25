@@ -11,6 +11,9 @@
 //   POST   /api/tailors/:id/garments                          { garment, price, estimated_time }
 //   PUT    /api/tailors/:id/garments/:garmentId
 //   DELETE /api/tailors/:id/garments/:garmentId
+//   GET    /api/saved-tailors                                 the customer's saved tailors, latest first
+//   POST   /api/saved-tailors                                 { tailor_id }
+//   DELETE /api/saved-tailors/:id
 //   GET    /api/garments/pricing                              one shared list, the lowest price of each garment
 //   GET    /api/categories                                    the admin's category list (4.11)
 //
@@ -26,8 +29,9 @@ const { nextId, defineIdKind } = require('../../common/ids');
 const { nowIso } = require('../../common/time');
 const { displayName } = require('../../common/people');
 const { newestFirst } = require('../../common/lists');
+const { startsWord, inCategory } = require('../../common/search');
 const { requireRole } = require('../../middleware/auth');
-const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
+const { createUpload, checkFiles, fileUrl, fileLink } = require('../../middleware/upload');
 const { closeReportsFor } = require('../content-reports/reports');
 
 defineIdKind('garment', { collection: 'garments', prefix: 'G' });
@@ -36,8 +40,10 @@ const router = Router();
 const users = store.collection('users');
 const garments = store.collection('garments');
 const portfolio = store.collection('portfolio');
+const savedTailors = store.collection('saved_tailors');
 const signedIn = requireRole('customer', 'tailor');
 const tailorsOnly = requireRole('tailor');
+const customersOnly = requireRole('customer');
 const upload = createUpload({ folder: 'portfolio', allow: 'images', maxFiles: 1 });
 
 // Orders that count on a profile: delivered or completed.
@@ -46,7 +52,7 @@ const visible = (user) => user && user.role === 'tailor' && !user.deleted_at && 
 
 // The tailor object TailorModel.fromJson reads. `name` is the shop name, and
 // `portfolio` is the list of active sample pictures.
-function tailorView(user, { garmentList, portfolioList, orders }) {
+function tailorView(user, { req, garmentList, portfolioList, orders }) {
   const prices = garmentList.filter((item) => item.tailor_id === user.id).map((item) => item.price);
   return {
     id: user.id,
@@ -64,18 +70,18 @@ function tailorView(user, { garmentList, portfolioList, orders }) {
     portfolio: portfolioList
       .filter((item) => item.tailor_id === user.id && item.status === 'active' && item.image_url)
       .sort(newestFirst())
-      .map((item) => item.image_url),
+      .map((item) => fileLink(req, item.image_url)),
     experience_years: user.experience_years ?? 0,
   };
 }
 
-async function loadContext() {
+async function loadContext(req) {
   const [garmentList, portfolioList, orders] = await Promise.all([
     garments.find(),
     portfolio.find(),
     store.collection('orders').find(),
   ]);
-  return { garmentList, portfolioList, orders };
+  return { req, garmentList, portfolioList, orders };
 }
 
 async function findTailor(id) {
@@ -93,12 +99,12 @@ function garmentView(item) {
   return { id: item.id, garment: item.garment, price: item.price, estimated_time: item.estimated_time };
 }
 
-function portfolioView(item) {
+function portfolioView(req, item) {
   return {
     id: item.id,
     tailor_id: item.tailor_id,
     title: item.title || '',
-    image_url: item.image_url || '',
+    image_url: fileLink(req, item.image_url),
     status: item.status,
     created_at: item.created_at,
   };
@@ -140,23 +146,48 @@ router.get('/tailors', signedIn, async (req, res) => {
   const maxPrice = validate.number(req.query.price, 'price', { min: 0, required: false, fallback: null });
   const query = validate.text(req.query.q, 'q', { required: false, max: 60 }).toLowerCase();
 
-  const context = await loadContext();
+  const context = await loadContext(req);
   const list = (await users.find())
     .filter(visible)
     .map((user) => tailorView(user, context))
-    .filter((tailor) => !category || category === 'All' || tailor.category === category)
+    .filter((tailor) => !category || category === 'All' || inCategory(tailor, category))
     .filter((tailor) => !city || tailor.city.toLowerCase() === city)
     .filter((tailor) => tailor.rating >= minRating)
     .filter((tailor) => maxPrice === null || (tailor.price_from > 0 && tailor.price_from <= maxPrice))
     .filter((tailor) => !query || [tailor.name, tailor.city, tailor.category, ...tailor.specialties]
-      .some((value) => value.toLowerCase().includes(query)))
+      .some((value) => startsWord(value, query)))
     .sort((a, b) => b.rating - a.rating || b.total_orders - a.total_orders);
   res.json(list);
 });
 
+// GET /api/saved-tailors: the latest saved first. A tailor who closed the shop
+// or was suspended is left out.
+router.get('/saved-tailors', customersOnly, async (req, res) => {
+  const saved = (await savedTailors.find({ customer_id: req.user.id })).sort(newestFirst());
+  const byId = new Map((await users.find()).filter(visible).map((user) => [user.id, user]));
+  const context = await loadContext(req);
+  res.json(saved.map((item) => byId.get(item.tailor_id)).filter(Boolean).map((user) => tailorView(user, context)));
+});
+
+// POST /api/saved-tailors: saving twice is not an error.
+router.post('/saved-tailors', customersOnly, async (req, res) => {
+  const tailor = await findTailor(validate.text(validate.body(req).tailor_id, 'tailor_id', { max: 20 }));
+  const id = `${req.user.id}:${tailor.id}`;
+  if (!(await savedTailors.findById(id))) {
+    await savedTailors.insert({ id, customer_id: req.user.id, tailor_id: tailor.id, created_at: nowIso() });
+  }
+  res.status(204).end();
+});
+
+// DELETE /api/saved-tailors/:id: 204 also when the tailor was not saved.
+router.delete('/saved-tailors/:id', customersOnly, async (req, res) => {
+  await savedTailors.deleteById(`${req.user.id}:${req.params.id}`);
+  res.status(204).end();
+});
+
 // GET /api/tailors/:id
 router.get('/tailors/:id', signedIn, async (req, res) => {
-  res.json(tailorView(await findTailor(req.params.id), await loadContext()));
+  res.json(tailorView(await findTailor(req.params.id), await loadContext(req)));
 });
 
 // PUT /api/tailors/:id
@@ -186,7 +217,7 @@ router.put('/tailors/:id', tailorsOnly, async (req, res) => {
     if (owner) throw conflict('Another account uses this phone number');
   }
   const user = await users.updateById(req.params.id, { ...changes, updated_at: nowIso() });
-  res.json(tailorView(user, await loadContext()));
+  res.json(tailorView(user, await loadContext(req)));
 });
 
 // GET /api/tailors/:id/portfolio
@@ -197,7 +228,7 @@ router.get('/tailors/:id/portfolio', signedIn, async (req, res) => {
   const items = (await portfolio.find({ tailor_id: req.params.id }))
     .filter((item) => isOwner || item.status === 'active')
     .sort(newestFirst());
-  res.json(items.map(portfolioView));
+  res.json(items.map((item) => portfolioView(req, item)));
 });
 
 // POST /api/tailors/:id/portfolio
@@ -218,7 +249,7 @@ router.post(
       status: 'active',
       created_at: nowIso(),
     });
-    res.status(201).json(portfolioView(item));
+    res.status(201).json(portfolioView(req, item));
   },
 );
 

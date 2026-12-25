@@ -91,6 +91,8 @@ const config = {
   // or * for any origin. The admin panel runs in the browser.
   corsOrigin: process.env.CORS_ORIGIN || '*',
   uploadDir: path.resolve(__dirname, '..', process.env.UPLOAD_DIR || 'uploads'),
+  // Identity documents. Not under uploadDir, which anyone can read from.
+  privateUploadDir: path.resolve(__dirname, '..', process.env.PRIVATE_UPLOAD_DIR || 'private/uploads'),
   maxUploadMb: number('MAX_UPLOAD_MB', 5),
   // Start of file links, for example https://api.sewsmart.pk. When empty, links
   // use the address the request came to.
@@ -110,9 +112,11 @@ const config = {
 };
 
 // Everything in uploadDir can be opened by anyone with its link.
-const previewPath = path.relative(config.uploadDir, config.tryOn.privateDir);
-if (!previewPath.startsWith('..') && !path.isAbsolute(previewPath)) {
-  throw new Error('SEWSMART_PREVIEW_DIR must be outside UPLOAD_DIR, because uploads are public');
+for (const [name, directory] of [['SEWSMART_PREVIEW_DIR', config.tryOn.privateDir], ['PRIVATE_UPLOAD_DIR', config.privateUploadDir]]) {
+  const inside = path.relative(config.uploadDir, directory);
+  if (!inside.startsWith('..') && !path.isAbsolute(inside)) {
+    throw new Error(`${name} must be outside UPLOAD_DIR, because uploads are public`);
+  }
 }
 
 module.exports = config;

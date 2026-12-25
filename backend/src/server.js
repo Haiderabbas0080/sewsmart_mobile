@@ -57,6 +57,8 @@ async function main() {
   await loadData();
   const upgraded = await upgradeData();
   if (upgraded.orders) console.log(`Added the payment status to ${upgraded.orders} older orders.`);
+  if (upgraded.pictures) console.log(`Added pictures to ${upgraded.pictures} demo portfolio samples.`);
+  if (upgraded.documents) console.log(`Made the documents of ${upgraded.documents} verification requests private.`);
 
   const app = createApp();
   // Express 5 calls this with the error too when listening fails. The error

@@ -4,7 +4,12 @@
 // every start, after the data is loaded, and only changes documents that are
 // missing a newer field, so running it again does nothing.
 
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+
+const config = require('../config');
 const store = require('./store');
+const demoPortfolio = require('./seed/portfolio');
 
 // payment_status (unpaid, paid, refunded) arrived after orders were already
 // saved. An older order takes it from its payments: a completed payment means
@@ -24,9 +29,51 @@ async function addPaymentStatus() {
   return missing.length;
 }
 
+// The demo portfolio samples had no pictures at first.
+async function addDemoPictures() {
+  const portfolio = store.collection('portfolio');
+  let changed = 0;
+  for (const demo of demoPortfolio) {
+    const item = await portfolio.findById(demo.id);
+    if (!item || item.image_url || item.title !== demo.title || item.tailor_id !== demo.tailor_id) continue;
+    await portfolio.updateById(item.id, { image_url: demo.image_url });
+    changed += 1;
+  }
+  return changed;
+}
+
+// Identity documents were once public uploads, saved with their link. Moves the
+// files to the private folder and keeps only their names. A request is changed
+// after its files are moved, so a run that stops halfway can be repeated.
+async function makeDocumentsPrivate() {
+  const verifications = store.collection('verifications');
+  const from = path.join(config.uploadDir, 'documents');
+  const to = path.join(config.privateUploadDir, 'documents');
+  const old = await verifications.find((request) => request.documents.some((document) => 'url' in document));
+  if (old.length) await fsp.mkdir(to, { recursive: true });
+  for (const request of old) {
+    const documents = [];
+    for (const { type, url, file } of request.documents) {
+      const name = file || (url ? path.basename(new URL(url, 'http://localhost').pathname) : null);
+      if (name && url) {
+        // Copied, then deleted: the two folders can be on different disks.
+        await fsp.copyFile(path.join(from, name), path.join(to, name)).then(
+          () => fsp.rm(path.join(from, name), { force: true }),
+          (err) => { if (err.code !== 'ENOENT') throw err; },
+        );
+      }
+      documents.push({ type, file: name });
+    }
+    await verifications.updateById(request.id, { documents });
+  }
+  return old.length;
+}
+
 async function upgradeData() {
   const orders = await addPaymentStatus();
-  return { orders };
+  const pictures = await addDemoPictures();
+  const documents = await makeDocumentsPrivate();
+  return { orders, pictures, documents };
 }
 
 module.exports = { upgradeData };

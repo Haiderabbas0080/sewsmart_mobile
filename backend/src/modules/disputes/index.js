@@ -17,6 +17,7 @@ const { nextId } = require('../../common/ids');
 const { newestFirst } = require('../../common/lists');
 const { displayName, loadUsers } = require('../../common/people');
 const { notify } = require('../../common/notify');
+const { refundOrder } = require('../../common/refunds');
 const { nowIso } = require('../../common/time');
 
 const router = Router();
@@ -142,11 +143,7 @@ router.put('/admin/disputes/:id/resolve', requireAdmin, async (req, res) => {
   });
 
   const order = await orders.findById(dispute.order_id);
-  if (resolution === 'refund') {
-    const payments = store.collection('payments');
-    const paid = await payments.find({ order_id: dispute.order_id, status: 'completed' });
-    await Promise.all(paid.map((payment) => payments.updateById(payment.id, { status: 'refunded', refunded_at: nowIso() })));
-  }
+  if (resolution === 'refund') await refundOrder(dispute.order_id);
   if (order) {
     const message = {
       type: 'issue_resolved',

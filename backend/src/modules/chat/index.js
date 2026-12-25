@@ -1,18 +1,19 @@
 'use strict';
 
-// C2 Chat, issue #20 (docs/API.md 3.13). Each order has one conversation,
-// between its customer and its tailor, so the order ID identifies it. A
-// customer can also chat with a tailor before placing an order (a "direct"
-// thread, order_id null), identified by the other user's ID.
-//   GET  /api/conversations                 one entry per order and per direct thread, latest activity first
-//   GET  /api/orders/:id/messages           oldest first
+// C2 Chat, issue #20 (docs/API.md 3.13). A customer and a tailor have one
+// conversation, whatever they talk about: the messages before any order and
+// those of all their orders. It can be opened with the ID of any of their
+// orders or with the other user's ID, and both show the same messages. A
+// message sent through an order keeps that order's ID.
+//   GET  /api/conversations                 one entry per other user, latest activity first
+//   GET  /api/orders/:id/messages           the whole conversation, oldest first
 //   POST /api/orders/:id/messages           { text, type: 'text' }, or multipart with a file (image or PDF) and text?
 //                                           or { try_on_id, text? } to share a try-on preview
 //   GET  /api/orders/:id/messages/:messageId/file   a shared preview, for the two people in the chat only
 //   PUT  /api/orders/:id/messages/read      marks the messages to the signed-in user as read
-//   GET  /api/chats/:otherId/messages       a direct (pre-order) chat with that user, oldest first
-//   POST /api/chats/:otherId/messages       same body as the order chat
-//   PUT  /api/chats/:otherId/messages/read  marks the direct messages to the signed-in user as read
+//   GET  /api/chats/:otherId/messages       the same conversation, by the other user's ID
+//   POST /api/chats/:otherId/messages       same body as the order chat, about no order
+//   PUT  /api/chats/:otherId/messages/read  marks the messages to the signed-in user as read
 
 const { Router } = require('express');
 
@@ -69,7 +70,7 @@ async function chatOrder(req) {
 const otherSide = (order, userId) => (order.customer_id === userId ? order.tailor_id : order.customer_id);
 const byTime = (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id, 'en', { numeric: true });
 
-// The customer<->tailor pair for a direct (pre-order) chat. The signed-in user
+// The customer<->tailor pair of a chat opened by user ID. The signed-in user
 // and :otherId must be one customer and one tailor.
 async function directPair(req) {
   const me = req.user;
@@ -81,9 +82,30 @@ async function directPair(req) {
   return { other, customerId, tailorId };
 }
 
-// Messages of a direct thread: no order, and the same customer and tailor.
-const directWhere = (customerId, tailorId) => (message) =>
-  !message.order_id && message.customer_id === customerId && message.tailor_id === tailorId;
+// Every message between two users, with or without an order.
+const between = (a, b) => (message) =>
+  (message.sender_id === a && message.receiver_id === b) || (message.sender_id === b && message.receiver_id === a);
+
+async function conversation(req, otherId) {
+  return (await messages.find(between(req.user.id, otherId))).sort(byTime).map((message) => messageView(req, message));
+}
+
+// The messages from the other user to the signed-in one, and the notifications
+// about them: a message read in the chat is not news any more.
+async function markRead(req, otherId) {
+  for (const message of await messages.find({ sender_id: otherId, receiver_id: req.user.id, is_read: false })) {
+    await messages.updateById(message.id, { is_read: true });
+  }
+  const [customerId, tailorId] = req.user.role === 'customer' ? [req.user.id, otherId] : [otherId, req.user.id];
+  const shared = new Set((await orders.find({ customer_id: customerId, tailor_id: tailorId })).map((order) => order.id));
+  const notifications = store.collection('notifications');
+  for (const item of await notifications.find({ user_id: req.user.id, is_read: false })) {
+    const aboutChat = item.type === 'message' || item.type === 'chat';
+    if (aboutChat && (item.chat_with === otherId || shared.has(item.order_id))) {
+      await notifications.updateById(item.id, { is_read: true });
+    }
+  }
+}
 
 // GET /api/conversations
 router.get('/conversations', signedIn, async (req, res) => {
@@ -94,45 +116,37 @@ router.get('/conversations', signedIn, async (req, res) => {
     messages.find((message) => message.sender_id === req.user.id || message.receiver_id === req.user.id),
   ]);
 
-  const list = ownOrders.map((order) => {
-    const thread = ownMessages.filter((message) => message.order_id === order.id).sort(byTime);
-    const last = thread.at(-1);
-    const otherId = otherSide(order, req.user.id);
-    const entry = {
-      order_id: order.id,
-      garment_type: order.garment_type,
-      other_user_id: otherId,
-      other_user_name: displayName(usersById.get(otherId)),
-      last_message: last ? last.text || (last.type === 'image' ? 'Photo' : 'Document') : '',
-      last_message_at: last ? last.created_at : null,
-      unread_count: thread.filter((message) => message.receiver_id === req.user.id && !message.is_read).length,
-    };
-    return { entry, activity: last ? last.created_at : order.created_at };
-  });
-
-  // Direct (pre-order) threads: group the order-less messages by the other user.
-  const directByOther = new Map();
-  for (const message of ownMessages.filter((message) => !message.order_id)) {
-    const otherId = message.sender_id === req.user.id ? message.receiver_id : message.sender_id;
-    if (!directByOther.has(otherId)) directByOther.set(otherId, []);
-    directByOther.get(otherId).push(message);
+  // One entry per person: everyone the user has an order or a message with.
+  const byOther = new Map();
+  const entryOf = (otherId) => {
+    if (!byOther.has(otherId)) byOther.set(otherId, { order: null, thread: [] });
+    return byOther.get(otherId);
+  };
+  for (const order of ownOrders) {
+    const item = entryOf(otherSide(order, req.user.id));
+    if (!item.order || order.created_at > item.order.created_at) item.order = order;
   }
-  for (const [otherId, thread] of directByOther) {
-    thread.sort(byTime);
-    const last = thread.at(-1);
-    list.push({
+  for (const message of ownMessages) {
+    entryOf(message.sender_id === req.user.id ? message.receiver_id : message.sender_id).thread.push(message);
+  }
+
+  // order_id and garment_type are those of the latest order, null before one.
+  const list = [...byOther].map(([otherId, { order, thread }]) => {
+    const last = thread.sort(byTime).at(-1);
+    const times = [last?.created_at, order?.created_at].filter(Boolean).sort();
+    return {
       entry: {
-        order_id: null,
-        garment_type: null,
+        order_id: order?.id ?? null,
+        garment_type: order?.garment_type ?? null,
         other_user_id: otherId,
         other_user_name: displayName(usersById.get(otherId)),
-        last_message: last.text || (last.type === 'image' ? 'Photo' : 'Document'),
-        last_message_at: last.created_at,
+        last_message: last ? last.text || (last.type === 'image' ? 'Photo' : 'Document') : '',
+        last_message_at: last?.created_at ?? null,
         unread_count: thread.filter((message) => message.receiver_id === req.user.id && !message.is_read).length,
       },
-      activity: last.created_at,
-    });
-  }
+      activity: times.at(-1),
+    };
+  });
 
   list.sort((a, b) => b.activity.localeCompare(a.activity));
   res.json(list.map((item) => item.entry));
@@ -141,7 +155,7 @@ router.get('/conversations', signedIn, async (req, res) => {
 // GET /api/orders/:id/messages
 router.get('/orders/:id/messages', signedIn, async (req, res) => {
   const order = await chatOrder(req);
-  res.json((await messages.find({ order_id: order.id })).sort(byTime).map((message) => messageView(req, message)));
+  res.json(await conversation(req, otherSide(order, req.user.id)));
 });
 
 // POST /api/orders/:id/messages
@@ -203,16 +217,14 @@ router.get('/orders/:id/messages/:messageId/file', signedIn, async (req, res) =>
 // PUT /api/orders/:id/messages/read
 router.put('/orders/:id/messages/read', signedIn, async (req, res) => {
   const order = await chatOrder(req);
-  for (const message of await messages.find({ order_id: order.id, receiver_id: req.user.id, is_read: false })) {
-    await messages.updateById(message.id, { is_read: true });
-  }
+  await markRead(req, otherSide(order, req.user.id));
   res.status(204).end();
 });
 
-// GET /api/chats/:otherId/messages — a direct (pre-order) chat, oldest first.
+// GET /api/chats/:otherId/messages
 router.get('/chats/:otherId/messages', signedIn, async (req, res) => {
-  const { customerId, tailorId } = await directPair(req);
-  res.json((await messages.find(directWhere(customerId, tailorId))).sort(byTime).map((message) => messageView(req, message)));
+  const { other } = await directPair(req);
+  res.json(await conversation(req, other.id));
 });
 
 // POST /api/chats/:otherId/messages — start or continue a direct chat.
@@ -252,11 +264,8 @@ router.post('/chats/:otherId/messages', signedIn, upload.single('file'), checkFi
 
 // PUT /api/chats/:otherId/messages/read
 router.put('/chats/:otherId/messages/read', signedIn, async (req, res) => {
-  const { customerId, tailorId } = await directPair(req);
-  const mine = directWhere(customerId, tailorId);
-  for (const message of await messages.find((message) => mine(message) && message.receiver_id === req.user.id && !message.is_read)) {
-    await messages.updateById(message.id, { is_read: true });
-  }
+  const { other } = await directPair(req);
+  await markRead(req, other.id);
   res.status(204).end();
 });
 

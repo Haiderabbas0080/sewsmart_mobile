@@ -48,6 +48,9 @@ describe('T1 search and categories', () => {
     assert.deepEqual(await ids('rating=4.5'), (await get('/api/tailors')).body.filter((t) => t.rating >= 4.5).map((t) => t.id).sort());
     assert.deepEqual(await ids('price=1500'), ['T005']);
     assert.deepEqual(await ids('q=kids'), ['T005']);
+    assert.deepEqual(await ids('category=Children'), ['T005'], 'Kids counts as Children');
+    assert.deepEqual(await ids('q=sana'), ['T001']);
+    assert.deepEqual(await ids('q=ana'), [], 'only the start of a word matches');
     assert.equal((await get('/api/tailors?rating=9')).status, 400);
   });
 });
@@ -62,7 +65,9 @@ describe('T2 public profile', () => {
     const done = (await store.collection('orders').find({ tailor_id: 'T001' }))
       .filter((order) => ['delivered', 'completed'].includes(order.status)).length;
     assert.equal(res.body.total_orders, done);
-    assert.deepEqual(res.body.portfolio, ['http://localhost/uploads/portfolio/pf001.jpg']);
+    assert.equal(res.body.portfolio.length, 4);
+    assert.equal(res.body.portfolio.at(-1), 'http://localhost/uploads/portfolio/pf001.jpg');
+    assert.equal((await request(app).get(new URL(res.body.portfolio[0]).pathname)).status, 200, 'a demo picture opens');
   });
 
   it('gives a new tailor a category and a city the app can read', async () => {
@@ -77,6 +82,23 @@ describe('T2 public profile', () => {
     assert.equal((await get('/api/tailors/T006')).status, 404);
     assert.equal((await get('/api/tailors/C001')).status, 404);
     assert.equal((await request(app).get('/api/tailors/T001')).status, 401);
+  });
+});
+
+describe('T2b saved tailors', () => {
+  it('saves a tailor once, lists the latest first and removes it', async () => {
+    const save = (id) => request(app).post('/api/saved-tailors').set(as('C001')).send({ tailor_id: id });
+    assert.equal((await save('T001')).status, 204);
+    assert.equal((await save('T001')).status, 204);
+    await store.collection('saved_tailors').updateById('C001:T001', { created_at: '2026-01-01T00:00:00.000Z' });
+    await save('T002');
+    const ids = async (user) => (await get('/api/saved-tailors', user)).body.map((tailor) => tailor.id);
+    assert.deepEqual(await ids('C001'), ['T002', 'T001']);
+    assert.deepEqual(await ids('C002'), []);
+    assert.equal((await request(app).delete('/api/saved-tailors/T002').set(as('C001'))).status, 204);
+    assert.deepEqual(await ids('C001'), ['T001']);
+    assert.equal((await save('T999')).status, 404);
+    assert.equal((await get('/api/saved-tailors', 'T001')).status, 403);
   });
 });
 
@@ -123,7 +145,7 @@ describe('T4 portfolio', () => {
     assert.equal(res.body.title, 'Eid Collection');
     assert.match(res.body.image_url, /\/uploads\/portfolio\/[0-9a-f-]{36}\.png$/);
     assert.equal((await request(app).get(new URL(res.body.image_url).pathname)).status, 200);
-    assert.deepEqual((await get('/api/tailors/T002')).body.portfolio, [res.body.image_url]);
+    assert.deepEqual((await get('/api/tailors/T002')).body.portfolio[0], res.body.image_url);
   });
 
   it('saves nothing for another tailor or a missing picture', async () => {

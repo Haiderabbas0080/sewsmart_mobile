@@ -53,7 +53,7 @@ describe('C1 notifications', () => {
 });
 
 describe('C2 chat', () => {
-  it('lists one conversation per order, latest activity first', async () => {
+  it('lists one conversation per tailor, latest activity first', async () => {
     const res = await get('/api/conversations', 'C001');
     assert.equal(res.status, 200);
     assert.equal(res.body.length, 4);
@@ -115,6 +115,21 @@ describe('C2 chat', () => {
     assert.equal((await get('/api/orders/ORD-9999/messages', 'C001')).status, 404);
   });
 
+  it('reads the notifications about a conversation with it', async () => {
+    const unread = () => store.collection('notifications').count({ user_id: 'T001', is_read: false });
+    await put('/api/notifications/read-all', 'T001');
+    await post('/api/orders/ORD-1001/messages', 'C001', { text: 'Hello' });
+    await post('/api/chats/T001/messages', 'C001', { text: 'Hello again' });
+    await post('/api/chats/T001/messages', 'C002', { text: 'Someone else' });
+    await store.collection('notifications').insert({
+      id: 'N-order', user_id: 'T001', title: 'New order', body: '', type: 'order', order_id: 'ORD-1001', is_read: false, created_at: '2026-12-26T00:00:00.000Z',
+    });
+    assert.equal(await unread(), 4);
+    await put('/api/chats/C001/messages/read', 'T001');
+    // Another customer's message and the order itself are still news.
+    assert.equal(await unread(), 2);
+  });
+
   it('marks the messages to the user as read', async () => {
     assert.equal((await put('/api/orders/ORD-1001/messages/read', 'T001')).status, 204);
     assert.equal((await get('/api/conversations', 'T001')).body[0].unread_count, 0);
@@ -144,9 +159,10 @@ describe('C2b direct (pre-order) chat', () => {
   });
 
   it('shows the direct thread in both lists and marks it read', async () => {
+    await store.collection('orders').deleteMany({ customer_id: 'C001', tailor_id: 'T003' });
     await post('/api/chats/T003/messages', 'C001', { text: 'Hello' });
-    const direct = (await get('/api/conversations', 'C001')).body.find((c) => c.order_id === null && c.other_user_id === 'T003');
-    assert.ok(direct, 'the direct thread appears for the customer');
+    const direct = (await get('/api/conversations', 'C001')).body.find((c) => c.other_user_id === 'T003');
+    assert.equal(direct.order_id, null);
     assert.equal(direct.garment_type, null);
     assert.equal(direct.last_message, 'Hello');
     const forTailor = (await get('/api/conversations', 'T003')).body.find((c) => c.order_id === null && c.other_user_id === 'C001');
@@ -154,6 +170,27 @@ describe('C2b direct (pre-order) chat', () => {
     assert.equal((await put('/api/chats/C001/messages/read', 'T003')).status, 204);
     const after = (await get('/api/conversations', 'T003')).body.find((c) => c.order_id === null && c.other_user_id === 'C001');
     assert.equal(after.unread_count, 0);
+  });
+
+  it('keeps the messages before and after an order in one conversation', async () => {
+    await store.collection('orders').deleteMany({ customer_id: 'C001', tailor_id: 'T003' });
+    await post('/api/chats/T003/messages', 'C001', { text: 'Before the order' });
+    const order = { customer_id: 'C001', tailor_id: 'T003', garment_type: 'Kurti', status: 'pending', amount: 1800 };
+    await store.collection('orders').insert({ id: 'ORD-9001', ...order, created_at: new Date(Date.now() + 1000).toISOString() });
+    await store.collection('orders').insert({ id: 'ORD-9002', ...order, garment_type: 'Party Dress', created_at: new Date(Date.now() + 2000).toISOString() });
+    await post('/api/orders/ORD-9001/messages', 'T003', { text: 'About the order' });
+
+    const list = (await get('/api/conversations', 'C001')).body.filter((c) => c.other_user_id === 'T003');
+    assert.equal(list.length, 1);
+    assert.equal(list[0].order_id, 'ORD-9002', 'the latest order');
+    assert.equal(list[0].last_message, 'About the order');
+    assert.equal(list[0].unread_count, 1);
+
+    const byUser = (await get('/api/chats/T003/messages', 'C001')).body;
+    assert.deepEqual(byUser.map((m) => [m.text, m.order_id]), [['Before the order', null], ['About the order', 'ORD-9001']]);
+    assert.deepEqual((await get('/api/orders/ORD-9002/messages', 'C001')).body, byUser);
+    await put('/api/orders/ORD-9002/messages/read', 'C001');
+    assert.equal((await get('/api/conversations', 'C001')).body.find((c) => c.other_user_id === 'T003').unread_count, 0);
   });
 
   it('pairs only a customer with a tailor', async () => {

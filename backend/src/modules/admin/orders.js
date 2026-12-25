@@ -9,6 +9,7 @@ const { notFound, conflict } = require('../../common/errors');
 const { displayName, loadUsers } = require('../../common/people');
 const { newestFirst } = require('../../common/lists');
 const { notify } = require('../../common/notify');
+const { refundOrder } = require('../../common/refunds');
 const { nowIso } = require('../../common/time');
 const { ORDER_STATUSES } = require('./figures');
 
@@ -56,7 +57,7 @@ async function listOrders(req, res) {
 }
 
 // PUT /api/admin/orders/:id/cancel
-// Cancelling a paid order does not refund it (decision 4).
+// A paid order is refunded in full at once (decision 4).
 async function cancelOrder(req, res) {
   const order = await orders.findById(req.params.id);
   if (!order) throw notFound('Order not found');
@@ -64,18 +65,22 @@ async function cancelOrder(req, res) {
     throw conflict(`Order ${order.id} is already ${order.status} and cannot be cancelled`);
   }
 
+  const refunded = await refundOrder(order.id);
   const updated = await orders.updateById(order.id, {
     status: 'cancelled',
     cancelled_by: 'admin',
     updated_at: nowIso(),
   });
-  const message = {
+  const message = (refundText) => ({
     type: 'order',
     title: 'Order cancelled',
-    body: `Order ${order.id} was cancelled by SewSmart support.`,
+    body: `Order ${order.id} was cancelled by SewSmart support.${refunded ? refundText : ''}`,
     order_id: order.id,
-  };
-  await Promise.all([notify(order.customer_id, message), notify(order.tailor_id, message)]);
+  });
+  await Promise.all([
+    notify(order.customer_id, message(` Rs ${refunded} is refunded in full.`)),
+    notify(order.tailor_id, message(" The customer's payment is refunded in full.")),
+  ]);
 
   res.json(orderRow(updated, await loadUsers()));
 }

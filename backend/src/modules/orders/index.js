@@ -27,6 +27,7 @@ const { nowIso } = require('../../common/time');
 const { displayName, loadUsers } = require('../../common/people');
 const { newestFirst } = require('../../common/lists');
 const { notify } = require('../../common/notify');
+const { refundOrder } = require('../../common/refunds');
 const { requireRole } = require('../../middleware/auth');
 const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
 const { orderView, sendOrder, findOwnOrder } = require('./view');
@@ -36,7 +37,6 @@ const router = Router();
 const orders = store.collection('orders');
 const users = store.collection('users');
 const garments = store.collection('garments');
-const payments = store.collection('payments');
 const signedIn = requireRole('customer', 'tailor');
 const customersOnly = requireRole('customer');
 const tailorsOnly = requireRole('tailor');
@@ -205,12 +205,10 @@ router.put('/orders/:id/reject', tailorsOnly, async (req, res) => {
     rejection_reason: reason || null,
     updated_at: now,
   });
-  const paid = await payments.find({ order_id: order.id, status: 'completed' });
-  for (const payment of paid) await payments.updateById(payment.id, { status: 'refunded', refunded_at: now });
-  if (paid.length) await orders.updateById(order.id, { payment_status: 'refunded' });
+  const refunded = await refundOrder(order.id);
 
   const tailor = await users.findById(req.user.id);
-  const refundText = paid.length ? ' Your payment will be refunded.' : '';
+  const refundText = refunded ? ' Your payment will be refunded.' : '';
   await notify(order.customer_id, {
     type: 'order',
     title: 'Order rejected',
@@ -230,28 +228,25 @@ router.put('/orders/:id/cancel', customersOnly, async (req, res) => {
     throw conflict(`Order ${order.id} is ${order.status}. Only an order the tailor has not accepted can be cancelled`);
   }
   const now = nowIso();
-  const paid = await payments.find({ order_id: order.id, status: 'completed' });
-  for (const payment of paid) await payments.updateById(payment.id, { status: 'refunded', refunded_at: now });
+  const refunded = await refundOrder(order.id);
   const updated = await orders.updateById(order.id, {
     status: 'cancelled',
     cancelled_at: now,
     updated_at: now,
-    ...(paid.length ? { payment_status: 'refunded' } : {}),
   });
   const customer = await users.findById(req.user.id);
   await notify(order.tailor_id, {
     type: 'order',
     title: 'Order cancelled',
-    body: `${displayName(customer)} cancelled order ${order.id} (${order.garment_type}).`,
+    body: `${displayName(customer)} cancelled order ${order.id} (${order.garment_type}).${refunded ? ' Their payment is refunded in full.' : ''}`,
     order_id: order.id,
   });
   // A paid order: the customer keeps a record that the money comes back.
-  if (paid.length) {
-    const amount = paid.reduce((sum, payment) => sum + payment.amount, 0);
+  if (refunded) {
     await notify(order.customer_id, {
       type: 'payment',
       title: 'Refund on its way',
-      body: `Order ${order.id} was cancelled. Rs ${amount} is refunded in full.`,
+      body: `Order ${order.id} was cancelled. Rs ${refunded} is refunded in full.`,
       order_id: order.id,
     });
   }
