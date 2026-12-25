@@ -110,7 +110,8 @@ describe('try-on prompt', () => {
     }
     // Trousers go with the customer's own top, and a set replaces everything.
     for (const style of ['shalwar', 'trousers']) {
-      assert.match(buildPrompt(style), /Keep the top of image 1 exactly as it is/);
+      assert.match(buildPrompt(style), /Keep the top of image 1 exactly as it is.* Do not shorten it/);
+      assert.match(buildPrompt(style, { hasReference: true }), /grey top in image 3 is not part of the cut, so do not copy its length/);
       assert.doesNotMatch(buildPrompt(style), /Replace the top|neckline/);
     }
     assert.match(buildPrompt('sharara_suit'), /Replace all the clothes in image 1 except the shoes.*two separate legs/);

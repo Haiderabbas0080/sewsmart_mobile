@@ -5,7 +5,7 @@
 // nothing a user types ever reaches it.
 
 // Change this when the wording below changes, so results can be compared.
-const PROMPT_VERSION = 'v6';
+const PROMPT_VERSION = 'v7';
 
 // `kind` says what is sewn: a top, trousers that go with the customer's own top,
 // or a set of both.
@@ -70,11 +70,11 @@ const RULES = Object.freeze({
     replace: (garment) => `Replace the trousers, jeans, shalwar or skirt in image 1 completely with ${garment}, sewn from this fabric.`,
     ignore: 'Ignore the shape and the length of the trousers in image 1.',
     wear: [
-      'Keep the top of image 1 exactly as it is, in its own colour, fabric and length, and use image 2 only for the trousers. Only if the top hides the legs down to the ankles, end it at the knees so that the trousers can be seen. Keep a hijab, dupatta or shawl exactly as it is.',
+      'Keep the top of image 1 exactly as it is, in its own colour, fabric and length, and use image 2 only for the trousers. Its hem stays at the same place on the legs as in image 1, even where it covers most of the trousers. Do not shorten it to show more of them. Only if the top hides the legs down to the ankles, end it at the knees so that the trousers can be seen. Keep a hijab, dupatta or shawl exactly as it is.',
       'Keep the fit modest and do not guess the shape of the legs under loose clothes. Never show bare legs.',
     ],
-    border: 'If image 2 has a decorated border along an edge, use it once at the end of each leg, and nowhere else. If image 2 has a large embroidered neck or chest panel, leave that panel out. Repeat only the print that repeats in image 2. Ignore the table, floor, hands, labels and folds around or on the cloth.',
-    reference: 'Use image 3 only for the cut, fullness and length of the white trousers in it. The grey top in image 3 is not part of the cut. End each leg at the same place as in image 3. Ignore its wearer, colour, fabric, drawing style and background.',
+    border: 'Copy the small repeated motifs of image 2 as they are, with the same outline, size and spacing. Do not redraw them as another flower. If image 2 has a decorated border along an edge, use it once at the end of each leg, and nowhere else. If image 2 has a large embroidered neck or chest panel, leave that panel out. Repeat only the print that repeats in image 2. Ignore the table, floor, hands, labels and folds around or on the cloth.',
+    reference: 'Use image 3 only for the cut, fullness and length of the white trousers in it. The grey top in image 3 is not part of the cut, so do not copy its length. End each leg at the same place as in image 3. Ignore its wearer, colour, fabric, drawing style and background.',
   },
   set: {
     replace: (garment) => `Replace all the clothes in image 1 except the shoes with ${garment}, both sewn from this fabric. Give the kurti a plain round neckline without a slit, collar or buttons.`,
