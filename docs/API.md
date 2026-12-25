@@ -27,7 +27,7 @@ This file is the agreement between the Flutter apps and the backend. Every endpo
 | Lists | A JSON array, newest first unless the endpoint says otherwise. Filters are optional query parameters. Leave one out to get everything. |
 | Authentication | `Authorization: Bearer <token>` on every route except login, register, OTP and forgot password. Admin routes need an admin token. |
 | Success | `200` with the object or array, `201` when something is created, `204` with no body when there is nothing to return, such as delete and logout. An action such as approve, cancel or resolve returns the updated object. |
-| Errors | The status code plus `{ "message": "..." }`. `400` invalid input, `401` missing or expired token or wrong credentials, `403` wrong role, `404` not found, `409` not allowed in the current state, `429` too many wrong attempts (the admin's two-factor codes, 4.2). |
+| Errors | The status code plus `{ "message": "..." }`. `400` invalid input, `401` missing or expired token or wrong credentials, `403` wrong role, `404` not found, `409` not allowed in the current state, `429` too many wrong attempts (the admin's two-factor codes, 4.2) or a try-on limit (3.11). Some errors also carry a `code` for the app to act on. |
 
 ## 2. Values
 
@@ -71,7 +71,7 @@ The admin Orders screen has four tabs for the nine order statuses. The grouping 
 
 ## 3. Mobile app endpoints
 
-The mobile app needs 84 endpoints. The service files already named 21 of them as TODO comments. 46 more were added on 7 October 2026 for the features that had no endpoint at all, 16 on 11 October 2026 for the screens that were missing, and `GET /api/orders/:id` on 19 December 2026. Each added one is a mock-backed method with its endpoint as a TODO comment. The screens built on 11 October 2026 call their methods. Most older screens still read mock data directly, and connecting them is part of the backend work.
+The mobile app needs 89 endpoints. The service files already named 21 of them as TODO comments. 46 more were added on 7 October 2026 for the features that had no endpoint at all, 16 on 11 October 2026 for the screens that were missing, and `GET /api/orders/:id` on 19 December 2026. On 25 December 2026 the try-on went from two endpoints to six (3.11) and shared previews got one (3.13). Each added one is a mock-backed method with its endpoint as a TODO comment. The screens built on 11 October 2026 call their methods. Most older screens still read mock data directly, and connecting them is part of the backend work.
 
 A user keeps one ID across the app. The tailor `T001` in `/api/tailors/T001` is the user `T001`.
 
@@ -155,8 +155,12 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `GET /api/searches` | `CustomerService.getMySearches` | AI recommendations |
 | `GET /api/searches/trending` | `CustomerService.getTrendingSearches` | AI recommendations |
 | `GET /api/ai/recommendations` | `CustomerService.getRecommendations` | AI recommendations |
-| `POST /api/ai/try-on` | `CustomerService.generateTryOn` | Virtual try-on |
-| `PUT /api/ai/try-on/:id/save` | `CustomerService.saveTryOn` | Virtual try-on |
+| `GET /api/ai/try-on/options` | `TryOnService` | Virtual try-on |
+| `POST /api/ai/try-on` | `TryOnService` | Virtual try-on |
+| `GET /api/ai/try-on` | `TryOnService` | Virtual try-on |
+| `GET /api/ai/try-on/:id` | `TryOnService` | Virtual try-on |
+| `GET /api/ai/try-on/:id/image` | `TryOnService` | Virtual try-on |
+| `DELETE /api/ai/try-on/:id` | `TryOnService` | Virtual try-on |
 | `GET /api/payout-accounts` | `PayoutService.getPayoutAccounts` | Tailor payment |
 | `POST /api/payout-accounts` | `PayoutService.addPayoutAccount` | Tailor payment |
 | `PUT /api/payout-accounts/:id/default` | `PayoutService.setDefaultPayoutAccount` | Tailor payment |
@@ -165,7 +169,8 @@ Three services are new and sit in `lib/core/services/` because more than one rol
 | `POST /api/withdrawals` | `PayoutService.requestWithdrawal` | Tailor earnings, live stream |
 | `GET /api/conversations` | `ChatService.getConversations` | Chat tab for customers and tailors |
 | `GET /api/orders/:id/messages` | `ChatService.getMessages` | Chat |
-| `POST /api/orders/:id/messages` | `ChatService.sendMessage`, `ChatService.sendFile` | Chat |
+| `POST /api/orders/:id/messages` | `ChatService.sendMessage`, `ChatService.sendFile`, `ChatService.sendPreview` | Chat |
+| `GET /api/orders/:id/messages/:messageId/file` | `ApiClient.picture` | Chat |
 | `PUT /api/orders/:id/messages/read` | `ChatService.markMessagesRead` | Chat |
 | `PUT /api/notifications/:id/read` | `NotificationService.markRead` | Tailor notifications |
 | `PUT /api/notifications/read-all` | `NotificationService.markAllRead` | Both notification screens |
@@ -627,28 +632,75 @@ Removed on 19 December 2026. The team dropped the AI design studio, so `POST /ap
 
 ### 3.11 Virtual try-on
 
-The app talks only to the Node API, which passes the request to the Flask service.
+For customers. One preview shows the customer in one cut, sewn from the fabric in their photo. The Node API calls the image service, and the app never does. Setup, costs and the demo are in [TRY_ON.md](TRY_ON.md).
+
+**`GET /api/ai/try-on/options`**
+
+```json
+{
+  "available": true,
+  "message": null,
+  "is_mock": false,
+  "styles": [
+    { "id": "short_kurti", "label": "Short Kurti" },
+    { "id": "long_kameez", "label": "Long Kameez" },
+    { "id": "frock", "label": "Anarkali Frock" }
+  ],
+  "disclosure": { "version": "google-1", "text": "I am 18 or older and have permission to use these photos. ..." },
+  "remaining_today": 9
+}
+```
+
+`available` is false when previews are switched off or not set up, and `message` says why. `is_mock` is true when the server draws placeholders for development. The app must mark those as not AI pictures.
 
 **`POST /api/ai/try-on`**
 
-Multipart form data with `photo` as the file, `garment_type`, and an optional `command` such as "Make it red". The call can take several seconds, and the app shows a processing state while it waits. Returns `201`.
+Multipart form data with the files `person` and `fabric`, and the fields `style`, `consent` (`true`) and `disclosure_version` from the options. The header `Idempotency-Key` holds 16 to 64 letters, digits, `-` or `_`, new for every preview. Sending the same request again with the same key returns the same preview and makes no second one.
+
+Returns `202` at once while the preview is being made, or `200` when the key belongs to one that has ended.
 
 ```json
 {
   "id": "TRY1001",
-  "garment_type": "Bridal Lehenga",
-  "command": "Make it red",
-  "result_url": "https://example.com/uploads/try-on/try1001.png",
-  "is_saved": false,
-  "created_at": "2026-10-07T04:55:00.000Z"
+  "style": "long_kameez",
+  "status": "queued",
+  "source_id": "9f2c1a0b7d3e4f5a6b7c8d9e",
+  "is_mock": false,
+  "code": null,
+  "message": null,
+  "created_at": "2026-12-25T04:55:00.000Z",
+  "expires_at": null
 }
 ```
 
-`400` when the photo is missing or cannot be read.
+`source_id` is the same for previews made from the same two photos. `status` is one of these:
 
-**`PUT /api/ai/try-on/:id/save`**
+| Status | Meaning |
+| --- | --- |
+| `queued`, `generating` | Ask again in a few seconds |
+| `ready` | The picture can be fetched until `expires_at` |
+| `failed` | No preview was made. `code` and `message` say why |
+| `uncertain` | The call broke off, so it may have been made and paid for. It is never repeated by itself |
+| `cancelled`, `expired` | The picture is gone |
 
-No body. Returns the result with `is_saved` true. Share uses the phone's share sheet and needs no endpoint.
+Errors carry a `code` beside the `message`:
+
+| Status | `code` |
+| --- | --- |
+| `400` | `consent_required`, `consent_outdated`, `image_too_small`. A missing field or file has no code |
+| `409` | `key_mismatch`: the key was used with other photos or another cut |
+| `413` | `image_too_large` |
+| `415` | `bad_image`: not a readable JPG, PNG or WebP photo |
+| `429` | `too_many_active`, `daily_limit`, `project_limit` |
+| `503` | `busy`, `disabled`, `not_configured`, `database_required` |
+
+**`GET /api/ai/try-on`** returns the customer's previews of the last day, newest first. **`GET /api/ai/try-on/:id`** returns one.
+
+**`GET /api/ai/try-on/:id/image`** returns the picture itself, to its owner only. It is not under `/uploads`. `410` with the code `expired` when it is gone.
+
+**`DELETE /api/ai/try-on/:id`** cancels the preview and deletes its picture. Returns `204`. A preview that had already started still counts towards the limits.
+
+Someone else's preview answers `404`. To share one, the app sends its `id` as a chat message (3.13) after the customer confirms.
 
 ### 3.12 Payout accounts and withdrawals
 
@@ -791,6 +843,12 @@ Returns `201` with the new message. `403` when the user is neither the order's c
 To send a picture or a PDF, use multipart form data with the file as `file` and an optional `text`. `type` then becomes `image` or `document`, and `file_url` is the file's link. It is null for text. `type` `image` or `document` without a file gets `400`.
 
 The other side gets a notification: `chat` for a customer and `message` for a tailor (section 2).
+
+To share a try-on preview, send `{ "try_on_id": "TRY1001", "text": "..." }` instead. The API copies the picture into the chat, and the message has the type `image`. `404` when the preview is not the sender's own, `410` when it has expired.
+
+**`GET /api/orders/:id/messages/:messageId/file`**
+
+The picture of a shared preview. Its message has this address as `file_url`. It needs the sign-in token, and only the customer and the tailor of the order can open it (`403` for anyone else). Other chat files keep their public `/uploads/...` link.
 
 **`PUT /api/orders/:id/messages/read`**
 
@@ -2114,14 +2172,13 @@ Every feature in both apps now has its endpoints, with their details. These part
 
 | Open part | Why |
 | --- | --- |
-| File uploads | The portfolio, verification, try-on and chat endpoints take multipart form data, and so does an order with a design picture. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents and chat, up to 5 MB each. The app picks files with the `file_picker` package and sends each with its content type, which the API checks against the file's first bytes. |
+| File uploads | The portfolio, verification and chat endpoints take multipart form data, and so does an order with a design picture. Until Amazon S3 is set up, the API saves files on its own disk and serves them at `/uploads/...`: JPG, PNG or WebP images, plus PDF for verification documents and chat, up to 5 MB each. The app picks files with the `file_picker` package and sends each with its content type, which the API checks against the file's first bytes. The try-on also takes two photos, but never saves them (3.11). |
 | Live video | Tailors and viewers have their endpoints (3.16 and 3.24). The video itself needs a streaming service (decision 12). |
 | Completing an order | The customer completes a delivered order with `PUT /api/orders/:id/status` (3.25), but the order tracking screen has no button for it yet. |
-| Saved try-on results | Results can be saved with `PUT /api/ai/try-on/:id/save`, but no endpoint lists them and no screen shows them. The try-on screen has to call `generateTryOn` first. |
 | Live updates | Chat, notifications and stream numbers are read by asking again. Socket.IO can deliver them live later without changing these endpoints. |
 | Push notifications | Nothing registers a device for push yet. |
 
-The screens that were missing were built on 11 October 2026: Reset Password, Rate Your Tailor, Saved Designs, Addresses, Report a Problem (customer and tailor), reporting a review or a tailor profile, Live Now and the live stream viewer, and Verification for tailors. My Riders and the AI design studio were built that day too and removed on 19 December 2026. Still without a screen: a list of saved try-on results.
+The screens that were missing were built on 11 October 2026: Reset Password, Rate Your Tailor, Saved Designs, Addresses, Report a Problem (customer and tailor), reporting a review or a tailor profile, Live Now and the live stream viewer, and Verification for tailors. My Riders and the AI design studio were built that day too and removed on 19 December 2026.
 
 ## 6. Decisions to confirm
 
@@ -2137,7 +2194,7 @@ Each item states what this draft assumes. Change the draft if the team decides o
 8. **Cash on delivery.** The payment methods screen lets a customer save Cash on Delivery, but the payment screen and the `PaymentMethod` enum do not offer it. This draft allows `cashOnDelivery` as a saved method only, so an order cannot be paid that way yet.
 9. **Price lists.** `GET /api/garments/pricing` is one shared list, while each tailor edits their own list. This draft treats the tailor's own list as the real one, so the place order and tailor profile screens should load `GET /api/tailors/:id/garments`.
 10. **Recommended designs.** The recommendations come from a catalogue of designs with a name, a category and a price range. This draft seeds the catalogue with the 24 designs of the mobile mock. Building it from the tailors' portfolio samples instead is still open.
-11. **Try-on result.** The screen shows a 3D viewer with rotate buttons. This draft returns one image, in one request that waits for the result.
+11. **Try-on result.** Settled on 25 December 2026: one flat picture per cut, made in the background while the app asks for its status, and deleted after 24 hours. The 3D viewer, the free-text command and saving a result were dropped. A hosted image model replaces the planned Python service, which the team should confirm with the supervisor.
 12. **Live video.** The stream endpoints carry the title, the numbers and the chat. The video needs a streaming service, and the response to `POST /api/streams` will have to carry that service's channel and token once one is chosen.
 13. **Password length.** The register screen accepts 4 characters, and this draft asks for 8 on the admin password. One rule for both would be simpler.
 14. **One review per order.** A customer reviews each delivered or completed order once, and cannot edit it afterwards.

@@ -7,7 +7,7 @@ Closes #
 ## Area
 
 - [ ] Backend (Node.js + Express)
-- [ ] Try-on service (Flask)
+- [ ] Virtual try-on
 - [ ] Mobile app (Flutter)
 - [ ] Admin panel (Flutter web)
 - [ ] Docs or tooling

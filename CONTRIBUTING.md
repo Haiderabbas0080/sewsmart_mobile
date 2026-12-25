@@ -82,8 +82,8 @@ docs(api): document the payments endpoints
 | `lib/` | Flutter mobile app (customer, tailor) |
 | `sewsmart_admin/` | Flutter web admin panel |
 | `backend/` | Node.js + Express API |
-| `tryon-service/` | Python service for the AI models (to be added) |
 | `docs/API.md` | API contract between the apps and the backend |
+| `docs/TRY_ON.md` | Setup, costs and demo of the virtual try-on |
 | `.github/` | Issue and pull request templates |
 
 ## Secrets

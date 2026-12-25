@@ -17,7 +17,7 @@ assignees: ''
 
 ## Where
 
-- Area (Backend, Try-on service, Mobile app, Admin panel):
+- Area (Backend, Virtual try-on, Mobile app, Admin panel):
 - Branch or commit:
 - Device or environment:
 

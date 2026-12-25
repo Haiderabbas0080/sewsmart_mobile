@@ -36,7 +36,8 @@ Use `127.0.0.1` in `MONGODB_URI`, not `localhost`: Node tries the IPv6 address o
 | `npm run dev` | Starts the API and restarts it when you save a file |
 | `npm start` | Starts the API |
 | `npm test` | Runs the tests. They keep their data in memory and never touch your database. |
-| `npm run seed` | Replaces everything in MongoDB with the demo data. Stop `npm run dev` first. |
+| `npm run seed` | Replaces everything in MongoDB with the demo data, except what the try-on has spent. Stop `npm run dev` first. |
+| `npm run tryon:test -- ...` | Checks one try-on preview, and makes it with `--live`, which costs money. See [docs/TRY_ON.md](../docs/TRY_ON.md) |
 | `npm run token -- C001` | Prints a sign-in token for a demo account |
 
 ## Demo data
@@ -88,8 +89,7 @@ Each feature area is one folder in `src/modules` with its own tests, and arrives
 | `notifications`, `chat`, `reviews` | #20 | Memouna | Notifications, order chat, reviews |
 | `ai` | #21 | Aleeza | Searches, trending searches, recommendations, wishlist |
 | `streams` | #23 | Aleeza | Live streams, live chat, likes and gifts |
-
-The virtual try-on (#22) is a separate Python service, built later.
+| `try-on` | #22 | | Virtual try-on with a hosted image model. Off by default, see [docs/TRY_ON.md](../docs/TRY_ON.md) |
 
 Some modules read data that another module creates, so they go in this order. `auth`, `tailors`, `ai` and `notifications`, `chat` and `reviews` can go in any time. `orders` needs `tailors`, because an order is priced from the tailor's price list. `delivery` and `payments` need `orders`. `streams` needs `tailors` for pinned items and `payments` for gifts.
 
@@ -164,8 +164,9 @@ A few rules from docs/API.md that every module follows:
 
 Uploaded files are saved in `backend/uploads` (git ignores it) and served at `/uploads/...`. Images can be JPG, PNG or WebP, and verification documents can also be PDF. The limit is `MAX_UPLOAD_MB` per file, 5 MB unless you change it. Anyone with a file's link can open it, and the random file names keep the links hard to guess. The files move to Amazon S3 later.
 
+The try-on is different. The customer's photos are never saved. The finished previews, and the copies shared in a chat, are in `backend/private`, which git ignores. The API gives them only to the people they belong to.
+
 ## Still to come
 
 - Amazon S3 for uploads.
-- The Python AI service, called at `AI_SERVICE_URL` for the try-on endpoints.
 - Socket.IO for live chat and notifications.
