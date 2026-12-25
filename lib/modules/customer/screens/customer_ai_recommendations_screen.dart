@@ -11,6 +11,7 @@ import '../../../core/utils/app_refresh.dart';
 import '../services/customer_service.dart';
 import 'browse_tailors_screen.dart';
 import 'saved_designs_screen.dart';
+import 'virtual_tryon_screen.dart';
 
 class CustomerAiRecommendationsScreen extends StatefulWidget {
   const CustomerAiRecommendationsScreen({super.key});
@@ -879,6 +880,40 @@ class _CustomerAiRecommendationsScreenState
                               : card.category)),
                 );
               },
+            ),
+            const SizedBox(height: 10),
+            // The try-on, with the cut of this design already chosen when its
+            // name says which one it is.
+            GestureDetector(
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => VirtualTryOnScreen(designName: card.name)),
+                );
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                decoration: BoxDecoration(
+                  color: AppColors.teal.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: AppColors.teal.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.checkroom_rounded,
+                        color: AppColors.tealLight, size: 18),
+                    const SizedBox(width: 8),
+                    Text('Preview on me',
+                        style: GoogleFonts.poppins(
+                            color: AppColors.tealLight,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13)),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(height: 10),
             // Save button, or a link to the wishlist once the design is saved.

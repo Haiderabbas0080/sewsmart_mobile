@@ -448,24 +448,6 @@ class TrendingSearch {
 }
 
 // ── Virtual Try-On ────────────────────────────────────────────────────────────
-class TryOnResult {
-  final String id, garmentType, resultUrl;
-  final String? command;
-  final bool isSaved;
-  final DateTime createdAt;
-
-  const TryOnResult({
-    required this.id, required this.garmentType, required this.resultUrl,
-    required this.createdAt, this.command, this.isSaved = false,
-  });
-
-  factory TryOnResult.fromJson(Map<String, dynamic> j) => TryOnResult(
-    id: j['id'], garmentType: j['garment_type'], resultUrl: j['result_url'] ?? '',
-    command: j['command'], isSaved: j['is_saved'] ?? false,
-    createdAt: DateTime.parse(j['created_at']),
-  );
-}
-
 // The cuts a try-on can show, by the ids the API takes (docs/API.md 3.11).
 enum TryOnStyle {
   shortKurti('short_kurti', 'Short Kurti', 'Straight, ends at the hip'),

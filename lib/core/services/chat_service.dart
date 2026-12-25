@@ -66,6 +66,20 @@ class ChatService {
     }
   }
 
+  // POST /api/orders/:id/messages with a try-on preview. The API copies the
+  // picture itself, and only the two people in the chat can open it.
+  Future<MessageModel?> sendPreview(String orderId, String previewId, {String text = ''}) async {
+    lastError = null;
+    try {
+      return MessageModel.fromJson(ApiClient.asMap(
+        await _api.post('/orders/$orderId/messages', {'try_on_id': previewId, 'text': text.trim()}),
+      ));
+    } on ApiException catch (e) {
+      lastError = e.message;
+      return null;
+    }
+  }
+
   // PUT /api/orders/:id/messages/read
   Future<bool> markMessagesRead(String orderId) async {
     try {

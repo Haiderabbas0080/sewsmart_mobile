@@ -347,24 +347,6 @@ class CustomerService {
         const <DesignModel>[],
       );
 
-  // ── Virtual try-on ──────────────────────────────────────────────────────────
-  // POST /api/ai/try-on comes with the Python service (issue #22). Until then
-  // the screen shows a sample result.
-  Future<TryOnResult?> generateTryOn({required String photoPath, required String garmentType, String? command}) async {
-    await Future.delayed(const Duration(seconds: 3));
-    return TryOnResult(
-      id: 'TRY${DateTime.now().millisecondsSinceEpoch}',
-      garmentType: garmentType, command: command,
-      resultUrl: '', createdAt: DateTime.now(),
-    );
-  }
-
-  // PUT /api/ai/try-on/:id/save, with the Python service.
-  Future<bool> saveTryOn(String id) async {
-    await Future.delayed(const Duration(milliseconds: 300));
-    return true;
-  }
-
   // ── Live streams (watching) ─────────────────────────────────────────────────
   // The video itself needs a streaming service (docs/API.md, decision 12).
   // These calls carry the list, the viewer count, the chat, likes and gifts.
