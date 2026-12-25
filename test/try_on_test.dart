@@ -101,15 +101,18 @@ void main() {
       expect(TryOnStyle.matching('long shirt'), {TryOnStyle.longKameez});
       expect(TryOnStyle.matching('Frock'), {TryOnStyle.frock});
       expect(TryOnStyle.matching('short kameez'), {TryOnStyle.shortKurti});
+      expect(TryOnStyle.matching('cotton shalwar'), {TryOnStyle.shalwar});
+      expect(TryOnStyle.matching('Straight pants'), {TryOnStyle.trousers});
     });
 
     test('matches the designs of the recommendations catalogue', () {
       expect(TryOnStyle.matching('Long Anarkali Frock'), {TryOnStyle.frock});
       expect(TryOnStyle.matching('Formal Shalwar Kameez'), {TryOnStyle.longKameez});
       expect(TryOnStyle.matching('Classic Kameez'), {TryOnStyle.longKameez});
+      expect(TryOnStyle.matching('Festive Sharara'), {TryOnStyle.shararaSuit});
       for (final name in [
         'Kids Party Frock', 'Party Wear Short Dress', 'Heavy Bridal Lehenga', 'Classic Kurta Pajama',
-        'Sherwani Set', 'Floor-length Maxi', 'Lawn Summer Suit', '',
+        'Sherwani Set', 'Floor-length Maxi', 'Lawn Summer Suit', 'Formal Blazer & Trousers', 'Cotton Palazzo Set', '',
       ]) {
         expect(TryOnStyle.matching(name), isEmpty, reason: name);
       }
@@ -124,6 +127,22 @@ void main() {
   });
 
   group('controller', () {
+    test('makes three cuts at a time and then the others', () async {
+      final service = FakeService();
+      final tryOn = await prepared(service, {...TryOnStyle.values.take(4)});
+      expect(tryOn.blocker, 'Choose up to 3 cuts at a time');
+      await tryOn.generate();
+      expect(service.created, isEmpty);
+      tryOn.toggleStyle(TryOnStyle.shalwar);
+      await tryOn.generate();
+      expect(tryOn.ready, hasLength(3));
+      // The three that are ready do not count towards the next round.
+      tryOn.toggleStyle(TryOnStyle.shalwar);
+      expect(tryOn.blocker, isNull);
+      await tryOn.generate();
+      expect(service.created.map((c) => c.style), TryOnStyle.values.take(4));
+    });
+
     test('says what is missing before anything can be made', () async {
       final service = FakeService();
       final tryOn = controllerFor(service);

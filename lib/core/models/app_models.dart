@@ -452,7 +452,13 @@ class TrendingSearch {
 enum TryOnStyle {
   shortKurti('short_kurti', 'Short Kurti', 'Straight, ends at the hip'),
   longKameez('long_kameez', 'Long Kameez', 'Straight, ends at mid-calf'),
-  frock('frock', 'Anarkali Frock', 'Fitted top, long flared skirt');
+  frock('frock', 'Anarkali Frock', 'Fitted top, long flared skirt'),
+  shalwar('shalwar', 'Shalwar', 'Loose with pleats. Keeps your top.'),
+  trousers('trousers', 'Straight Trousers', 'Slim and plain. Keeps your top.'),
+  shararaSuit('sharara_suit', 'Sharara Suit', 'Short kurti with wide flared trousers');
+
+  // The server makes this many at a time for one customer.
+  static const maxAtOnce = 3;
 
   final String id, label, description;
   const TryOnStyle(this.id, this.label, this.description);
@@ -476,7 +482,11 @@ enum TryOnStyle {
       if (has('(?:long|lambi) (?:shirt|kameez|qameez|kurta)')) longKameez,
       if (has('anarkali|frocks?')) frock,
     };
+    if (has('shararas?')) return const {shararaSuit};
     if (found.isEmpty && has('kameez|qameez')) return const {longKameez};
+    // Trousers only when no top is named, as in "shalwar kameez".
+    if (found.isEmpty && has('shalwar|salwar')) return const {shalwar};
+    if (found.isEmpty && !has('blazer|suit') && has('trousers?|pants?')) return const {trousers};
     return found;
   }
 }

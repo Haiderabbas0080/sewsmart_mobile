@@ -632,7 +632,7 @@ Removed on 19 December 2026. The team dropped the AI design studio, so `POST /ap
 
 ### 3.11 Virtual try-on
 
-For customers. One preview shows the customer in one cut, sewn from the fabric in their photo. The Node API calls the image service, and the app never does. Setup, costs and the demo are in [TRY_ON.md](TRY_ON.md).
+For customers. One preview shows the customer in one cut, sewn from the fabric in their photo. A customer can have three being made at a time. The Node API calls the image service, and the app never does. Setup, costs and the demo are in [TRY_ON.md](TRY_ON.md).
 
 **`GET /api/ai/try-on/options`**
 
@@ -644,7 +644,10 @@ For customers. One preview shows the customer in one cut, sewn from the fabric i
   "styles": [
     { "id": "short_kurti", "label": "Short Kurti" },
     { "id": "long_kameez", "label": "Long Kameez" },
-    { "id": "frock", "label": "Anarkali Frock" }
+    { "id": "frock", "label": "Anarkali Frock" },
+    { "id": "shalwar", "label": "Shalwar" },
+    { "id": "trousers", "label": "Straight Trousers" },
+    { "id": "sharara_suit", "label": "Sharara Suit" }
   ],
   "disclosure": { "version": "google-1", "text": "I am 18 or older and have permission to use these photos. ..." },
   "remaining_today": 9

@@ -13,7 +13,7 @@ import '../widgets/try_on_share_sheet.dart';
 import '../widgets/try_on_viewer.dart';
 
 // The virtual try-on (docs/API.md 3.11). The customer adds a photo of
-// themselves and one of their fabric, picks up to three cuts, and compares the
+// themselves and one of their fabric, picks up to three cuts at a time, and compares the
 // previews side by side before the cloth is cut.
 class VirtualTryOnScreen extends StatefulWidget {
   // The recommended design this was opened from. Its cut is chosen already
@@ -267,6 +267,8 @@ class _VirtualTryOnScreenState extends State<VirtualTryOnScreen> {
     final design = widget.designName;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SectionHeader(title: 'Cuts to compare'),
+      const SizedBox(height: 4),
+      Text('Up to ${TryOnStyle.maxAtOnce} at a time', style: _text(12, AppColors.textSecondary)),
       if (design != null) ...[
         const SizedBox(height: 4),
         Text(
@@ -513,7 +515,7 @@ class _PhotoSheet extends StatelessWidget {
       'About a metre of cloth, laid flat without folds',
       'Take the photo from straight above, in daylight',
       'Show the print at least twice if it repeats',
-      'Of a suit, only the shirt piece, with its border or neck in view',
+      'Of a suit, only the piece you want sewn, with its border or neck in view',
     ],
   };
 

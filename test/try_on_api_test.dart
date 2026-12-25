@@ -58,7 +58,7 @@ void main() {
       ..setConsent(true);
     expect(tryOn.blocker, isNull);
     await tryOn.generate();
-    expect(tryOn.ready.map((c) => c.style), TryOnStyle.values);
+    expect(tryOn.ready.map((c) => c.style), TryOnStyle.values.take(3));
     expect(tryOn.ready.every((c) => c.isMock && UploadPicker.pictureType(c.image!) == 'image/jpeg'), isTrue);
 
     // Leaving and coming back finds them again.

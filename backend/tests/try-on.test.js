@@ -93,7 +93,7 @@ afterEach(async () => {
 
 describe('try-on prompt', () => {
   it('describes each cut and mentions image 3 only when there is one', () => {
-    assert.deepEqual(STYLE_IDS, ['short_kurti', 'long_kameez', 'frock']);
+    assert.deepEqual(STYLE_IDS, ['short_kurti', 'long_kameez', 'frock', 'shalwar', 'trousers', 'sharara_suit']);
     assert.match(buildPrompt('short_kurti'), /hem ends at the top of the thighs/);
     assert.match(buildPrompt('long_kameez'), /hem ends at the middle of the calves.*just below them is too short/);
     assert.match(buildPrompt('frock'), /hem is at the ankles and at least three times as wide as the waist/);
@@ -103,11 +103,17 @@ describe('try-on prompt', () => {
     // Clothes a customer may be wearing, and cloth that is more than a print.
     for (const style of STYLE_IDS) {
       const prompt = buildPrompt(style);
-      assert.match(prompt, /Keep a hijab or a dupatta worn over the head exactly as it is/);
+      assert.match(prompt, /Keep a hijab.* exactly as it is/);
       assert.match(prompt, /Never show bare legs/);
-      assert.match(prompt, /border along an edge, use it once along the hem/);
-      assert.match(prompt, /embroidered neck or chest panel, place it once/);
+      assert.match(prompt, /border along an edge, use it once/);
+      assert.match(prompt, /embroidered neck or chest panel, (place it once|leave that panel out)/);
     }
+    // Trousers go with the customer's own top, and a set replaces everything.
+    for (const style of ['shalwar', 'trousers']) {
+      assert.match(buildPrompt(style), /Keep the top of image 1 exactly as it is/);
+      assert.doesNotMatch(buildPrompt(style), /Replace the top|neckline/);
+    }
+    assert.match(buildPrompt('sharara_suit'), /Replace all the clothes in image 1 except the shoes.*two separate legs/);
     // The same framing too, so the cuts line up side by side.
     const framing = STYLE_IDS.map((style) => buildPrompt(style).match(/Framing: .*? to fill it\./)[0]);
     assert.equal(new Set(framing).size, 1);
@@ -179,7 +185,7 @@ describe('Pictures of the cut', () => {
       await previews.idle();
       const [call] = provider.calls;
       assert.ok(call.reference.bytes.equals(drawing.bytes));
-      assert.match(call.prompt, /End the hem at the same place/);
+      assert.match(call.prompt, /Use image 3 only for the cut.* at the same place/);
     }
   });
 });
@@ -522,7 +528,7 @@ describe('try-on limits', () => {
       return { bytes: output };
     });
     const { app, previews } = appWith(provider, { concurrency: 5 });
-    for (const style of STYLE_IDS) assert.equal((await send(app, { style })).status, 202);
+    for (const style of STYLE_IDS.slice(0, 3)) assert.equal((await send(app, { style })).status, 202);
     const fourth = await send(app);
     assert.equal(fourth.body.code, 'too_many_active');
     await until(() => provider.calls.length === 2);

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="756" height="1344" viewBox="0 0 756 1344">
+<defs>
+<linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#dcdcdc"/><stop offset=".3" stop-color="#fafafa"/><stop offset=".7" stop-color="#fafafa"/><stop offset="1" stop-color="#d4d4d4"/></linearGradient>
+<linearGradient id="l" x1="0" x2="1"><stop offset="0" stop-color="#6c6c6c"/><stop offset=".5" stop-color="#8a8a8a"/><stop offset="1" stop-color="#666"/></linearGradient>
+<linearGradient id="t" x1="0" x2="1"><stop offset="0" stop-color="#727272"/><stop offset=".5" stop-color="#929292"/><stop offset="1" stop-color="#6c6c6c"/></linearGradient>
+</defs>
+<rect width="756" height="1344" fill="#ececec"/>
+<ellipse cx="378" cy="1254" rx="150" ry="14" fill="#d3d3d3"/>
+<!-- plain figure, no face -->
+<g fill="#b9b0a8">
+<ellipse cx="378" cy="222" rx="50" ry="68"/><path d="M352 270 h52 v50 q6 16 34 24 v50 h-120 v-50 q28 -8 34 -24 Z"/>
+<path d="M232 735 q-10 60 22 72 q24 -8 16 -72 Z"/><path d="M524 735 q10 60 -22 72 q-24 -8 -16 -72 Z"/>
+<path d="M306 1165 h44 l-2 60 h-40 Z"/><path d="M406 1165 h44 l-2 60 h-40 Z"/></g>
+<!-- trousers -->
+<!-- sharara, two wide legs flaring from the hip to just above the floor -->
+<path d="M378 740 L282 740 Q256 960 158 1206 Q262 1232 366 1214 Q376 1000 378 850 Z" fill="url(#g)" stroke="#7d7d7d" stroke-width="3" stroke-linejoin="round"/><path d="M298 800 Q280 1000 204 1204 M316 800 Q306 1010 250 1212 M336 800 Q334 1010 296 1216 M356 810 Q360 1010 336 1214" fill="none" stroke="#bdbdbd" stroke-width="3"/>
+<g transform="translate(756 0) scale(-1 1)"><path d="M378 740 L282 740 Q256 960 158 1206 Q262 1232 366 1214 Q376 1000 378 850 Z" fill="url(#g)" stroke="#7d7d7d" stroke-width="3" stroke-linejoin="round"/><path d="M298 800 Q280 1000 204 1204 M316 800 Q306 1010 250 1212 M336 800 Q334 1010 296 1216 M356 810 Q360 1010 336 1214" fill="none" stroke="#bdbdbd" stroke-width="3"/></g>
+<!-- shoes -->
+<path d="M300 1215 h52 q4 44 -26 44 q-34 0 -26 -44 Z M404 1215 h52 q8 44 -26 44 q-30 0 -26 -44 Z" fill="#3c3c3c"/>
+<!-- sleeves -->
+<path d="M282 352 Q246 364 238 430 L218 738 L272 742 L292 520 Z" fill="#efefef" stroke="#8c8c8c" stroke-width="2.5"/>
+<path d="M474 352 Q510 364 518 430 L538 738 L484 742 L464 520 Z" fill="#efefef" stroke="#8c8c8c" stroke-width="2.5"/>
+<!-- back panel seen through the short side slits -->
+<path d="M270 670 L264 764 L492 764 L486 670 Z" fill="#c4c4c4" stroke="#8c8c8c" stroke-width="2"/>
+<!-- front panel, hem at the top of the thighs, level with the wrists -->
+<path d="M326 340 Q378 402 430 340 L474 352 Q470 430 466 520 Q471 600 480 670 L484 772 Q378 784 272 772 L276 670 Q285 600 290 520 Q286 430 282 352 Z" fill="url(#g)" stroke="#7d7d7d" stroke-width="3" stroke-linejoin="round"/>
+<path d="M273 760 Q378 772 483 760" fill="none" stroke="#a5a5a5" stroke-width="2" stroke-dasharray="7 5"/>
+</svg>

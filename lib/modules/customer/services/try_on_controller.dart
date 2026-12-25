@@ -90,6 +90,7 @@ class TryOnController extends ChangeNotifier {
     if (fabric == null) return 'Add a photo of your fabric';
     if (selected.isEmpty) return 'Choose at least one cut';
     if (toMake.isEmpty) return 'These cuts are ready. Choose another one.';
+    if (toMake.length > TryOnStyle.maxAtOnce) return 'Choose up to ${TryOnStyle.maxAtOnce} cuts at a time';
     if (!consent) return 'Agree to the photo terms';
     if (options.remainingToday < toMake.length) {
       return options.remainingToday == 0
