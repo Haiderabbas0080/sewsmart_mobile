@@ -5,19 +5,22 @@
 //   GET  /api/conversations                 one entry per order, latest activity first
 //   GET  /api/orders/:id/messages           oldest first
 //   POST /api/orders/:id/messages           { text, type: 'text' }, or multipart with a file (image or PDF) and text?
+//                                           or { try_on_id, text? } to share a try-on preview
+//   GET  /api/orders/:id/messages/:messageId/file   a shared preview, for the two people in the chat only
 //   PUT  /api/orders/:id/messages/read      marks the messages to the signed-in user as read
 
 const { Router } = require('express');
 
 const store = require('../../db/store');
 const validate = require('../../common/validate');
-const { badRequest, notFound, forbidden } = require('../../common/errors');
+const { HttpError, badRequest, notFound, forbidden } = require('../../common/errors');
 const { nextId, defineIdKind } = require('../../common/ids');
 const { nowIso } = require('../../common/time');
 const { displayName, loadUsers } = require('../../common/people');
 const { notify } = require('../../common/notify');
 const { requireRole } = require('../../middleware/auth');
-const { createUpload, checkFiles, fileUrl } = require('../../middleware/upload');
+const { createUpload, checkFiles, fileUrl, baseUrl } = require('../../middleware/upload');
+const { previews } = require('../try-on');
 
 defineIdKind('message', { collection: 'messages', prefix: 'MSG' });
 
@@ -27,7 +30,13 @@ const orders = store.collection('orders');
 const signedIn = requireRole('customer', 'tailor');
 const upload = createUpload({ folder: 'chat', allow: 'documents', maxFiles: 1 });
 
-function messageView(message) {
+// A shared preview is behind the sign-in, every other file at a public link.
+function messageFile(req, message) {
+  if (message.preview_file) return `${baseUrl(req)}/api/orders/${message.order_id}/messages/${message.id}/file`;
+  return message.file_url ?? null;
+}
+
+function messageView(req, message) {
   return {
     id: message.id,
     order_id: message.order_id,
@@ -35,7 +44,7 @@ function messageView(message) {
     receiver_id: message.receiver_id,
     text: message.text,
     type: message.type,
-    file_url: message.file_url ?? null,
+    file_url: messageFile(req, message),
     is_read: Boolean(message.is_read),
     created_at: message.created_at,
   };
@@ -85,7 +94,7 @@ router.get('/conversations', signedIn, async (req, res) => {
 // GET /api/orders/:id/messages
 router.get('/orders/:id/messages', signedIn, async (req, res) => {
   const order = await chatOrder(req);
-  res.json((await messages.find({ order_id: order.id })).sort(byTime).map(messageView));
+  res.json((await messages.find({ order_id: order.id })).sort(byTime).map((message) => messageView(req, message)));
 });
 
 // POST /api/orders/:id/messages
@@ -94,11 +103,14 @@ router.get('/orders/:id/messages', signedIn, async (req, res) => {
 router.post('/orders/:id/messages', signedIn, upload.single('file'), checkFiles, async (req, res) => {
   const order = await chatOrder(req);
   const body = validate.body(req);
-  if (!req.file && body.type !== undefined && body.type !== 'text') {
+  const tryOnId = req.file ? '' : validate.text(body.try_on_id, 'try_on_id', { required: false, max: 40 });
+  if (!req.file && !tryOnId && body.type !== undefined && body.type !== 'text') {
     throw badRequest('Send the picture or PDF as the file field');
   }
-  const type = req.file ? (req.file.mimetype === 'application/pdf' ? 'document' : 'image') : 'text';
-  const text = validate.text(body.text, 'text', { required: !req.file, max: 2000 });
+  const type = req.file?.mimetype === 'application/pdf' ? 'document' : req.file || tryOnId ? 'image' : 'text';
+  const text = validate.text(body.text, 'text', { required: type === 'text', max: 2000 });
+  // 404 when the preview is someone else's, 410 when it has expired.
+  const shared = tryOnId ? await previews.share(tryOnId, req.user.id) : null;
 
   const receiverId = otherSide(order, req.user.id);
   const message = await messages.insert({
@@ -109,8 +121,12 @@ router.post('/orders/:id/messages', signedIn, upload.single('file'), checkFiles,
     text,
     type,
     file_url: req.file ? fileUrl(req, req.file) : null,
+    ...(shared && { preview_file: shared.name, preview_type: shared.mimeType }),
     is_read: false,
     created_at: nowIso(),
+  }).catch(async (err) => {
+    if (shared) await previews.unshare(shared.name);
+    throw err;
   });
 
   const usersById = await loadUsers();
@@ -123,7 +139,17 @@ router.post('/orders/:id/messages', signedIn, upload.single('file'), checkFiles,
       body: preview.length > 100 ? `${preview.slice(0, 97)}...` : preview,
     });
   }
-  res.status(201).json(messageView(message));
+  res.status(201).json(messageView(req, message));
+});
+
+// GET /api/orders/:id/messages/:messageId/file
+router.get('/orders/:id/messages/:messageId/file', signedIn, async (req, res) => {
+  const order = await chatOrder(req);
+  const message = await messages.findById(req.params.messageId);
+  if (!message?.preview_file || message.order_id !== order.id) throw notFound('Picture not found');
+  const bytes = await previews.shared(message.preview_file);
+  if (!bytes) throw new HttpError(410, 'This picture is no longer kept', 'expired');
+  res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).type(message.preview_type).send(bytes);
 });
 
 // PUT /api/orders/:id/messages/read

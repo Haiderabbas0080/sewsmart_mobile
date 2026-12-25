@@ -96,11 +96,13 @@ async function removeUploadedFiles(req) {
   await Promise.all(uploadedFiles(req).map((file) => fsp.rm(file.path, { force: true })));
 }
 
+// The address the apps reach this server at.
+const baseUrl = (req) => config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
+
 // The link the apps use to open an uploaded file.
 function fileUrl(req, file) {
-  const base = config.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
   const relative = path.relative(config.uploadDir, file.path).split(path.sep).join('/');
-  return `${base}/uploads/${relative}`;
+  return `${baseUrl(req)}/uploads/${relative}`;
 }
 
-module.exports = { createUpload, checkFiles, fileUrl, uploadedFiles, removeUploadedFiles };
+module.exports = { createUpload, checkFiles, fileUrl, baseUrl, uploadedFiles, removeUploadedFiles };

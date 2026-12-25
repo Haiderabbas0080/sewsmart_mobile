@@ -7,6 +7,10 @@ const assert = require('node:assert/strict');
 
 const { request, store, createApp, freshData, tokenFor, bearer, FILES } = require('./helpers');
 
+const { randomUUID } = require('node:crypto');
+const sharp = require('sharp');
+const { previews } = require('../src/modules/try-on');
+
 const app = createApp();
 const as = (id) => bearer(tokenFor(id));
 const get = (url, id) => request(app).get(url).set(as(id));
@@ -159,5 +163,69 @@ describe('C3 reviews', () => {
     assert.deepEqual(sana.body.map((r) => r.id), ['REV001', 'REV002', 'REV010']);
     assert.equal(sana.body[0].order_id, 'ORD-1012');
     assert.equal((await get('/api/tailors/C001/reviews', 'C001')).status, 404);
+  });
+});
+
+describe('C2 sharing a try-on preview', () => {
+  // ORD-1001 is between C001 and its tailor.
+  async function readyPreview() {
+    const photo = await sharp({ create: { width: 400, height: 500, channels: 3, background: '#887766' } }).jpeg().toBuffer();
+    const { body } = await request(app).post('/api/ai/try-on').set(as('C001')).set('Idempotency-Key', randomUUID())
+      .field('style', 'frock').field('consent', 'true').field('disclosure_version', 'mock-1')
+      .attach('person', photo, 'a.jpg').attach('fabric', photo, 'b.jpg');
+    await previews.idle();
+    return body.id;
+  }
+  const path = (url) => new URL(url).pathname;
+
+  it('is opened by the customer and the tailor of the order, and by nobody else', async () => {
+    const order = await store.collection('orders').findOne({ customer_id: 'C001' });
+    const other = order.tailor_id === 'T002' ? 'T001' : 'T002';
+    const url = `/api/orders/${order.id}/messages`;
+    const id = await readyPreview();
+    const sent = await post(url, 'C001', { try_on_id: id, text: 'Frock' });
+    assert.equal(sent.status, 201);
+    assert.equal(sent.body.type, 'image');
+    assert.deepEqual(Object.keys(sent.body).sort(),
+      ['created_at', 'file_url', 'id', 'is_read', 'order_id', 'receiver_id', 'sender_id', 'text', 'type']);
+    const file = path(sent.body.file_url);
+    assert.equal(file, `${url}/${sent.body.id}/file`);
+
+    for (const user of ['C001', order.tailor_id]) {
+      const res = await get(file, user);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-type'], 'image/jpeg');
+      assert.equal(res.headers['cache-control'], 'private, no-store');
+    }
+    for (const user of ['C002', other]) assert.equal((await get(file, user)).status, 403);
+    assert.ok([401, 403].includes((await get(file, 'AD001')).status), 'not for the admin either');
+    assert.equal((await request(app).get(file)).status, 401);
+
+    const { preview_file: name } = await store.collection('messages').findById(sent.body.id);
+    for (const guess of [`/uploads/chat/${name}`, `/uploads/${name}`, `/uploads/../private/try-on/shared/${name}`]) {
+      assert.equal((await request(app).get(guess)).status, 404);
+    }
+    // Another order of the same customer does not lead to it.
+    const second = (await store.collection('orders').find({ customer_id: 'C001' })).find((o) => o.id !== order.id);
+    if (second) assert.equal((await get(`/api/orders/${second.id}/messages/${sent.body.id}/file`, 'C001')).status, 404);
+
+    // The copy in the chat stays when the preview is deleted.
+    assert.equal((await request(app).delete(`/api/ai/try-on/${id}`).set(as('C001'))).status, 204);
+    await previews.sweep();
+    assert.equal((await get(file, order.tailor_id)).status, 200);
+  });
+
+  it("refuses someone else's preview, one that is gone and one that does not exist", async () => {
+    const id = await readyPreview();
+    const foreign = await store.collection('orders').findOne({ customer_id: 'C002' });
+    assert.equal((await post(`/api/orders/${foreign.id}/messages`, 'C002', { try_on_id: id })).status, 404);
+    const own = await store.collection('orders').findOne({ customer_id: 'C001' });
+    const url = `/api/orders/${own.id}/messages`;
+    const before = await store.collection('messages').count();
+    assert.equal((await post(url, own.tailor_id, { try_on_id: id })).status, 404);
+    assert.equal((await post(url, 'C001', { try_on_id: 'TRY9999' })).status, 404);
+    await store.collection('try_ons').updateById(id, { expires_at: new Date(0).toISOString() });
+    assert.equal((await post(url, 'C001', { try_on_id: id })).status, 410);
+    assert.equal(await store.collection('messages').count(), before);
   });
 });
