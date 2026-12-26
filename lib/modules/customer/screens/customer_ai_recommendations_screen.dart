@@ -454,7 +454,7 @@ class _CustomerAiRecommendationsScreenState
                       'Search designs — e.g. "bridal lehenga", "anarkali"…',
                   hintStyle: GoogleFonts.poppins(
                       color: AppColors.textMuted, fontSize: 12),
-                  border: InputBorder.none,
+                  border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
                   contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 14),
                 ),

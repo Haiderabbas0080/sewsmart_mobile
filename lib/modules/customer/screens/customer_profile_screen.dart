@@ -307,6 +307,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
   void _showEditProfileDialog(UserModel user) {
     final nameCtrl = TextEditingController(text: user.name);
     final phoneCtrl = TextEditingController(text: user.phone);
+    final cityCtrl = TextEditingController(text: user.city ?? '');
     String? error;
     bool saving = false;
     showDialog(
@@ -316,6 +317,7 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
           Future<void> save() async {
             final name = nameCtrl.text.trim();
             final phone = phoneCtrl.text.trim();
+            final city = cityCtrl.text.trim();
             if (name.length < 2) {
               setDialog(() => error = 'Please enter your full name');
               return;
@@ -324,10 +326,15 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
               setDialog(() => error = 'Please enter a valid mobile number, e.g. 0300-1234567');
               return;
             }
+            if (city.isEmpty) {
+              setDialog(() => error = 'Please enter your city');
+              return;
+            }
             setDialog(() { saving = true; error = null; });
             final result = await AuthService().updateProfile(
               name: name == user.name ? null : name,
               phone: phone == user.phone ? null : phone,
+              city: city == user.city ? null : city,
             );
             if (!ctx.mounted) return;
             if (!result.success) {
@@ -363,6 +370,8 @@ class _CustomerProfileScreenState extends State<CustomerProfileScreen> {
                     ctrl: phoneCtrl,
                     keyboard: TextInputType.phone,
                     inputFormatters: Validators.mobileInput),
+                const SizedBox(height: 10),
+                AppTextField(hint: 'City', label: 'City', icon: Icons.location_city_rounded, ctrl: cityCtrl),
                 if (error != null) ...[
                   const SizedBox(height: 10),
                   Text(error!, style: GoogleFonts.poppins(color: AppColors.error, fontSize: 12)),

@@ -53,6 +53,30 @@ Also fixed, not reported by the testers:
 - The admin cancelling a paid order did not refund the customer. It now does. Seen on screen, backend tests.
 - After a refund through a dispute, the order still said "Paid". It now says refunded. Backend tests.
 
+## Full app check (26 December 2026)
+
+A live run of 77 API steps passed (sign-up for both roles, verification, order, payment, delivery, review, earnings, withdrawal, dispute, live stream, admin lists), and all 148 API calls in the two apps match a backend route. On screen: recommendations, try-on (test image service), measurements, explore, chat list, profile, place order, pay, tailor accept and status steps, delivery scheduling.
+
+| Found | Now | Checked |
+| --- | --- | --- |
+| Recommendations only matched keywords | A trained model (TF-IDF and matrix factorization), see [RECOMMENDATIONS.md](RECOMMENDATIONS.md) | Backend tests. On demo data it ties with "most popular". |
+| Three text fields showed a box inside a box | One box | Recommendations search and Measure seen on screen |
+| Chat list cards touched each other | Spaced | Not seen after the change |
+| The order list kept old statuses until pulled down | The Orders tab loads again when opened | Not seen after the change |
+| "Schedule Delivery" stayed after a slot was booked | It says "View Delivery" | Not seen after the change |
+| The app smoke test failed | Passes | App tests |
+
+### Second pass: admin panel and remaining screens
+
+On screen, on throwaway data: all 11 admin pages, a document request, a dispute refund and a new coupon; customer addresses, saved items, a review (the tailor's rating updated), payment methods, notifications, problem report form and city change; tailor profile, portfolio, pricing, earnings, a withdrawal, payout accounts, live setup and chat. The chat spacing, the Orders tab reload and the Live title field from the first pass are confirmed.
+
+| Found | Now | Checked |
+| --- | --- | --- |
+| A customer could not change their city after sign-up | City is in Edit Profile | Saved and read back from the server |
+| Running the backend tests with an email key in `.env` could send real emails | The tests blank the email settings | Backend tests |
+
+Not checked on screen: completing the sign-up form and its email code (covered by the live API run), uploading a photo, and the Android app.
+
 ## Refund rules
 
 | What happens | Payment |
@@ -74,4 +98,5 @@ Paid orders the admin cancelled before this change were not refunded, and this c
 - **Server setting.** Set `PRIVATE_UPLOAD_DIR` to a permanent folder, or CNIC files can be lost on a redeploy.
 - **Portfolio photos.** To replace the drawings, put photos in `backend/src/db/seed/pictures/portfolio/` with the same names.
 - **Camera message in the log.** Flipping very fast on Android can log "CameraController was used after being disposed". It comes from inside the camera package, and the camera kept working.
-- **App smoke test.** `test/widget_test.dart` fails with a pending timer. It failed before this work too.
+- **Payment screen wording.** It says "Payments are secured and encrypted", but no payment gateway is connected. Decide what it should say.
+- **Home screen "Active Order".** It can show an older order while a newer one is waiting for the customer to schedule delivery.

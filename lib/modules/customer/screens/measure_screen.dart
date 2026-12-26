@@ -544,7 +544,7 @@ class _MeasureField extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   fontSize: 16),
               decoration: const InputDecoration(
-                border: InputBorder.none,
+                border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
                 isDense: true,
                 contentPadding: EdgeInsets.zero,
               ),

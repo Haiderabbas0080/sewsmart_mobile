@@ -52,7 +52,12 @@ class _MainNavigationCustomerState extends State<MainNavigationCustomer> {
         child: SafeArea(
           child: BottomNavigationBar(
             currentIndex: _currentIndex,
-            onTap: (i) => setState(() => _currentIndex = i),
+            // The Orders tab loads again when opened: the other side may have
+            // changed an order since.
+            onTap: (i) {
+              setState(() => _currentIndex = i);
+              if (i == 2) AppRefresh.ordersChanged();
+            },
             backgroundColor: Colors.transparent,
             selectedItemColor: AppColors.primaryLight,
             unselectedItemColor: AppColors.textMuted,
@@ -120,9 +125,10 @@ class _CustomerChatListScreen extends StatelessWidget {
                         title: 'No conversations yet',
                         subtitle: 'Tap Chat on a tailor\'s profile, before or after you order',
                       )
-                    : ListView.builder(
+                    : ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         itemCount: orders.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (ctx, i) {
                           final o = orders[i];
                           return GlassCard(
@@ -240,7 +246,12 @@ class _MainNavigationTailorState extends State<MainNavigationTailor> {
         child: SafeArea(
           child: BottomNavigationBar(
             currentIndex: _currentIndex,
-            onTap: (i) => setState(() => _currentIndex = i),
+            // The Orders tab loads again when opened: the other side may have
+            // changed an order since.
+            onTap: (i) {
+              setState(() => _currentIndex = i);
+              if (i == 1) AppRefresh.ordersChanged();
+            },
             backgroundColor: Colors.transparent,
             selectedItemColor: AppColors.tealLight,
             unselectedItemColor: AppColors.textMuted,
@@ -311,9 +322,10 @@ class _TailorChatListScreen extends StatelessWidget {
                         title: 'No conversations yet',
                         subtitle: 'Customers can message you before and after they order',
                       )
-                    : ListView.builder(
+                    : ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 20),
                         itemCount: orders.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
                         itemBuilder: (ctx, i) {
                           final o = orders[i];
                           return GlassCard(

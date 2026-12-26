@@ -215,7 +215,7 @@ class _OrderCard extends StatelessWidget {
                   children: [
                     Icon(Icons.local_shipping_outlined, color: AppColors.success, size: 16),
                     const SizedBox(width: 8),
-                    Text('Schedule Delivery', style: GoogleFonts.poppins(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w600)),
+                    Text(order.deliverySlot == null ? 'Schedule Delivery' : 'View Delivery', style: GoogleFonts.poppins(color: AppColors.success, fontSize: 12, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),

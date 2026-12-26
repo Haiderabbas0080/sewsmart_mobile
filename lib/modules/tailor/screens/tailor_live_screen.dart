@@ -753,7 +753,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                           color: DarkColors.textMuted, fontSize: 12),
                       prefixIcon: const Icon(Icons.title_rounded,
                           color: DarkColors.tealLight, size: 18),
-                      border: InputBorder.none,
+                      border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, filled: false,
                       contentPadding: const EdgeInsets.symmetric(
                           vertical: 13, horizontal: 12),
                     ),
