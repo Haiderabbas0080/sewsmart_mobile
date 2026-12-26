@@ -21,6 +21,9 @@ process.env.SEWSMART_PREVIEW_ENABLED = 'true';
 process.env.SEWSMART_PREVIEW_PROVIDER = 'mock';
 process.env.SEWSMART_PREVIEW_MOCK_DELAY_MS = '0';
 process.env.GEMINI_API_KEY = '';
+// No test sends a real email, whatever your .env holds.
+process.env.BREVO_API_KEY = '';
+process.env.BREVO_SENDER_EMAIL = '';
 process.env.SEWSMART_IMAGE_MODEL = 'gemini-nano-banana-3';
 process.env.SEWSMART_PREVIEW_TIMEOUT_SECONDS = '90';
 process.env.SEWSMART_PREVIEW_DAILY_LIMIT_PER_USER = '9';
