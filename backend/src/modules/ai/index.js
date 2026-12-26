@@ -20,6 +20,7 @@ const { nowIso, DAY_MS } = require('../../common/time');
 const { newestFirst } = require('../../common/lists');
 const { requireRole } = require('../../middleware/auth');
 const { categoryFor, rank } = require('./match');
+const { build, personalScores, popularity, dot } = require('./model');
 
 defineIdKind('search', { collection: 'searches', prefix: 'S', digits: 4 });
 
@@ -27,6 +28,7 @@ const router = Router();
 const designs = store.collection('designs');
 const searches = store.collection('searches');
 const wishlist = store.collection('wishlist');
+const orders = store.collection('orders');
 const customersOnly = requireRole('customer');
 
 // A search repeated within this time is not counted again, so typing and
@@ -101,38 +103,42 @@ router.get('/searches/trending', customersOnly, async (req, res) => {
   res.json(trending);
 });
 
+// The trained model, kept until the data it learned from changes.
+let cached = { key: null, model: null };
+
+async function modelFor(all) {
+  const [saved, placed, made] = await Promise.all([wishlist.find(), orders.find(), searches.find()]);
+  const stamp = (list) => `${list.length}:${list.reduce((last, item) => (item.created_at > last ? item.created_at : last), '')}`;
+  const key = [stamp(all.map((d) => ({ created_at: d.id }))), stamp(saved), stamp(placed), stamp(made)].join('|');
+  if (cached.key !== key) cached = { key, model: build({ designs: all, wishlist: saved, orders: placed, searches: made }) };
+  return cached.model;
+}
+
 // GET /api/ai/recommendations?query=&limit=6
-// With a query: the designs most like it. Without one: the designs most like
-// the customer's recent searches, newer searches counting more. Without any
-// searches either: the designs saved most often by customers.
+// With a query: the designs that match it, ordered by how close their text is
+// to it and then by the customer's taste. Without one: the designs the model
+// scores highest for this customer. A customer with no history gets the most
+// popular designs (docs/RECOMMENDATIONS.md).
 router.get('/ai/recommendations', customersOnly, async (req, res) => {
   const query = validate.text(req.query.query, 'query', { required: false, max: 100 });
   const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 24, fallback: 6 });
   const all = await catalogue();
+  const model = await modelFor(all);
+  const recent = (await searches.find({ customer_id: req.user.id })).sort(newestFirst()).slice(0, RECENT_SEARCHES);
+  const own = personalScores(model, req.user.id, all, recent);
+  const byScore = (list, score) => [...list].sort((a, b) => score(b) - score(a));
 
   let picked;
   if (query) {
-    picked = rank(query, all);
+    const matched = rank(query, all);
     // Fill up with the rest of the same category.
     const category = categoryFor(query);
-    picked.push(...all.filter((design) => design.category === category && !picked.includes(design)));
+    matched.push(...all.filter((design) => design.category === category && !matched.includes(design)));
+    const wanted = model.text.query(query);
+    picked = byScore(matched, (d) => dot(wanted, model.text.items.get(d.id)) + 0.2 * (own.get(d.id) || 0));
   } else {
-    const recent = (await searches.find({ customer_id: req.user.id })).sort(newestFirst()).slice(0, RECENT_SEARCHES);
-    const points = new Map();
-    recent.forEach((item, position) => {
-      const weight = RECENT_SEARCHES - position;
-      rank(item.query, all).forEach((design, place) => {
-        points.set(design.id, (points.get(design.id) || 0) + weight * Math.max(1, 6 - place));
-      });
-    });
-    if (points.size) {
-      picked = all.filter((design) => points.has(design.id)).sort((a, b) => points.get(b.id) - points.get(a.id));
-    } else {
-      const saved = await wishlist.find();
-      const counts = new Map();
-      for (const item of saved) counts.set(item.design_id, (counts.get(item.design_id) || 0) + 1);
-      picked = [...all].sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0));
-    }
+    const popular = popularity(model);
+    picked = own.size ? byScore(all, (d) => own.get(d.id)) : byScore(all, (d) => popular.get(d.id) || 0);
   }
   res.json(picked.slice(0, limit).map(designView));
 });

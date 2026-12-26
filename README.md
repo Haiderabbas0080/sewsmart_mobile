@@ -10,6 +10,7 @@ SewSmart is an AI-powered tailoring marketplace that connects customers and tail
 | `sewsmart_admin/` | Flutter web admin panel | Connected to the API |
 | `backend/` | Node.js + Express REST API | All modules built, data kept in MongoDB |
 | `docs/API.md` | API contract between the apps and the backend | Admin panel and new mobile endpoints designed |
+| `docs/RECOMMENDATIONS.md` | How the recommendation model works and how well it does | Trained model, tested on demo data |
 | `docs/TESTER_ISSUES.md` | Every issue the testers reported, what changed and what is still open | Updated with each round of feedback |
 | `docs/TRY_ON.md` | Setup, costs and demo of the virtual try-on | Tested with the mock image service, and with the real one on one photo and one fabric |
 

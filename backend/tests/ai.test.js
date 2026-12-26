@@ -112,10 +112,22 @@ describe('I2 recommendations', () => {
     assert.equal(res.body[0].category, 'Bridal', 'the latest search was Bridal Lehenga');
   });
 
-  it('falls back to the most saved designs', async () => {
-    await store.collection('wishlist').insert({ id: 'C006:D017', customer_id: 'C006', design_id: 'D017', created_at: new Date().toISOString() });
-    const res = await get('/api/ai/recommendations?limit=1', 'C006');
-    assert.deepEqual(ids(res), ['D017']);
+  it('gives a customer with no history the most popular designs', async () => {
+    for (const name of ['orders', 'searches', 'wishlist']) {
+      for (const item of await store.collection(name).find()) await store.collection(name).deleteById(item.id);
+    }
+    for (const id of ['C001', 'C002']) {
+      await store.collection('wishlist').insert({ id: `${id}:D019`, customer_id: id, design_id: 'D019', created_at: new Date().toISOString() });
+    }
+    assert.deepEqual(ids(await get('/api/ai/recommendations?limit=1', 'C006')), ['D019']);
+  });
+
+  it('learns from what the customer saves', async () => {
+    const before = ids(await get('/api/ai/recommendations', 'C007'));
+    for (const id of ['D018', 'D020']) assert.equal((await post('/api/wishlist', { design_id: id }, 'C007')).status, 204);
+    const after = ids(await get('/api/ai/recommendations', 'C007'));
+    assert.notDeepEqual(after, before);
+    assert.ok(after.includes('D018') && after.includes('D020'), after.join());
   });
 
   it('checks the limit', async () => {

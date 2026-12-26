@@ -650,9 +650,7 @@ The searches made by the most customers in the last seven days, highest count fi
 
 **`GET /api/ai/recommendations?query=&limit=`**
 
-With `query`, the designs most similar to it, followed by the rest of its category. Without `query`, designs picked from the customer's ten latest searches, the newer ones counting more. A customer with no searches gets the designs saved most often. `limit` is 1 to 24 and defaults to 6. The catalogue holds the 24 designs of the mobile mock (decision 10).
-
-Similarity is worked out on the server without an outside AI service. The search is split into words. A design scores 3 for the same category, 2 for each word it shares with the search and 1 for each word that starts the same, such as embroid and embroidered.
+With `query`, the designs that match it, ordered by text similarity and then by the customer's taste, followed by the rest of its category. Without `query`, the designs the model scores highest for the customer, or the most popular ones when the customer has no history. The model is trained on the server from orders, saved designs and searches (TF-IDF and matrix factorization), without an outside AI service. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md).
 
 ```json
 [
