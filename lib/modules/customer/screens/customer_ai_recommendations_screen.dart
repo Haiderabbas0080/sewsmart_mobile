@@ -721,11 +721,12 @@ class _CustomerAiRecommendationsScreenState
       child: GridView.builder(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
           crossAxisSpacing: 12,
           mainAxisSpacing: 12,
-          childAspectRatio: 1.05,
+          // A height that follows the text size, not the screen's width.
+          mainAxisExtent: MediaQuery.textScalerOf(context).scale(176),
         ),
         itemCount: cards.length,
         itemBuilder: (_, i) => _DesignTile(
@@ -1030,7 +1031,8 @@ class _SearchBlock extends StatelessWidget {
         ),
         // ── Horizontal card strip ─────────────────────────────────────────────
         SizedBox(
-          height: 154,
+          // Grows with the phone's text size, so large text still fits.
+          height: MediaQuery.textScalerOf(context).scale(176),
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.only(left: 16, right: 8),

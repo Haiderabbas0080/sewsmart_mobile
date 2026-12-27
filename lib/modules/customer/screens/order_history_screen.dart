@@ -176,7 +176,7 @@ class _OrderCard extends StatelessWidget {
             children: [
               Icon(Icons.cut_rounded, color: AppColors.textMuted, size: 13),
               const SizedBox(width: 4),
-              Text(order.tailorName, style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
+              Expanded(child: Text(order.tailorName, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12))),
             ],
           ),
           const SizedBox(height: 12),

@@ -310,11 +310,13 @@ class _PaymentMethodsScreenState extends State<PaymentMethodsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(children: [
-                        Text(m.type,
+                        Flexible(child: Text(m.type,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 13)),
+                                fontSize: 13))),
                         if (m.isDefault) ...[
                           const SizedBox(width: 8),
                           Container(

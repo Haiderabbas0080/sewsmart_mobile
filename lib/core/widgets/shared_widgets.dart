@@ -98,11 +98,14 @@ class AppTextField extends StatelessWidget {
     child: TextField(
       controller: ctrl, obscureText: obscure, keyboardType: keyboard,
       maxLines: maxLines, onChanged: onChanged, inputFormatters: inputFormatters,
+      // The keyboard's button moves to the next field.
+      textInputAction: maxLines == 1 ? TextInputAction.next : TextInputAction.newline,
       style: GoogleFonts.poppins(color: AppColors.textPrimary, fontSize: 14),
       decoration: InputDecoration(
         hintText: hint, labelText: label,
         prefixIcon: icon != null ? Icon(icon, color: AppColors.textMuted, size: 18) : null,
-        suffixIcon: suffix,
+        // Next skips the button inside a field, such as show password.
+        suffixIcon: suffix == null ? null : ExcludeFocus(child: suffix!),
       ),
     ),
   );

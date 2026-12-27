@@ -232,8 +232,12 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          // The badges move to a second line when a long status doesn't fit.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 6,
             children: [
               Text(_order.id, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
               Row(mainAxisSize: MainAxisSize.min, children: [
@@ -250,7 +254,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
             children: [
               Icon(Icons.cut_rounded, color: AppColors.textMuted, size: 13),
               const SizedBox(width: 4),
-              Text(_order.tailorName, style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
+              Expanded(child: Text(_order.tailorName, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12))),
             ],
           ),
           const SizedBox(height: 12),

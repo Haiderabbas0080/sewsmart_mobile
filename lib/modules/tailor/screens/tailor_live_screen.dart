@@ -627,7 +627,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                           color: DarkColors.textPrimary, size: 20),
                     ),
                     const SizedBox(width: 4),
-                    Column(crossAxisAlignment: CrossAxisAlignment.start,
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                       Text('Live Stream', style: GoogleFonts.poppins(
                           color: DarkColors.textPrimary,
@@ -635,7 +635,7 @@ class _TailorLiveScreenState extends State<TailorLiveScreen>
                       Text('Show your work live, get orders and gifts',
                           style: GoogleFonts.poppins(
                               color: DarkColors.textMuted, fontSize: 11)),
-                    ]),
+                    ])),
                   ]),
                 ),
 

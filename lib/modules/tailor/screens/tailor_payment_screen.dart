@@ -361,11 +361,13 @@ class _TailorPaymentScreenState extends State<TailorPaymentScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(children: [
-                        Text(_typeName(m.type),
+                        Flexible(child: Text(_typeName(m.type),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 13)),
+                                fontSize: 13))),
                         if (m.isDefault) ...[
                           const SizedBox(width: 8),
                           Container(

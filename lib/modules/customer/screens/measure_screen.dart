@@ -526,7 +526,8 @@ class _MeasureField extends StatelessWidget {
               Icon(icon, color: AppColors.textMuted, size: 11),
               const SizedBox(width: 3),
               Expanded(
-                child: Text(label,
+                // The unit is shown on the right, so not in the name as well.
+                child: Text(label.replaceAll(' (kg)', ''),
                     style: GoogleFonts.poppins(
                         color: AppColors.textMuted, fontSize: 10),
                     overflow: TextOverflow.ellipsis),

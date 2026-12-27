@@ -241,11 +241,11 @@ class TailorListCard extends StatelessWidget {
                       children: [
                         Icon(Icons.location_on_outlined, color: AppColors.textMuted, size: 13),
                         const SizedBox(width: 2),
-                        Text(tailor.city, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+                        Flexible(child: Text(tailor.city, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11))),
                         const SizedBox(width: 8),
                         Icon(Icons.check_circle_outline, color: AppColors.textMuted, size: 12),
                         const SizedBox(width: 2),
-                        Text('${tailor.totalOrders} orders', style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+                        Flexible(child: Text('${tailor.totalOrders} orders', maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11))),
                       ],
                     ),
                   ],

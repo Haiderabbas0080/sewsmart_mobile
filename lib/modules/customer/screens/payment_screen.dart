@@ -351,7 +351,7 @@ class _PaymentScreenState extends State<PaymentScreen> with SingleTickerProvider
               children: [
                 Icon(m['icon'] as IconData, color: selected ? color : AppColors.textMuted, size: 20),
                 const SizedBox(width: 8),
-                Text(m['label'] as String, style: GoogleFonts.poppins(color: selected ? color : AppColors.textSecondary, fontWeight: selected ? FontWeight.w600 : FontWeight.normal, fontSize: 11)),
+                Flexible(child: Text(m['label'] as String, maxLines: 2, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: selected ? color : AppColors.textSecondary, fontWeight: selected ? FontWeight.w600 : FontWeight.normal, fontSize: 11))),
               ],
             ),
           ),

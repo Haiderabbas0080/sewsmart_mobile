@@ -375,6 +375,8 @@ class _TailorChatScreenState extends State<TailorChatScreen> {
                 textInputAction: TextInputAction.newline,
                 decoration: InputDecoration(
                   hintText: 'Type a message...',
+                  // The rounded box around the field draws the background.
+                  filled: false,
                   hintStyle: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 13),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,

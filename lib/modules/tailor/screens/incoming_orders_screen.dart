@@ -283,7 +283,8 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
         dividerColor: Colors.transparent,
         tabs: [
           Tab(
-            child: Row(
+            // Shrinks on a narrow phone or with large text.
+            child: FittedBox(fit: BoxFit.scaleDown, child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const Text('Pending'),
@@ -302,11 +303,11 @@ class _IncomingOrdersScreenState extends State<IncomingOrdersScreen>
                   ),
                 ],
               ],
-            ),
+            )),
           ),
-          const Tab(text: 'In Progress'),
-          const Tab(text: 'Completed'),
-          const Tab(text: 'Closed'),
+          const Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('In Progress'))),
+          const Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Completed'))),
+          const Tab(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Closed'))),
         ],
       ),
     );

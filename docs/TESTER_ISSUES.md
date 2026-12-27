@@ -75,7 +75,26 @@ On screen, on throwaway data: all 11 admin pages, a document request, a dispute 
 | A customer could not change their city after sign-up | City is in Edit Profile | Saved and read back from the server |
 | Running the backend tests with an email key in `.env` could send real emails | The tests blank the email settings | Backend tests |
 
-Not checked on screen: completing the sign-up form and its email code (covered by the live API run), uploading a photo, and the Android app.
+Not checked in this pass: completing the sign-up form and its email code, uploading a photo, and the Android app. The next section covers the first two.
+
+## QA pass over every screen (27 December 2026)
+
+Every customer and tailor screen was drawn by an automated test against a test server: on a small phone, with large text and in dark mode. This is not the same as a phone, and the throwaway test scripts are not in the repository.
+
+| Found | Now | Checked |
+| --- | --- | --- |
+| Text ran off the screen with large text or on a small phone: home, Explore, orders, order tracking, AI designs, payment, payment methods, payout accounts, live setup and the tailor's order tabs | Text wraps or is shortened, and cards grow with the text size | No layout errors on the three phone setups |
+| The keyboard had no Next button on forms | Next moves to the following field and skips the show password button | Sign-up form |
+| The chat message box had a second box inside it | One rounded box | Picture of the screen |
+| A long shop name touched both edges of the tailor's profile | It has a margin | Picture of the screen |
+| Weight showed its unit twice | The name is "Weight", with "kg" beside it | Picture of the screen |
+
+Also checked, with nothing to fix:
+
+- Sign-up with its code, for a customer and a tailor.
+- Forgot password, the code and the new password.
+- Uploads: profile picture, chat picture, design picture on an order, try-on, portfolio sample and verification documents. The files were sent by the test, so the phone's own photo and file pickers were not used.
+- Tapping the controls first visible on each screen: every screen they open has a way back.
 
 ## Refund rules
 

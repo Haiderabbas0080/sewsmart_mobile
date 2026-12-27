@@ -439,7 +439,8 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 160,
+            // Grows with the phone's text size.
+            height: MediaQuery.textScalerOf(context).scale(164),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -518,7 +519,7 @@ class _TailorListCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(tailor.name, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                    Flexible(child: Text(tailor.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13))),
                     if (tailor.isVerified) ...[
                       const SizedBox(width: 4),
                       Icon(Icons.verified_rounded, color: AppColors.info, size: 14),
@@ -529,7 +530,7 @@ class _TailorListCard extends StatelessWidget {
                   children: [
                     Icon(Icons.location_on_outlined, color: AppColors.textMuted, size: 12),
                     const SizedBox(width: 2),
-                    Text(tailor.city, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11)),
+                    Flexible(child: Text(tailor.city, maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11))),
                     const SizedBox(width: 8),
                     StarRating(rating: tailor.rating, size: 11),
                   ],

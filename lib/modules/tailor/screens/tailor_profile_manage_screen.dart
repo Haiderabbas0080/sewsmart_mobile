@@ -509,7 +509,9 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
             ],
           ),
           const SizedBox(height: 12),
-          Row(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Flexible(
@@ -525,6 +527,7 @@ class _TailorProfileManageScreenState extends State<TailorProfileManageScreen>
                 Icon(Icons.verified_rounded, color: AppColors.info, size: 18),
               ],
             ],
+            ),
           ),
           const SizedBox(height: 4),
           GestureDetector(
