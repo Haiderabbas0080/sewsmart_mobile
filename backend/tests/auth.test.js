@@ -93,6 +93,26 @@ describe('sign-up codes', () => {
 });
 
 describe('register', () => {
+  it('refuses an email or phone that already has an account, before sending a code', async () => {
+    await confirmCode();
+    assert.equal((await post('/api/auth/register', customer)).status, 201);
+    delivered = [];
+    const email = await post('/api/auth/send-otp', { phone: '0302 1112223', email: 'hina@example.com' });
+    assert.equal(email.status, 409);
+    assert.equal(email.body.message, 'An account with this email already exists');
+    const phone = await post('/api/auth/send-otp', { phone: customer.phone, email: 'other@example.com' });
+    assert.equal(phone.status, 409);
+    assert.equal(phone.body.message, 'An account with this phone number already exists');
+    assert.deepEqual(delivered, []);
+  });
+
+  it('makes one account when the same sign-up arrives twice at once', async () => {
+    await confirmCode();
+    const both = await Promise.all([post('/api/auth/register', customer), post('/api/auth/register', customer)]);
+    assert.equal(both.filter((res) => res.status === 201).length, 1);
+    assert.equal(await store.collection('users').count({ email: 'hina@example.com' }), 1);
+  });
+
   it('signs up a customer whose email code was confirmed', async () => {
     assert.equal((await post('/api/auth/register', customer)).status, 400);
     await confirmCode();

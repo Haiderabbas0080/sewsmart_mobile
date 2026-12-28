@@ -100,10 +100,33 @@ describe('I2 recommendations', () => {
   it('returns the designs most like the query with the fields DesignModel reads', async () => {
     const res = await get('/api/ai/recommendations?query=bridal%20lehenga');
     assert.equal(res.status, 200);
-    assert.equal(res.body.length, 4, 'every Bridal design, the best match first');
+    assert.deepEqual(res.body.map((design) => design.id).sort(), ['D001', 'D002'], 'the lehengas only, not every Bridal design');
     assert.equal(res.body[0].id, 'D001');
     assert.deepEqual(Object.keys(res.body[0]).sort(), ['category', 'id', 'image_url', 'name', 'price_max', 'price_min']);
     assert.deepEqual(ids(await get('/api/ai/recommendations?query=denim%20jacket&limit=1')), ['D020']);
+  });
+
+  it('shows the kind of clothing that was typed, in either spelling', async () => {
+    const found = async (query) => (await get(`/api/ai/recommendations?limit=100&query=${encodeURIComponent(query)}`)).body;
+    const suits = await found('shalwar qameez');
+    assert.ok(suits.length >= 8);
+    assert.deepEqual(ids({ body: suits }), ids({ body: await found('Shalwar Kameez') }));
+    const frocks = await found('frocks');
+    assert.ok(frocks.length >= 8 && frocks.every((design) => /frock|maxi|gown/i.test(design.name)), frocks.map((d) => d.name).join());
+    assert.deepEqual(ids({ body: await found('black frock') }).sort(), ids({ body: frocks }).sort(), 'no black frock, so every frock');
+    assert.ok((await found('s')).length > 0, 'one letter already finds designs');
+    assert.deepEqual(await found('zzzz'), []);
+  });
+
+  it('gives the designs like one design, without that design', async () => {
+    const like = (await get('/api/ai/recommendations?like=D009&limit=5')).body;
+    assert.equal(like.length, 5);
+    assert.ok(!like.some((design) => design.id === 'D009') && /frock/i.test(like[0].name));
+    assert.equal((await get('/api/ai/recommendations?like=D999')).status, 404);
+  });
+
+  it('gives every design when nothing is typed', async () => {
+    assert.equal((await get('/api/ai/recommendations?limit=100')).body.length, 45);
   });
 
   it("follows the customer's recent searches without a query", async () => {

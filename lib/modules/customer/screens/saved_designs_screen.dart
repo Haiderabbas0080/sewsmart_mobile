@@ -5,6 +5,7 @@ import '../../../core/widgets/shared_widgets.dart';
 import '../../../core/models/app_models.dart';
 import '../../../core/utils/app_refresh.dart';
 import '../services/customer_service.dart';
+import '../widgets/design_grid.dart';
 import 'browse_tailors_screen.dart';
 import 'customer_ai_recommendations_screen.dart';
 
@@ -260,16 +261,12 @@ class _SavedDesignCard extends StatelessWidget {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0.08)],
-                      ),
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => DesignScreen(design: design)),
                     ),
-                    child: Center(child: Icon(_categoryIcon(design.category), color: color, size: 44)),
+                    child: DesignPicture(design: design, radius: 16),
                   ),
                 ),
                 Positioned(
@@ -309,7 +306,7 @@ class _SavedDesignCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Rs ${_money(design.priceMin)} – ${_money(design.priceMax)}',
+                  designPrice(design),
                   style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 11),
                 ),
                 const SizedBox(height: 8),
@@ -355,32 +352,4 @@ Color _categoryColor(String category) {
     default:
       return AppColors.primaryLight;
   }
-}
-
-IconData _categoryIcon(String category) {
-  switch (category) {
-    case 'Bridal':
-      return Icons.diamond_rounded;
-    case 'Formal':
-      return Icons.business_center_rounded;
-    case 'Eastern':
-      return Icons.layers_rounded;
-    case 'Western':
-      return Icons.nightlife_rounded;
-    case 'Casual':
-      return Icons.wb_sunny_rounded;
-    default:
-      return Icons.checkroom_rounded;
-  }
-}
-
-// 4500 as "4,500".
-String _money(double value) {
-  final digits = value.round().toString();
-  final out = StringBuffer();
-  for (var i = 0; i < digits.length; i++) {
-    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
-    out.write(digits[i]);
-  }
-  return out.toString();
 }

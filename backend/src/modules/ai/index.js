@@ -10,6 +10,8 @@
 //   POST   /api/wishlist                   { design_id }
 //   DELETE /api/wishlist/:designId
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { Router } = require('express');
 
 const store = require('../../db/store');
@@ -19,7 +21,8 @@ const { nextId, defineIdKind } = require('../../common/ids');
 const { nowIso, DAY_MS } = require('../../common/time');
 const { newestFirst } = require('../../common/lists');
 const { requireRole } = require('../../middleware/auth');
-const { categoryFor, rank } = require('./match');
+const { categoryFor, search, similar } = require('./match');
+const { fileLink } = require('../../middleware/upload');
 const { build, personalScores, popularity, dot } = require('./model');
 
 defineIdKind('search', { collection: 'searches', prefix: 'S', digits: 4 });
@@ -36,14 +39,18 @@ const customersOnly = requireRole('customer');
 const REPEAT_MS = 10 * 60 * 1000;
 const RECENT_SEARCHES = 10;
 
-function designView(design) {
+const PICTURES = path.join(__dirname, '..', '..', 'db', 'seed', 'pictures', 'designs');
+
+function designView(req, design) {
+  const demo = fs.existsSync(path.join(PICTURES, `${design.id}.jpg`)) ? `/demo/designs/${design.id}.jpg` : null;
+  const link = design.image_url ?? demo;
   return {
     id: design.id,
     name: design.name,
     category: design.category,
     price_min: design.price_min,
     price_max: design.price_max,
-    image_url: design.image_url ?? null,
+    image_url: link ? fileLink(req, link) : null,
   };
 }
 
@@ -121,33 +128,37 @@ async function modelFor(all) {
 // popular designs (docs/RECOMMENDATIONS.md).
 router.get('/ai/recommendations', customersOnly, async (req, res) => {
   const query = validate.text(req.query.query, 'query', { required: false, max: 100 });
-  const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 24, fallback: 6 });
+  const limit = validate.integer(req.query.limit, 'limit', { min: 1, max: 100, fallback: 6 });
   const all = await catalogue();
   const model = await modelFor(all);
   const recent = (await searches.find({ customer_id: req.user.id })).sort(newestFirst()).slice(0, RECENT_SEARCHES);
   const own = personalScores(model, req.user.id, all, recent);
   const byScore = (list, score) => [...list].sort((a, b) => score(b) - score(a));
 
+  const like = validate.text(req.query.like, 'like', { required: false, max: 20 });
+
   let picked;
-  if (query) {
-    const matched = rank(query, all);
-    // Fill up with the rest of the same category.
-    const category = categoryFor(query);
-    matched.push(...all.filter((design) => design.category === category && !matched.includes(design)));
+  if (like) {
+    const design = all.find((item) => item.id === like);
+    if (!design) throw notFound('Design not found');
+    picked = similar(design, all);
+  } else if (query) {
     const wanted = model.text.query(query);
-    picked = byScore(matched, (d) => dot(wanted, model.text.items.get(d.id)) + 0.2 * (own.get(d.id) || 0));
+    picked = byScore(search(query, all), (d) => dot(wanted, model.text.items.get(d.id)) + 0.2 * (own.get(d.id) || 0));
   } else {
+    // Every design, so the feed can be scrolled: what suits the customer first,
+    // then what is popular.
     const popular = popularity(model);
-    picked = own.size ? byScore(all, (d) => own.get(d.id)) : byScore(all, (d) => popular.get(d.id) || 0);
+    picked = byScore(all, (d) => (own.get(d.id) || 0) * 1000 + (popular.get(d.id) || 0));
   }
-  res.json(picked.slice(0, limit).map(designView));
+  res.json(picked.slice(0, limit).map((design) => designView(req, design)));
 });
 
 // GET /api/wishlist — the latest saved first.
 router.get('/wishlist', customersOnly, async (req, res) => {
   const saved = (await wishlist.find({ customer_id: req.user.id })).sort(newestFirst());
   const byId = new Map((await catalogue()).map((design) => [design.id, design]));
-  res.json(saved.map((item) => byId.get(item.design_id)).filter(Boolean).map(designView));
+  res.json(saved.map((item) => byId.get(item.design_id)).filter(Boolean).map((design) => designView(req, design)));
 });
 
 // POST /api/wishlist — saving twice is not an error.

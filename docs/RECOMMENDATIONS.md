@@ -7,7 +7,7 @@ The app recommends designs on the AI Recommendations screen. The model is traine
 1. **Signals.** Each customer's orders (weight 4), saved designs (3) and searches (1) are turned into "customer acted on design" with a weight. Older actions count less (half after 30 days). Cancelled and rejected orders are skipped.
 2. **Content part.** Each design name and category becomes a TF-IDF vector. A customer's profile is the weighted sum of the vectors of what they acted on and searched for, compared by cosine similarity.
 3. **Collaborative part.** Matrix factorization, trained by gradient descent: every customer and design gets 6 learned numbers, so that customers with similar actions get similar designs.
-4. **Blend.** Score = 0.6 x content + 0.4 x collaborative. A customer with no history gets the most popular designs. A search shows the matching designs, ordered by text similarity and then taste.
+4. **Blend.** Score = 0.6 x content + 0.4 x collaborative. A customer with no history gets the most popular designs. A search shows the designs that have every word typed, or else those of the same kind of clothing, ordered by text similarity and then taste.
 
 The model is trained again when the data changes. A fixed random seed gives the same result for the same data.
 

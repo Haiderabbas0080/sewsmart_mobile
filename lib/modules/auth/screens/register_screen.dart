@@ -109,7 +109,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _errorMsg = res.emailed ? null : _notEmailed;
       });
     } else {
-      setState(() => _errorMsg = 'The code could not be sent. Check the email address and try again.');
+      setState(() => _errorMsg = res.error ?? 'The code could not be sent. Check the email address and try again.');
     }
   }
 
@@ -135,7 +135,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           _errorMsg = _notEmailed;
         }
       } else {
-        _errorMsg = 'The code could not be sent. Please try again.';
+        _errorMsg = res.error ?? 'The code could not be sent. Please try again.';
       }
     });
   }

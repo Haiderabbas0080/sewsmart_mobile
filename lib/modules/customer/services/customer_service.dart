@@ -373,10 +373,12 @@ class CustomerService {
       );
 
   // GET /api/ai/recommendations?query=&limit=. Without a query the API picks
-  // designs from the customer's own searches.
-  Future<List<DesignModel>> getRecommendations({String? query, int limit = 6}) => _try(
+  // designs from the customer's own searches. With `like`, the designs closest
+  // to that one.
+  Future<List<DesignModel>> getRecommendations({String? query, String? like, int limit = 6}) => _try(
         () async => (await _api.getList('/ai/recommendations', query: {
           'query': (query ?? '').trim(),
+          'like': ?like,
           'limit': limit,
         }))
             .map(DesignModel.fromJson)

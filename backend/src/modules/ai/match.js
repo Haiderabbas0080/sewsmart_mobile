@@ -19,7 +19,15 @@ const CATEGORY_WORDS = [
 const SAME_WORD = {
   lehnga: 'lehenga', nikah: 'nikkah', barat: 'baraat', salwar: 'shalwar', kid: 'kids',
   children: 'kids', bride: 'bridal', wedding: 'bridal', embroidery: 'embroidered', printed: 'print',
+  // Other spellings and plurals.
+  qameez: 'kameez', qamees: 'kameez', kamiz: 'kameez', kamees: 'kameez', shalwaar: 'shalwar',
+  frocks: 'frock', suits: 'suit', lehengas: 'lehenga', kurtas: 'kurta', kurtis: 'kurti', sherwanis: 'sherwani',
+  ghararas: 'gharara', shararas: 'sharara', maxis: 'maxi', gowns: 'gown', dresses: 'dress',
 };
+
+// Words that name a kind of clothing.
+const GARMENTS = ['shalwar', 'kameez', 'frock', 'anarkali', 'lehenga', 'gharara', 'sharara', 'maxi', 'gown',
+  'sherwani', 'kurta', 'kurti', 'waistcoat', 'blazer', 'jacket', 'palazzo', 'dress'];
 
 const IGNORED = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'with', 'set', 'dress', 'outfit']);
 
@@ -34,7 +42,7 @@ function words(text) {
 
 // The category of a search, or General when no word points to one.
 function categoryFor(query) {
-  const found = String(query).toLowerCase().split(/[^a-z0-9]+/);
+  const found = String(query).toLowerCase().split(/[^a-z0-9]+/).map((word) => SAME_WORD[word] || word);
   let best = 'General';
   let bestCount = 0;
   for (const [category, list] of CATEGORY_WORDS) {
@@ -72,4 +80,36 @@ function rank(query, designs) {
     .map((item) => item.design);
 }
 
-module.exports = { categoryFor, score, rank, words };
+// The designs a search shows. A word counts from its first letters, so "s"
+// already finds shalwar and sherwani. Designs with every word come first; when
+// none has them all, such as a colour a frock does not come in, the kind of
+// clothing decides.
+function search(query, designs) {
+  const typed = String(query).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((word) => SAME_WORD[word] || word);
+  const useful = typed.filter((word) => !['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'with'].includes(word));
+  const terms = useful.length ? useful : typed;
+  if (!terms.length) return [];
+  const about = new Map(designs.map((design) => [design, words(`${design.name} ${design.category} ${design.tags ?? ''}`)]));
+  const has = (design, term) => about.get(design).some((word) => word.startsWith(term));
+
+  const all = designs.filter((design) => terms.every((term) => has(design, term)));
+  if (all.length) return all;
+  const garments = terms.filter((term) => GARMENTS.includes(term));
+  const wanted = garments.length ? garments : terms.filter((term) => term.length > 2);
+  const some = designs.filter((design) => wanted.some((term) => has(design, term)));
+  return some.length ? some : rank(query, designs);
+}
+
+// The designs closest to one design: the same kind of clothing counts most,
+// then the other shared words and the category.
+function similar(design, designs) {
+  const about = (item) => new Set(words(`${item.name} ${item.tags ?? ''}`));
+  const own = about(design);
+  const points = (item) => [...about(item)].filter((word) => own.has(word))
+    .reduce((sum, word) => sum + (GARMENTS.includes(word) ? 3 : 1), item.category === design.category ? 2 : 0);
+  return designs
+    .filter((item) => item.id !== design.id && points(item) > 0)
+    .sort((a, b) => points(b) - points(a));
+}
+
+module.exports = { categoryFor, score, rank, search, similar, words };

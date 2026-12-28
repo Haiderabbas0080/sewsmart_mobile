@@ -10,6 +10,7 @@ const path = require('node:path');
 const config = require('../config');
 const store = require('./store');
 const demoPortfolio = require('./seed/portfolio');
+const demoDesigns = require('./seed/designs');
 
 // payment_status (unpaid, paid, refunded) arrived after orders were already
 // saved. An older order takes it from its payments: a completed payment means
@@ -69,11 +70,28 @@ async function makeDocumentsPrivate() {
   return old.length;
 }
 
+// The design catalogue has grown and gained search words. Adds the new demo
+// designs and the words to a database that already holds the first ones.
+async function updateDemoDesigns() {
+  const designs = store.collection('designs');
+  if (!(await designs.findById('D001'))) return 0;
+  let changed = 0;
+  for (const demo of demoDesigns) {
+    const saved = await designs.findById(demo.id);
+    if (!saved) await designs.insert(demo);
+    else if (saved.tags === undefined && saved.name === demo.name) await designs.updateById(demo.id, { tags: demo.tags });
+    else continue;
+    changed += 1;
+  }
+  return changed;
+}
+
 async function upgradeData() {
   const orders = await addPaymentStatus();
   const pictures = await addDemoPictures();
   const documents = await makeDocumentsPrivate();
-  return { orders, pictures, documents };
+  const designs = await updateDemoDesigns();
+  return { orders, pictures, documents, designs };
 }
 
 module.exports = { upgradeData };

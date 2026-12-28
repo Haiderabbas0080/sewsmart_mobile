@@ -93,6 +93,13 @@ async function phoneTaken(mobile, exceptId) {
   return Boolean(owner);
 }
 
+// One account per email and per mobile number. Checked before the code is
+// sent, so sign-up stops at the first step, and again when the account is made.
+async function refuseTaken(mail, mobile) {
+  if (await users.findOne({ email: mail, deleted_at: null })) throw conflict('An account with this email already exists');
+  if (await phoneTaken(mobile)) throw conflict('An account with this phone number already exists');
+}
+
 // POST /api/auth/send-otp
 router.post('/auth/send-otp', async (req, res) => {
   const body = validate.body(req);
@@ -100,6 +107,7 @@ router.post('/auth/send-otp', async (req, res) => {
   // The code is emailed, and sign-up must use the same email.
   const email = validate.email(body.email);
   const name = body.name ? validate.text(body.name, 'name', { max: 80, fallback: '' }) : null;
+  await refuseTaken(email, phone);
   // Emailed with Brevo when it is set up. The code is also written to the
   // server window, so the team can test without email.
   const result = await codes.sendOtp(phone, { email, name, channel: 'email' });
@@ -143,8 +151,10 @@ router.post('/auth/register', async (req, res) => {
     extra.review_count = 0;
   }
 
-  if (await users.findOne({ email: mail, deleted_at: null })) throw conflict('An account with this email already exists');
-  if (await phoneTaken(mobile)) throw conflict('An account with this phone number already exists');
+  // Hashed before the check: the hash is slow, and two sign-ups sent together
+  // could otherwise both pass the check.
+  const passwordHash = await bcrypt.hash(pass, config.bcryptRounds);
+  await refuseTaken(mail, mobile);
   // Customers and tailors both confirm their email with the code first.
   if (!(await codes.signUpVerified(mobile, mail))) {
     throw badRequest('Confirm your email with the code we sent first');
@@ -162,7 +172,7 @@ router.post('/auth/register', async (req, res) => {
     // A customer is verified by the email code. A tailor also waits for the
     // admin to check their documents (4.5).
     is_verified: role === 'customer',
-    password_hash: await bcrypt.hash(pass, config.bcryptRounds),
+    password_hash: passwordHash,
     created_at: nowIso(),
     deleted_at: null,
     ...extra,

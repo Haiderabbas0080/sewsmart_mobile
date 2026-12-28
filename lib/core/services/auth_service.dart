@@ -21,7 +21,10 @@ class OtpSendResult {
   final bool ok;
   final String channel;
   final String destination;
-  const OtpSendResult({required this.ok, required this.channel, required this.destination});
+  // Why the code was not sent, when it is something the user can change, such
+  // as an email that already has an account.
+  final String? error;
+  const OtpSendResult({required this.ok, required this.channel, required this.destination, this.error});
 
   bool get emailed => channel == 'email';
 }
@@ -108,8 +111,8 @@ class AuthService {
         channel: (res['channel'] as String?) ?? 'log',
         destination: (res['destination'] as String?) ?? email,
       );
-    } on ApiException {
-      return OtpSendResult(ok: false, channel: 'log', destination: email);
+    } on ApiException catch (e) {
+      return OtpSendResult(ok: false, channel: 'log', destination: email, error: e.status == 409 ? e.message : null);
     }
   }
 

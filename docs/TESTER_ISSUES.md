@@ -96,6 +96,15 @@ Also checked, with nothing to fix:
 - Uploads: profile picture, chat picture, design picture on an order, try-on, portfolio sample and verification documents. The files were sent by the test, so the phone's own photo and file pickers were not used.
 - Tapping the controls first visible on each screen: every screen they open has a way back.
 
+## Round 4 (27 December 2026)
+
+| Reported | What was done | State |
+| --- | --- | --- |
+| Mirha Fatima's email already had an account, but sign-up with it went ahead. Email and phone should each be unique. | The server already refused the second account at the last step, but sent a code and moved on first. It now refuses at the first step, with "An account with this email already exists" or "... phone number already exists". Two sign-ups sent at the same moment can no longer both succeed. The team database holds no duplicate emails or phones. | Fixed, covered by tests |
+| Design recommendations should work like Pinterest: searching "shalwar qameez" or "frock" shows many such designs. | The screen is now a search box, idea and recent-search chips, and a two-column picture grid. A tap opens the design with "Find Tailors" and "More like this". `qameez` and plurals are understood. The catalogue grew from 24 to 45 designs. | Fixed, checked on screen |
+| Design pictures do not show. | The catalogue never had pictures. The app and server now show `backend/src/db/seed/pictures/designs/<design id>.jpg`. | **Open: the picture files are still to be added** |
+| Remove the try-on attached to recommendations. | The "Preview on me" button is gone from recommendations. Try-On is still on the home screen. | Fixed |
+
 ## Refund rules
 
 | What happens | Payment |
@@ -115,6 +124,7 @@ Paid orders the admin cancelled before this change were not refunded, and this c
 - **Real phone check.** Try the camera flip (3.10) and the location button (2.7) on a real phone.
 - **Not seen on screen yet.** The Withdrawn and New Orders cards, the Withdraw confirmation, a tailor's rating changing right after a review, and the admin panel's message after it approves a document update.
 - **Server setting.** Set `PRIVATE_UPLOAD_DIR` to a permanent folder, or CNIC files can be lost on a redeploy.
+- **Design photos.** Add one picture per design, named after its ID (the list is in `backend/src/db/seed/designs.js`). Until then each design shows a hanger tile.
 - **Portfolio photos.** To replace the drawings, put photos in `backend/src/db/seed/pictures/portfolio/` with the same names.
 - **Camera message in the log.** Flipping very fast on Android can log "CameraController was used after being disposed". It comes from inside the camera package, and the camera kept working.
 - **Payment screen wording.** It says "Payments are secured and encrypted", but no payment gateway is connected. Decide what it should say.

@@ -204,7 +204,7 @@ Phone numbers are accepted as `03001234567`, `0300-1234567`, `+92 300 1234567` o
 }
 ```
 
-Emails a 4-digit code to a customer or tailor who is signing up. `phone` and `email` are required, `name` is optional. The code is emailed through Brevo when the server is set up for it (`BREVO_API_KEY` and `BREVO_SENDER_EMAIL` in `backend/.env`), and is also written to the server log so the team can test without email. The code belongs to this phone and email: sign-up must use the same email. The code expires after 10 minutes, and sending again replaces it. `400` when the phone or the email is missing or not valid.
+Emails a 4-digit code to a customer or tailor who is signing up. `phone` and `email` are required, `name` is optional. The code is emailed through Brevo when the server is set up for it (`BREVO_API_KEY` and `BREVO_SENDER_EMAIL` in `backend/.env`), and is also written to the server log so the team can test without email. The code belongs to this phone and email: sign-up must use the same email. The code expires after 10 minutes, and sending again replaces it. `400` when the phone or the email is missing or not valid. `409` when the email or the phone number already has an account, and no code is sent.
 
 Returns `200` with where the code went:
 
@@ -648,9 +648,9 @@ The searches made by the most customers in the last seven days, highest count fi
 ]
 ```
 
-**`GET /api/ai/recommendations?query=&limit=`**
+**`GET /api/ai/recommendations?query=&like=&limit=`**
 
-With `query`, the designs that match it, ordered by text similarity and then by the customer's taste, followed by the rest of its category. Without `query`, the designs the model scores highest for the customer, or the most popular ones when the customer has no history. The model is trained on the server from orders, saved designs and searches (TF-IDF and matrix factorization), without an outside AI service. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md).
+With `query`, the designs that have every word typed (a word counts from its first letters; `qameez` and plurals are read as the usual spelling), or else the ones of the same kind of clothing, ordered by text similarity and then by the customer's taste. With `like` (a design id), the designs closest to that one, without it; `404` for an unknown id. With neither, every design, the ones the model scores highest for the customer first, then the most popular. `limit` is 1 to 100 and defaults to 6. `image_url` is the design's picture, `db/seed/pictures/designs/<id>.jpg` served at `/demo/designs/`, or null when there is none. The model is trained on the server from orders, saved designs and searches (TF-IDF and matrix factorization), without an outside AI service. See [RECOMMENDATIONS.md](RECOMMENDATIONS.md).
 
 ```json
 [
