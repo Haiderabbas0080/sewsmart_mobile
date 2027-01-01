@@ -268,6 +268,9 @@ router.put('/orders/:id/status', signedIn, async (req, res) => {
   if (!step.from.includes(order.status)) {
     throw conflict(`Order ${order.id} is ${order.status}, so it cannot move to ${status}`);
   }
+  if (status === 'delivered' && order.payment_status === 'unpaid') {
+    throw conflict(`Order ${order.id} is not paid yet. It can be delivered once the customer pays`);
+  }
 
   const now = nowIso();
   const updated = await orders.updateById(order.id, { status, [step.stamp]: now, updated_at: now });

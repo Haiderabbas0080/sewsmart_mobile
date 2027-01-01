@@ -81,7 +81,7 @@ router.post('/orders/:id/delivery-request', requireRole('tailor'), async (req, r
   await notify(order.customer_id, {
     type: 'delivery',
     title: 'Your order is ready',
-    body: `${displayName(tailor)} finished your ${order.garment_type} (order ${order.id}). Choose a delivery date and time.`,
+    body: `${displayName(tailor)} finished your ${order.garment_type} (order ${order.id}). Choose a delivery date and time.${order.payment_status === 'unpaid' ? ' Pay for the order so it can be delivered.' : ''}`,
     order_id: order.id,
   });
   await sendOrder(res, updated);

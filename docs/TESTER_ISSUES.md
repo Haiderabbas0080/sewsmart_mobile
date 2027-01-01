@@ -105,6 +105,13 @@ Also checked, with nothing to fix:
 | Design pictures do not show. | The catalogue never had pictures. The app and server now show `backend/src/db/seed/pictures/designs/<design id>.jpg`. | **Open: the picture files are still to be added** |
 | Remove the try-on attached to recommendations. | The "Preview on me" button is gone from recommendations. Try-On is still on the home screen. | Fixed |
 
+## Round 5 (1 January 2027)
+
+| Reported | What was done | State |
+| --- | --- | --- |
+| An order placed without paying showed no way to pay once the tailor accepted it. | "Pay Now" stays on the order's tracking screen until the order is paid, including orders already delivered unpaid. It is hidden for rejected and cancelled orders. | Fixed |
+| An unpaid order could be marked delivered. | The server refuses "Delivered" until the customer pays, and the tailor's order screen says so. The "your order is ready" notification also asks an unpaid customer to pay. | Fixed, covered by tests |
+
 ## Refund rules
 
 | What happens | Payment |

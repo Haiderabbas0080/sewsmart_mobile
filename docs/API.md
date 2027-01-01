@@ -1415,7 +1415,7 @@ No body. For the order's customer, while the tailor has not accepted it. Returns
 }
 ```
 
-Makes one of the steps in the table above. Returns the updated order, and the other side gets a notification: `order`, or `delivery` for `delivered`. Sending the status the order already has changes nothing. `400` for `accepted`, `rejected`, `readyForDelivery`, `pending` and `cancelled`, which have their own action. `403` when the step belongs to the other side. `409` when the order cannot move there from its current status, for example back to an earlier step.
+Makes one of the steps in the table above. Returns the updated order, and the other side gets a notification: `order`, or `delivery` for `delivered`. Sending the status the order already has changes nothing. `400` for `accepted`, `rejected`, `readyForDelivery`, `pending` and `cancelled`, which have their own action. `403` when the step belongs to the other side. `409` when the order cannot move there from its current status, for example back to an earlier step, and for `delivered` while the order is not paid.
 
 ### 3.26 Delivery scheduling
 

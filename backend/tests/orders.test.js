@@ -228,6 +228,16 @@ describe('O4 status updates', () => {
     assert.equal(note.title, 'Order delivered');
   });
 
+  it('delivers an order only once it is paid, and takes the payment at any step', async () => {
+    await store.collection('orders').updateById('ORD-1004', { payment_status: 'unpaid' });
+    await store.collection('payments').deleteMany({ order_id: 'ORD-1004' });
+    const refused = await put('/api/orders/ORD-1004/status', 'T003', { status: 'delivered' });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.message, /not paid yet/);
+    assert.equal((await post('/api/payments', 'C002', { order_id: 'ORD-1004', method: 'jazzCash' })).status, 201);
+    assert.equal((await put('/api/orders/ORD-1004/status', 'T003', { status: 'delivered' })).status, 200);
+  });
+
   it('lets the customer complete a delivered order', async () => {
     assert.equal((await put('/api/orders/ORD-1005/status', 'T002', { status: 'completed' })).status, 403);
     const res = await put('/api/orders/ORD-1005/status', 'C003', { status: 'completed' });

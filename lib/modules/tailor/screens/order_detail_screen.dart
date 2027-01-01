@@ -541,6 +541,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             );
           }).toList(),
         ),
+        if (widget.order.isUnpaid) ...[
+          const SizedBox(height: 10),
+          Text('The customer has not paid yet. The order can be marked Delivered once they pay.',
+              style: GoogleFonts.poppins(color: AppColors.warning, fontSize: 11)),
+        ],
       ],
     );
   }

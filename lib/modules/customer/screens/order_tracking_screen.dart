@@ -186,7 +186,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _buildOrderInfoCard(),
-                      if (_order.canCancel) ...[
+                      if (_order.canCancel || _canPay) ...[
                         const SizedBox(height: 14),
                         _buildPaymentActions(),
                       ],
@@ -291,10 +291,14 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
     if (fresh != null && mounted) setState(() => _order = fresh);
   }
 
+  // An order can be paid at any step, unless it was rejected or cancelled.
+  bool get _canPay =>
+      _order.isUnpaid && _order.status != OrderStatus.rejected && _order.status != OrderStatus.cancelled;
+
   // Pay Now for an unpaid order, and Cancel Order while the tailor has not
   // accepted it. A paid order that is cancelled is refunded.
   Widget _buildPaymentActions() {
-    final unpaid = _order.isUnpaid;
+    final unpaid = _canPay;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -310,7 +314,7 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
               Icon(Icons.info_outline_rounded, color: AppColors.warning, size: 16),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('This order is not paid yet. Pay now so the tailor can start on it.',
+                child: Text('This order is not paid yet. It can be delivered once you pay.',
                     style: GoogleFonts.poppins(color: AppColors.textSecondary, fontSize: 12)),
               ),
             ]),
@@ -331,19 +335,21 @@ class _OrderTrackingScreenState extends State<OrderTrackingScreen> {
           ),
           const SizedBox(height: 8),
         ],
-        TextButton.icon(
-          onPressed: _cancelling ? null : _cancelOrder,
-          icon: Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
-          label: Text(_cancelling ? 'Cancelling...' : 'Cancel Order',
-              style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600, fontSize: 13)),
-        ),
-        // The refund policy (docs/API.md, decisions 4 and 19).
-        Text(
-          'You can cancel until the tailor accepts, and a payment is refunded in full. After that, use '
-          'Report a problem below and SewSmart support decides about the refund.',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
-        ),
+        if (_order.canCancel) ...[
+          TextButton.icon(
+            onPressed: _cancelling ? null : _cancelOrder,
+            icon: Icon(Icons.cancel_outlined, color: AppColors.error, size: 18),
+            label: Text(_cancelling ? 'Cancelling...' : 'Cancel Order',
+                style: GoogleFonts.poppins(color: AppColors.error, fontWeight: FontWeight.w600, fontSize: 13)),
+          ),
+          // The refund policy (docs/API.md, decisions 4 and 19).
+          Text(
+            'You can cancel until the tailor accepts, and a payment is refunded in full. After that, use '
+            'Report a problem below and SewSmart support decides about the refund.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: AppColors.textMuted, fontSize: 11),
+          ),
+        ],
       ],
     );
   }
