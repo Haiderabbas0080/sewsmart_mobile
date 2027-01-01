@@ -112,6 +112,8 @@ Also checked, with nothing to fix:
 | An order placed without paying showed no way to pay once the tailor accepted it. | "Pay Now" stays on the order's tracking screen until the order is paid, including orders already delivered unpaid. It is hidden for rejected and cancelled orders. | Fixed |
 | An unpaid order could be marked delivered. | The server refuses "Delivered" until the customer pays, and the tailor's order screen says so. The "your order is ready" notification also asks an unpaid customer to pay. | Fixed, covered by tests |
 
+| AI Recommendations said "Could not load designs: limit must be a whole number from 1 to 24". | The new app was talking to a server with the old code. The app now asks for 24 when a server refuses more. **Update the team server** to get all 45 designs, search by type and "More like this". `lahnga` and `lengha` are also understood. | Fixed in the app; the server still needs the update |
+
 ## Refund rules
 
 | What happens | Payment |

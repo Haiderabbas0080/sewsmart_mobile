@@ -17,7 +17,7 @@ const CATEGORY_WORDS = [
 
 // Words that mean the same thing for matching.
 const SAME_WORD = {
-  lehnga: 'lehenga', nikah: 'nikkah', barat: 'baraat', salwar: 'shalwar', kid: 'kids',
+  lehnga: 'lehenga', lahnga: 'lehenga', lengha: 'lehenga', nikah: 'nikkah', barat: 'baraat', salwar: 'shalwar', kid: 'kids',
   children: 'kids', bride: 'bridal', wedding: 'bridal', embroidery: 'embroidered', printed: 'print',
   // Other spellings and plurals.
   qameez: 'kameez', qamees: 'kameez', kamiz: 'kameez', kamees: 'kameez', shalwaar: 'shalwar',
